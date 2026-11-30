@@ -82,3 +82,6 @@ backend/test-results/
 
 # Specs of running work (ship-issue): local state, never committed
 .claude/work/
+
+# graphify knowledge graph output
+graphify-out/
