@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { getComponentOverrides } from '../components';
+import { createAppTheme } from '../index';
 
 describe('getComponentOverrides', () => {
   it('returns component overrides for light mode', () => {
@@ -43,5 +44,23 @@ describe('getComponentOverrides', () => {
     expect(overrides?.MuiTooltip).toBeDefined();
     expect(overrides?.MuiLinearProgress).toBeDefined();
     expect(overrides?.MuiTableContainer?.styleOverrides?.root).toEqual({ scrollPaddingInline: '48px' });
+  });
+});
+
+describe('input and button theme colours (#821)', () => {
+  it.each(['light', 'dark'] as const)('%s: InputBase uses text and paper from the theme', (mode) => {
+    const theme = createAppTheme(mode);
+    const root = theme.components?.MuiInputBase?.styleOverrides?.root;
+    expect(typeof root).toBe('function');
+    const style = (root as (p: { theme: typeof theme }) => Record<string, string>)({ theme });
+    expect(style.color).toBe(theme.palette.text.primary);
+    expect(style.backgroundColor).toBe(theme.palette.background.paper);
+  });
+
+  it.each(['light', 'dark'] as const)('%s: inherit button uses the theme text colour', (mode) => {
+    const theme = createAppTheme(mode);
+    const inherit = theme.components?.MuiButton?.styleOverrides?.colorInherit;
+    const style = (inherit as (p: { theme: typeof theme }) => Record<string, string>)({ theme });
+    expect(style.color).toBe(theme.palette.text.primary);
   });
 });
