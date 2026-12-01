@@ -10,6 +10,11 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
           borderRadius: 8,
           textTransform: 'none' as const,
         },
+        // color="inherit" has no palette colour: MUI would fall back to the
+        // parent's text colour. Give each variant the theme text colour.
+        colorInherit: ({ theme }) => ({
+          color: theme.palette.text.primary,
+        }),
       },
       defaultProps: {
         disableElevation: true,
@@ -40,6 +45,10 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
     },
     MuiInputBase: {
       styleOverrides: {
+        root: ({ theme }) => ({
+          color: theme.palette.text.primary,
+          backgroundColor: theme.palette.background.paper,
+        }),
         // iOS Safari zooms the page when a field with a font size under
         // 16px gets focus. Use 16px on phones (body1 is 14px).
         // MUI draws a placeholder at 42% or 50% opacity: about 2.4:1 on white.
@@ -95,6 +104,16 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         paper: {
           borderRadius: 12,
           backgroundImage: 'none',
+        },
+      },
+    },
+    // The bell popover holds rows with text.secondary on action.focus: with the
+    // overlay (#4a4c50) that is 4.4:1; on paper it is higher.
+    MuiPopover: {
+      styleOverrides: {
+        paper: {
+          backgroundImage: 'none',
+          ...(mode === 'dark' && { border: `1px solid ${dividerColor}` }),
         },
       },
     },

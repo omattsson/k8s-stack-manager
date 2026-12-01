@@ -16,10 +16,10 @@ import type { StackInstance } from '../src/types';
 export type Mode = 'light' | 'dark';
 export const MODES: Mode[] = ['light', 'dark'];
 
-/** Computed background of `body` per mode (theme/palette.ts, CssBaseline). */
+/** Computed background of `body` per mode: `background.default`, the `field` token (theme/palette.ts, CssBaseline). */
 const BODY_BACKGROUND: Record<Mode, string> = {
-  dark: 'rgb(18, 18, 18)',
-  light: 'rgb(245, 245, 245)',
+  dark: 'rgb(29, 33, 38)', // #1d2126
+  light: 'rgb(244, 245, 247)', // #f4f5f7
 };
 
 /**

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Dialog, Menu, MenuItem, Paper, ThemeProvider } from '@mui/material';
+import { Dialog, Menu, MenuItem, Paper, Popover, ThemeProvider } from '@mui/material';
 import { createAppTheme } from '../index';
 
 // contrast.test.ts checks the status colours on the paper background for dialogs
@@ -31,6 +31,16 @@ describe('dark surfaces without an elevation overlay', () => {
       </Menu>,
     );
     const paper = screen.getByRole('menu').closest('.MuiPaper-root') as HTMLElement;
+    const style = getComputedStyle(paper);
+    expect(style.backgroundImage).toBe('none');
+    expect(style.borderStyle).toBe('solid');
+  });
+
+  // The notification bell is a Popover. Its rows (text.secondary on action.focus) were
+  // 4.4:1 on the elevation overlay (#4a4c50); contrast.test.ts checks them on paper.
+  it('draws no overlay on a Popover and keeps it apart with a border', () => {
+    renderDark(<Popover open anchorEl={document.body}>content</Popover>);
+    const paper = document.querySelector('.MuiPopover-paper') as HTMLElement;
     const style = getComputedStyle(paper);
     expect(style.backgroundImage).toBe('none');
     expect(style.borderStyle).toBe('solid');
