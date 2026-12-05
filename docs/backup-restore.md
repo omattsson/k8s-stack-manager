@@ -211,7 +211,7 @@ Name the file `<DB_NAME>-manual-<YYYYMMDDTHHMMSSZ>.sql.gz`, for example `app-man
 
 ## 7. External databases
 
-The backup pods read `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the ConfigMap `<fullname>-backend`, and `DB_PASSWORD` from the Secret `<fullname>-backend`. With `mysql.enabled=false` the chart sets these only if you set them:
+The backup pods read `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the ConfigMap `<fullname>-backend`, and `DB_PASSWORD` from the Secret `<fullname>-backend`. A `DB_*` entry in `backend.extraEnv` (a `value` or a `valueFrom`) replaces that reference, as it does for the backend, so that backups always use the same database as the backend. With `mysql.enabled=false` the chart sets these only if you set them:
 
 - `backend.env.DB_HOST`, `backend.env.DB_USER` and `backend.env.DB_NAME`, and `backend.env.DB_PORT` if the port is not 3306;
 - `backend.secrets.DB_PASSWORD`, or the external secret.

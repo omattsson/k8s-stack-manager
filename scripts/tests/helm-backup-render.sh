@@ -227,9 +227,43 @@ case_instance_label() {
   has "$cj" "app.kubernetes.io/component: db-backup"
 }
 
+case_extraenv_dbname() {
+  # The backend's explicit env entries win over its ConfigMap; the backup pods must use the same.
+  local vals="$notes_dir/extraenv-dbname.yaml" cj name_block
+  printf 'backend:\n  extraEnv:\n    - name: DB_NAME\n      value: other\n' >"$vals"
+  render --set backup.enabled=true --set backup.preUpgrade.enabled=true -f "$vals"
+  cj=$(doc CronJob "$full-db-backup")
+  name_block=$(awk '/- name: DB_NAME$/{f=1;print;next} f&&/- name:/{exit} f{print}' <<<"$cj")
+  has "$name_block" "value: other"
+  hasnt "$name_block" "configMapKeyRef"
+  # The other variables keep their references.
+  has "$cj" "key: DB_HOST"
+  has "$(doc Job "$full-db-backup-pre-upgrade")" "value: other"
+}
+
+case_extraenv_password_valuefrom() {
+  local vals="$notes_dir/extraenv-pw.yaml" cj pw_block
+  cat >"$vals" <<'YAML'
+backend:
+  extraEnv:
+    - name: DB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: my-db-secret
+          key: pw
+YAML
+  render --set backup.enabled=true -f "$vals"
+  cj=$(doc CronJob "$full-db-backup")
+  pw_block=$(awk '/- name: DB_PASSWORD$/{f=1;print;next} f&&/- name:/{exit} f{print}' <<<"$cj")
+  has "$pw_block" "name: my-db-secret"
+  has "$pw_block" "key: pw"
+  hasnt "$pw_block" "key: DB_PASSWORD"
+  has "$cj" "key: DB_HOST"
+}
+
 main() {
   local c
-  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label; do
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label extraenv_dbname extraenv_password_valuefrom; do
     case_name=${c//_/-}
     "case_$c"
     echo "PASS $case_name"

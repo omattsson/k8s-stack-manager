@@ -372,6 +372,13 @@ Pod spec of a backup Job. Call with (dict "root" $ "kind" "scheduled|pre-upgrade
 */}}
 {{- define "k8s-stack-manager.backup.podSpec" -}}
 {{- $root := .root -}}
+{{- /* The backend's explicit env entries (backend.extraEnv) win over its ConfigMap and Secret: a DB_* entry there is copied as it is, so that the backup uses the database the backend uses. */ -}}
+{{- $dbEnv := dict -}}
+{{- range $root.Values.backend.extraEnv }}
+{{- if has .name (list "DB_HOST" "DB_PORT" "DB_USER" "DB_NAME" "DB_PASSWORD") }}
+{{- $_ := set $dbEnv .name . }}
+{{- end }}
+{{- end -}}
 restartPolicy: Never
 automountServiceAccountToken: false
 {{- with $root.Values.global.imagePullSecrets }}
@@ -390,32 +397,52 @@ containers:
     securityContext:
       {{- include "k8s-stack-manager.backup.containerSecurityContext" $root | nindent 6 }}
     env:
+{{- if hasKey $dbEnv "DB_HOST" }}
+      - {{ toYaml (index $dbEnv "DB_HOST") | indent 8 | trim }}
+{{- else }}
       - name: DB_HOST
         valueFrom:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_HOST
+{{- end }}
+{{- if hasKey $dbEnv "DB_PORT" }}
+      - {{ toYaml (index $dbEnv "DB_PORT") | indent 8 | trim }}
+{{- else }}
       - name: DB_PORT
         valueFrom:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_PORT
             optional: true
+{{- end }}
+{{- if hasKey $dbEnv "DB_USER" }}
+      - {{ toYaml (index $dbEnv "DB_USER") | indent 8 | trim }}
+{{- else }}
       - name: DB_USER
         valueFrom:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_USER
+{{- end }}
+{{- if hasKey $dbEnv "DB_NAME" }}
+      - {{ toYaml (index $dbEnv "DB_NAME") | indent 8 | trim }}
+{{- else }}
       - name: DB_NAME
         valueFrom:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_NAME
+{{- end }}
+{{- if hasKey $dbEnv "DB_PASSWORD" }}
+      - {{ toYaml (index $dbEnv "DB_PASSWORD") | indent 8 | trim }}
+{{- else }}
       - name: DB_PASSWORD
         valueFrom:
           secretKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_PASSWORD
+{{- end }}
       - name: BACKUP_DIR
         value: /backups
       - name: BACKUP_KIND
