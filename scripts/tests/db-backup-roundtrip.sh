@@ -56,6 +56,16 @@ echo "PASS backup"
 
 # 3. Change the data.
 root_sql "$DB" -e "UPDATE widgets SET name = 'after' WHERE id = 1; INSERT INTO widgets VALUES (2, 'new'); CREATE TABLE late_table (id INT)"
+# A routine and an event made after the backup must be gone after the restore. The names
+# hold a backtick, to test the escaping. The restricted user makes them, as the backend
+# user does: dropping a routine of root would need SYSTEM_USER.
+rt_sql "$DB" -e "
+  CREATE PROCEDURE late_proc() SELECT 1;
+  CREATE PROCEDURE \`late\`\`proc\`() SELECT 2;
+  CREATE EVENT late_event ON SCHEDULE EVERY 1 YEAR DO SELECT 1"
+# Creating a function needs SUPER with binary logging, so root makes it, for the user.
+root_sql "$DB" -e "CREATE DEFINER = '$RT_USER'@'%' FUNCTION late_func() RETURNS INT DETERMINISTIC RETURN 1"
+assert_eq "$(root_sql -e "SELECT (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB') + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB')")" 4 "routines and events before restore"
 
 # 4. Another connection of the same user blocks the restore. Without the PROCESS
 # privilege the check sees only the threads of its own user, so the holder is backup_rt.
@@ -94,6 +104,8 @@ assert_eq "$(root_sql "$DB" -e "SELECT CONCAT(id, ':', name) FROM widgets ORDER 
 assert_eq "$(root_sql "$DB" -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB' AND TABLE_NAME = 'late_table'")" 0 "late_table"
 assert_eq "$(root_sql "$DB" -e 'SELECT COUNT(*) FROM refresh_tokens WHERE revoked = 0')" 0 "active refresh tokens"
 assert_eq "$(root_sql "$DB" -e 'SELECT COUNT(*) FROM ws_events')" 0 "ws_events"
+assert_eq "$(root_sql -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB'")" 0 "routines after restore"
+assert_eq "$(root_sql -e "SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB'")" 0 "events after restore"
 echo "PASS restore"
 
 # 6. Bad files change nothing.

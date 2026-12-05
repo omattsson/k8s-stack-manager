@@ -6,7 +6,7 @@
 # Environment: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME (required), DB_PORT (3306),
 # BACKUP_DIR (/backups).
 # Order: check the file, refuse while another connection uses DB_NAME (unless --force),
-# drop all tables, load the dump, end the sessions (revoke refresh tokens).
+# drop all tables, views, routines and events, load the dump, end the sessions (revoke refresh tokens).
 # Exit codes: 0 ok, 1 database error, 2 bad usage or bad file (nothing changed),
 # 3 other connections use the database (nothing changed).
 # Source it with DB_SCRIPTS_SOURCED=1 to use the functions without running main.
@@ -90,10 +90,17 @@ check_no_connections() {
   fi
 }
 
+# Drop the tables, views, stored routines and events of DB_NAME: the dump creates the ones
+# that existed at backup time, so a later one would stay behind.
 drop_all_tables() {
   local sql
   # Names come from information_schema; backticks in a name are doubled.
-  sql=$(db_mysql -N -B -e "SELECT CONCAT('DROP ', IF(TABLE_TYPE = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \`', REPLACE(TABLE_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(TABLE_NAME, '\`', '\`\`'), '\`;') FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB_NAME'") || return 1
+  sql=$(db_mysql -N -B -e "
+    SELECT CONCAT('DROP ', IF(TABLE_TYPE = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \`', REPLACE(TABLE_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(TABLE_NAME, '\`', '\`\`'), '\`;') FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB_NAME'
+    UNION ALL
+    SELECT CONCAT('DROP ', ROUTINE_TYPE, ' IF EXISTS \`', REPLACE(ROUTINE_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(ROUTINE_NAME, '\`', '\`\`'), '\`;') FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB_NAME'
+    UNION ALL
+    SELECT CONCAT('DROP EVENT IF EXISTS \`', REPLACE(EVENT_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(EVENT_NAME, '\`', '\`\`'), '\`;') FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB_NAME'") || return 1
   [ -n "$sql" ] || return 0
   printf 'SET FOREIGN_KEY_CHECKS=0;\n%s\nSET FOREIGN_KEY_CHECKS=1;\n' "$sql" | db_mysql "$DB_NAME" || return 1
 }

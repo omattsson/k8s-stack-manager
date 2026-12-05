@@ -218,7 +218,7 @@ The backup pod does not start without them. The backend needs them too.
 Choose one of these:
 
 - Use the snapshots or the backups of your database provider. This is often the simplest way.
-- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables.
+- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables, views, stored routines (`CREATE ROUTINE`, `ALTER ROUTINE`) and events (`EVENT`).
 
 ## 8. Off-cluster copies
 
