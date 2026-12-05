@@ -10,13 +10,19 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
-# Stub kubectl. Controlled by STUB_DIR, STUB_NO_CRONJOB, STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE.
+# Stub kubectl. Controlled by STUB_DIR, STUB_NO_CRONJOB, STUB_CRONJOB (name), STUB_SUSPEND (spec.suspend),
+# STUB_ACTIVE_JOBS (a Job of the CronJob is active), STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE,
+# STUB_APPLY_FAIL (the apply of the restore Job fails), STUB_JOB_ABSENT (get job reports NotFound), STUB_GET_JOB_FAIL.
 echo "$*" >> "$STUB_DIR/calls.log"
 args="$*"
 case "$args" in
-  *"get cronjob"*|*"get cronjob/"*)
-    [ -n "${STUB_NO_CRONJOB:-}" ] && { echo "Error from server (NotFound)" >&2; exit 1; }
-    echo "cronjob.batch/x" ;;
+  *"get cronjob -l "*)
+    [ -n "${STUB_NO_CRONJOB:-}" ] && exit 0
+    echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}" ;;
+  *"get cronjob/"*"suspend"*) echo "${STUB_SUSPEND:-}" ;;
+  *"get jobs "*)
+    [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup} 1"
+    echo "other-cronjob-db-backup 1" ;;
   *"get deployment/"*"jsonpath"*) echo "${STUB_REPLICAS:-3}" ;;
   *"get pods -l job-name="*) echo "${STUB_EXIT_CODE:-}" ;;
   *"get pods"*) : ;;
@@ -42,12 +48,19 @@ DEADLINE_LINE
       restartPolicy: Never
 YAML
     ;;
-  "-n "*" apply -f -"*) cat > "$STUB_DIR/applied.yaml" ;;
+  "-n "*" apply -f -"*)
+    cat > "$STUB_DIR/applied.yaml"
+    if [ -n "${STUB_APPLY_FAIL:-}" ] && ! grep -q -- '- --list' "$STUB_DIR/applied.yaml"; then
+      echo "error: the server was unreachable" >&2; exit 1
+    fi ;;
   *"get job/"*"db-list"*"succeeded"*) echo 1 ;;
   *"get job/"*"succeeded"*) [ "${STUB_JOB_RESULT:-succeeded}" = succeeded ] && echo 1 || true ;;
   *"get job/"*"failed"*) [ "${STUB_JOB_RESULT:-succeeded}" = failed ] && echo 1 || true ;;
   *"logs job/"*"db-list"*) echo "1234 ${STUB_LIST_FILE:-app-scheduled-20261205T020000Z.sql.gz}" ;;
   *"logs job/"*) echo "stub job logs" ;;
+  *"get job/"*)
+    [ -z "${STUB_GET_JOB_FAIL:-}" ] || { echo "Unable to connect to the server" >&2; exit 1; }
+    [ -z "${STUB_JOB_ABSENT:-}" ] || { echo 'Error from server (NotFound): jobs.batch "x" not found' >&2; exit 1; } ;;
   *) : ;;
 esac
 exit 0
@@ -67,7 +80,7 @@ run_case() {
 }
 
 # bad-name
-unset STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
+unset STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
 echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
@@ -96,9 +109,9 @@ run_case restore-job --backup "$F" --yes
 grep -A1 '^        - /scripts/db-restore.sh$' "$STUB_DIR/applied.yaml" | grep -q "^        - /backups/$F\$" || fail restore-job "file arg missing"
 grep -q 'backoffLimit: 0' "$STUB_DIR/applied.yaml" || fail restore-job "backoffLimit not 0"
 ! grep -q 'backoffLimit: 1' "$STUB_DIR/applied.yaml" || fail restore-job "backoffLimit 1 remains"
-order="$(grep -n -e 'replicas=0' -e 'wait --for=delete' -e 'apply -f -' -e 'replicas=3' "$STUB_DIR/calls.log" | sed -e 's/^[0-9]*://' | awk '
-  /replicas=0/ {printf "scale0 "} /wait --for=delete/ {printf "wait "} /apply -f -/ {printf "apply "} /replicas=3/ {printf "scale3 "}')"
-[ "$order" = "apply scale0 wait apply scale3 " ] || fail restore-job "order was: $order"
+order="$(grep -n -e 'replicas=0' -e 'wait --for=delete' -e 'apply -f -' -e 'replicas=3' -e 'suspend":true' -e 'suspend":false' "$STUB_DIR/calls.log" | sed -e 's/^[0-9]*://' | awk '
+  /suspend":true/ {printf "suspend "} /suspend":false/ {printf "resume "} /replicas=0/ {printf "scale0 "} /wait --for=delete/ {printf "wait "} /apply -f -/ {printf "apply "} /replicas=3/ {printf "scale3 "}')"
+[ "$order" = "apply suspend scale0 wait apply scale3 resume " ] || fail restore-job "order was: $order"
 echo "PASS restore-job"
 
 # restore-fails
@@ -165,3 +178,100 @@ STUB_JOB_RESULT=failed STUB_EXIT_CODE=1 run_case restore-exit-1 --backup "$F" --
 ! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail restore-exit-1 "scaled back up"
 echo "$out" | grep -q 'partly restored' || fail restore-exit-1 "message missing"
 echo "PASS restore-exit-1"
+
+# names-by-label: the CronJob is found by labels and the Job names come from its name, not the fullname
+STUB_CRONJOB=hashed-name-abcdef12-db-backup run_case names-by-label --backup "$F" --yes
+[ "$rc" = 0 ] || fail names-by-label "exit $rc: $out"
+grep -q 'get cronjob -l app.kubernetes.io/instance=rel,app.kubernetes.io/component=db-backup' "$STUB_DIR/calls.log" || fail names-by-label "no label selector"
+grep -q 'create job hashed-name-abcdef12-db-list-[0-9]\{14\} --from=cronjob/hashed-name-abcdef12-db-backup' "$STUB_DIR/calls.log" || fail names-by-label "list Job name"
+grep -q 'create job hashed-name-abcdef12-db-restore-[0-9]\{14\} --from=cronjob/hashed-name-abcdef12-db-backup' "$STUB_DIR/calls.log" || fail names-by-label "restore Job name"
+grep -q 'scale deployment/rel-k8s-stack-manager-backend --replicas=0' "$STUB_DIR/calls.log" || fail names-by-label "backend keeps the fullname"
+# a 32-character base keeps the Job names within 63 characters
+base=aaaaaaaaaaaaaaaaaaaaaaa-1234abcd
+[ "${#base}" = 32 ] || fail names-by-label "fixture base must have 32 characters"
+STUB_CRONJOB=$base-db-backup run_case names-long --backup "$F" --yes
+job="$(grep -o "create job $base-db-restore-[0-9]*" "$STUB_DIR/calls.log" | sed -e 's/create job //')"
+[ -n "$job" ] && [ "${#job}" -le 63 ] || fail names-by-label "restore Job name [$job] too long"
+job="$(grep -o "create job $base-db-list-[0-9]*" "$STUB_DIR/calls.log" | sed -e 's/create job //')"
+[ -n "$job" ] && [ "${#job}" -le 63 ] || fail names-by-label "list Job name [$job] too long"
+echo "PASS names-by-label"
+
+# apply-fails-job-exists: the answer of the API may be lost; the backend stays at 0
+STUB_APPLY_FAIL=1 run_case apply-fails-job-exists --backup "$F" --yes
+[ "$rc" != 0 ] || fail apply-fails-job-exists "exit 0"
+! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail apply-fails-job-exists "scaled back up"
+echo "$out" | grep -q 'may still be running' || fail apply-fails-job-exists "message missing"
+echo "$out" | grep -qF 'get job/rel-k8s-stack-manager-db-restore-' || fail apply-fails-job-exists "Job name missing"
+echo "$out" | grep -q -- '--replicas=3' || fail apply-fails-job-exists "scale-back hint missing"
+! grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail apply-fails-job-exists "CronJob resumed"
+echo "$out" | grep -qF "patch cronjob rel-k8s-stack-manager-db-backup -p '{\"spec\":{\"suspend\":false}}'" || fail apply-fails-job-exists "resume hint missing"
+echo "PASS apply-fails-job-exists"
+
+# apply-fails-get-fails: the check itself fails; same
+STUB_APPLY_FAIL=1 STUB_GET_JOB_FAIL=1 run_case apply-fails-get-fails --backup "$F" --yes
+[ "$rc" != 0 ] || fail apply-fails-get-fails "exit 0"
+! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail apply-fails-get-fails "scaled back up"
+echo "$out" | grep -q 'may still be running' || fail apply-fails-get-fails "message missing"
+echo "PASS apply-fails-get-fails"
+
+# apply-fails-job-absent: the Job does not exist; the backend and the CronJob come back
+STUB_APPLY_FAIL=1 STUB_JOB_ABSENT=1 run_case apply-fails-job-absent --backup "$F" --yes
+[ "$rc" != 0 ] || fail apply-fails-job-absent "exit 0"
+grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail apply-fails-job-absent "not scaled back"
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail apply-fails-job-absent "CronJob not resumed"
+echo "$out" | grep -q 'Could not create Job' || fail apply-fails-job-absent "message missing"
+echo "PASS apply-fails-job-absent"
+
+# cron-already-suspended: the original value comes back, so no resume patch
+STUB_SUSPEND=true run_case cron-already-suspended --backup "$F" --yes
+[ "$rc" = 0 ] || fail cron-already-suspended "exit $rc: $out"
+! grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail cron-already-suspended "resumed a CronJob that was suspended"
+echo "PASS cron-already-suspended"
+
+# cron-failure: after a real failure the CronJob stays suspended, with the command to resume it
+STUB_JOB_RESULT=failed STUB_EXIT_CODE=1 run_case cron-failure --backup "$F" --yes
+grep -q 'suspend":true' "$STUB_DIR/calls.log" || fail cron-failure "CronJob not suspended"
+! grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail cron-failure "CronJob resumed"
+echo "$out" | grep -qF "kubectl -n ns patch cronjob rel-k8s-stack-manager-db-backup -p '{\"spec\":{\"suspend\":false}}'" || fail cron-failure "resume hint missing"
+echo "PASS cron-failure"
+
+# cron-timeout: same for a timeout
+STUB_JOB_RESULT=none STUB_DEADLINE=1 TIMEOUT_GRACE_SECONDS=0 POLL_SECONDS=1 run_case cron-timeout --backup "$F" --yes
+! grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail cron-timeout "CronJob resumed"
+echo "$out" | grep -qF 'patch cronjob rel-k8s-stack-manager-db-backup' || fail cron-timeout "resume hint missing"
+echo "PASS cron-timeout"
+
+# cron-exit-3: nothing changed, so the CronJob comes back
+STUB_JOB_RESULT=failed STUB_EXIT_CODE=3 run_case cron-exit-3 --backup "$F" --yes
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail cron-exit-3 "CronJob not resumed"
+echo "PASS cron-exit-3"
+
+# cron-busy: a backup Job of the CronJob is running; nothing is changed
+STUB_ACTIVE_JOBS=1 CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case cron-busy --backup "$F" --yes
+[ "$rc" = 2 ] || fail cron-busy "exit $rc, want 2"
+echo "$out" | grep -q 'still running' || fail cron-busy "message missing"
+! grep -q 'scale' "$STUB_DIR/calls.log" || fail cron-busy "scale was called"
+[ "$(grep -c 'suspend":true' "$STUB_DIR/calls.log")" = 1 ] || fail cron-busy "CronJob not suspended once"
+[ "$(grep -c 'suspend":false' "$STUB_DIR/calls.log")" = 1 ] || fail cron-busy "CronJob not resumed"
+echo "PASS cron-busy"
+
+# signal-after-start: SIGTERM while the restore Job runs keeps the backend at 0 and prints the guidance
+export STUB_DIR="$WORK/signal-after-start"
+mkdir -p "$STUB_DIR"
+: > "$STUB_DIR/calls.log"
+STUB_JOB_RESULT=none PATH="$WORK/bin:$PATH" POLL_SECONDS=1 "$SCRIPT" -n ns -r rel --backup "$F" --yes > "$STUB_DIR/out.log" 2>&1 < /dev/null &
+pid=$!
+n=0
+until grep -q 'get job/rel-k8s-stack-manager-db-restore-.*succeeded' "$STUB_DIR/calls.log" 2> /dev/null; do
+  n=$((n + 1)); [ "$n" -lt 100 ] || { kill "$pid" 2> /dev/null || true; fail signal-after-start "the restore Job never started"; }
+  sleep 0.1
+done
+kill -TERM "$pid"
+rc=0; wait "$pid" || rc=$?
+[ "$rc" = 130 ] || fail signal-after-start "exit $rc, want 130"
+! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail signal-after-start "scaled back up"
+! grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail signal-after-start "CronJob resumed"
+grep -q 'may still be running' "$STUB_DIR/out.log" || fail signal-after-start "message missing"
+grep -q -- '--replicas=3' "$STUB_DIR/out.log" || fail signal-after-start "scale-back hint missing"
+grep -q 'patch cronjob' "$STUB_DIR/out.log" || fail signal-after-start "resume hint missing"
+echo "PASS signal-after-start"

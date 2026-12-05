@@ -112,26 +112,27 @@ What the script does:
 
 1. Starts a Job that lists the backup volume, and checks that the file is on it. If it is not, the script stops with exit 2 and changes nothing. A wrong name or a file that retention has removed never takes the backend down.
 2. Reads the number of replicas of the backend and saves it.
-3. Scales the backend to 0 and waits until its pods are gone.
-4. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
-5. Waits for the Job and prints its log.
-6. On success, scales the backend back to the saved number of replicas, and prints the next steps.
+3. Suspends the backup CronJob, so that no scheduled backup runs during the restore. If a backup Job of the CronJob is running, the script waits for it. When it does not finish within `backup.activeDeadlineSeconds` plus 60 s, the script puts the CronJob back, changes nothing and exits with 2.
+4. Scales the backend to 0 and waits until its pods are gone.
+5. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
+6. Waits for the Job and prints its log.
+7. On success, scales the backend back to the saved number of replicas, puts the CronJob back as it was, and prints the next steps.
 
 What `db-restore.sh` does in the Job:
 
 1. Checks the file with `gzip -t`. If it is not a good gzip file, nothing changes (exit 2).
 2. Refuses to go on while another connection uses the database (exit 3, nothing changed). It sees only the connections of the same MySQL user (`DB_USER`), unless that user has the `PROCESS` privilege. The script has scaled the backend to 0 first, so this check passes.
-3. Drops all tables.
+3. Drops all tables, views, stored routines and events of the database.
 4. Loads the dump.
 5. Ends the sessions (see [After a restore](#6-after-a-restore)).
 
 If something goes wrong:
 
 - **The load fails.** Step 3 has dropped the tables already, so the database is empty or partly loaded. Restore again from the same file or from an earlier one.
-- **The Job fails before it changes anything.** The script reads the exit code of `db-restore.sh`. With exit 2 (not a usable file, or wrong usage) or exit 3 (other connections use the database) it scales the backend back to the saved number of replicas, prints `Nothing was changed`, and exits with an error.
-- **The Job fails in another way.** A restore Job does not retry by itself (`backoffLimit: 0`). The backend stays at 0 replicas, and the message gives the command to run the restore again. Because the backend has 0 replicas then, add `--replicas N` to the new run. `--replicas N` also sets the number of replicas to restore to in other cases. The script requires it when the backend already has 0 replicas.
+- **The Job fails before it changes anything.** The script reads the exit code of `db-restore.sh`. With exit 2 (not a usable file, or wrong usage) or exit 3 (other connections use the database) it scales the backend back to the saved number of replicas, resumes the CronJob, prints `Nothing was changed`, and exits with an error.
+- **The Job fails in another way.** A restore Job does not retry by itself (`backoffLimit: 0`). The backend stays at 0 replicas and the CronJob stays suspended, so that no scheduled backup of a half-restored database replaces a good one. The message gives the command to run the restore again, and the command to resume the CronJob (`kubectl -n stack-manager patch cronjob <name> -p '{"spec":{"suspend":false}}'`) once the database is right. Because the backend has 0 replicas then, add `--replicas N` to the new run. `--replicas N` also sets the number of replicas to restore to in other cases. The script requires it when the backend already has 0 replicas.
 - **The script times out.** It waits for the time in `backup.activeDeadlineSeconds` plus 60 s. After that the Job may still be running. Check it with `kubectl -n stack-manager get job` before you try again, so that two restores do not run together.
-- **You press Ctrl-C.** Before the Job starts, the script scales the backend back. When the Job is running, the backend stays at 0 and the Job goes on. Scale the backend back by hand when the Job has finished.
+- **You press Ctrl-C.** Before the script submits the Job, it scales the backend back and resumes the CronJob. From the submission on (also when the answer of the API was lost), the backend stays at 0, the CronJob stays suspended and the Job may go on. The script prints the Job name and the commands to scale the backend back and to resume the CronJob. Run them when the Job has finished.
 
 ### Recover from a failed upgrade
 
