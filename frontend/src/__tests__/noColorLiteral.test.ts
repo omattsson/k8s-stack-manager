@@ -42,6 +42,8 @@ describe('no colour literal outside the theme (#821)', () => {
     ['digit-only short hex under a quoted key', `export const a = { 'border-color': '#789' };`],
     ['digit-only short hex in sx', `export const A = () => <Box sx={{ '&:hover': { borderColor: '#123' } }} />;`],
     ['digit-only short hex in a template colour', 'export const a = (w: number) => ({ outline: `${w}px solid #345` });'],
+    ['digit-only short hex in a filter', `export const A = () => <Box sx={{ filter: 'drop-shadow(0 0 2px #123)' }} />;`],
+    ['digit-only hex4 in a backdrop filter', `export const a = { backdropFilter: 'drop-shadow(0 0 2px #1234)' };`],
     ['template literal', 'export const a = (x: string) => `1px solid #aabbcc ${x}`;'],
     ['template rgba', 'export const a = (x: number) => `rgba(0, 0, 0, ${x})`;'],
   ])('flags %s in a component', async (_name, code) => {

@@ -18,7 +18,7 @@ import globals from 'globals';
 //    string that is exactly '#' + word characters is an anchor and passes.
 //    Gap: a bare '#abc' in a variable is read as an anchor.
 //  - Under a colour-like property (color, border, background, outline, fill, stroke,
-//    shadow, caret, accent, decoration, by name or quoted key), any 3- or 4-digit hex is
+//    shadow, caret, accent, decoration, filter, by name or quoted key), any 3- or 4-digit hex is
 //    a colour, digits only too ('#123', '1px solid #456'). Other properties keep the
 //    issue-number exemption ({ note: 'Issue #123' }).
 const HEX_LONG = String.raw`#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z_])`;
@@ -29,7 +29,7 @@ const FUNC = String.raw`(^|[^a-zA-Z])([rR][gG][bB]|[hH][sS][lL])[aA]?\(`;
 const COLOR = `(${HEX_LONG})|(${HEX_SHORT})|(${HEX_REPEAT})|(${FUNC})`;
 const STYLE_COLOR = `(${HEX_LONG})|(${HEX_SHORT_CORE})|(${HEX_REPEAT})|(${FUNC})`;
 const HEX_SHORT_ANY = String.raw`#[0-9a-fA-F]{3,4}(?!\w)`;
-const COLOR_KEY = '[cC]olou?r|[bB]order|[bB]ackground|[oO]utline|[fF]ill|[sS]troke|[sS]hadow|[cC]aret|[aA]ccent|[dD]ecoration';
+const COLOR_KEY = '[cC]olou?r|[bB]order|[bB]ackground|[oO]utline|[fF]ill|[sS]troke|[sS]hadow|[cC]aret|[aA]ccent|[dD]ecoration|[fF]ilter';
 const COLOR_PROP = `:matches(Property[key.name=/${COLOR_KEY}/], Property[key.value=/${COLOR_KEY}/])`;
 const MESSAGE = 'Use a theme colour (theme.palette) instead of a colour literal.';
 export const noColorLiteralRules = [
