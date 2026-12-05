@@ -7,6 +7,8 @@
 # Exit codes: 0 ok, 1 dump failed, 2 missing or invalid environment.
 # Source it with DB_SCRIPTS_SOURCED=1 to use the functions without running main.
 set -euo pipefail
+# Dumps hold password hashes: owner-only files (0600). The restore Job runs as the same user.
+umask 077
 
 backup_file_name() { # kind timestamp
   echo "${DB_NAME}-$1-$2.sql.gz"

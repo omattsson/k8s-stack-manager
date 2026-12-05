@@ -51,6 +51,7 @@ assert_eq "$rc" 0 "backup exit code ($(cat "$BACKUP_TMP/out.log"))"
 DUMP="$BACKUP_TMP/$DB-scheduled-$TS.sql.gz"
 [ -f "$DUMP" ] || fail "missing $DUMP"
 gzip -t "$DUMP" || fail "dump is not valid gzip"
+assert_eq "$(stat -c %a "$DUMP")" 600 "dump file mode"
 echo "PASS backup"
 
 # 3. Change the data.

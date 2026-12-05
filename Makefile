@@ -80,6 +80,7 @@ restore:
 
 # Tests of the backup scripts: retention (no database), then the round trip (MySQL in Compose).
 test-db-backup: integration-infra-start
+	@mkdir -p backups
 	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm --no-deps db-tools bash /tests/db-backup-retention.sh
 	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm db-tools bash /tests/db-backup-roundtrip.sh
 
