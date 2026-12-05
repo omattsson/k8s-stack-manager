@@ -3,8 +3,9 @@
 #
 # Usage: k8s-db-restore.sh -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>]) [--yes]
 #
-# Runs db-restore.sh in a Job made from the backup CronJob. A restore scales
-# the backend to 0 first and back to the saved replica count after success.
+# Runs db-restore.sh in a Job made from the backup CronJob. A restore first checks that
+# the file is on the backup volume (a list Job), then scales
+# the backend to 0 and back to the saved replica count after success.
 # Needs only bash, kubectl, sed, awk, grep and date.
 set -euo pipefail
 
@@ -83,6 +84,75 @@ on_signal() {
   exit 130
 }
 
+# run_job <name prefix> <db-restore.sh arguments>: run db-restore.sh in a Job made from the
+# backup CronJob and wait for it. Sets JOB, LIMIT, RESULT (ok, failed or timeout) and JOB_LOG.
+# A Job that cannot be created ends the script (after scaling the backend back).
+run_job() {
+  local prefix="$1" args="$2" manifest ok bad deadline
+  JOB="$FULLNAME-$prefix-$(date -u +%Y%m%d%H%M%S)"
+
+  # Replace the backup command with the restore command and never retry a restore.
+  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" '
+    /^[ ]*- \/scripts\/db-backup\.sh$/ {
+      indent = $0; sub(/- .*/, "", indent)
+      print indent "- /scripts/db-restore.sh"
+      n = split(args, a, " ")
+      for (i = 1; i <= n; i++) print indent "- " a[i]
+      found = 1; next
+    }
+    /^[ ]*backoffLimit: 1$/ { sub(/1$/, "0") }
+    { print }
+    END { if (!found) exit 3 }
+  ')"; then
+    echo "Could not build the restore Job from cronjob/$CRONJOB." >&2
+    scale_back || true
+    exit 1
+  fi
+
+  if ! printf '%s\n' "$manifest" | k apply -f - >/dev/null; then
+    echo "Could not create Job $JOB." >&2
+    scale_back || true
+    exit 1
+  fi
+  # From here the Job runs on its own; an interrupt must not scale the backend back.
+  trap - INT TERM
+  echo "Started Job $JOB"
+
+  LIMIT="$(printf '%s\n' "$manifest" | grep -E '^[ ]*activeDeadlineSeconds: [0-9]+$' | head -n 1 | sed -e 's/.*: //' || true)"
+  LIMIT="${LIMIT:-$DEFAULT_JOB_SECONDS}"
+  deadline=$(( $(date +%s) + LIMIT + TIMEOUT_GRACE_SECONDS ))
+  RESULT=""
+  while :; do
+    ok="$(k get "job/$JOB" -o 'jsonpath={.status.succeeded}' 2>/dev/null || true)"
+    bad="$(k get "job/$JOB" -o 'jsonpath={.status.failed}' 2>/dev/null || true)"
+    if [ -n "$ok" ] && [ "$ok" != 0 ]; then RESULT=ok; break; fi
+    if [ -n "$bad" ] && [ "$bad" != 0 ]; then RESULT=failed; break; fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then RESULT=timeout; break; fi
+    sleep "$POLL_SECONDS"
+  done
+  JOB_LOG="$(k logs "job/$JOB" 2>&1 || true)"
+}
+
+if [ "$LIST" = 1 ]; then
+  run_job db-list "--list"
+  [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
+  [ "$RESULT" = ok ] && exit 0
+  echo "Listing failed ($RESULT)." >&2
+  exit 1
+fi
+
+# The backend stays up until the file is known to be on the volume.
+run_job db-list "--list"
+if [ "$RESULT" != ok ]; then
+  [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG" >&2
+  echo "Could not list the backup volume ($RESULT). Nothing was changed." >&2
+  exit 1
+fi
+if ! printf '%s\n' "$JOB_LOG" | awk -v f="$BACKUP" '$2 == f { found = 1 } END { exit !found }'; then
+  echo "$BACKUP is not on the backup volume; run --list to see the files" >&2
+  exit 2
+fi
+
 if [ "$LIST" = 0 ]; then
   if REPLICAS="$(k get "deployment/$BACKEND" -o 'jsonpath={.spec.replicas}' 2>/dev/null)"; then
     KIND="deployment"
@@ -120,59 +190,11 @@ if [ "$LIST" = 0 ]; then
   fi
 fi
 
-JOB="$FULLNAME-db-restore-$(date -u +%Y%m%d%H%M%S)"
-if [ "$LIST" = 1 ]; then
-  ARGS="--list"
-else
-  ARGS="/backups/$BACKUP"
-fi
-
-# Replace the backup command with the restore command and never retry a restore.
-if ! MANIFEST="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$ARGS" '
-  /^[ ]*- \/scripts\/db-backup\.sh$/ {
-    indent = $0; sub(/- .*/, "", indent)
-    print indent "- /scripts/db-restore.sh"
-    n = split(args, a, " ")
-    for (i = 1; i <= n; i++) print indent "- " a[i]
-    found = 1; next
-  }
-  /^[ ]*backoffLimit: 1$/ { sub(/1$/, "0") }
-  { print }
-  END { if (!found) exit 3 }
-')"; then
-  echo "Could not build the restore Job from cronjob/$CRONJOB." >&2
-  scale_back || true
-  exit 1
-fi
-
-if ! printf '%s\n' "$MANIFEST" | k apply -f - >/dev/null; then
-  echo "Could not create Job $JOB." >&2
-  scale_back || true
-  exit 1
-fi
+run_job db-restore "/backups/$BACKUP"
 trap - INT TERM
-echo "Started Job $JOB"
-
-limit="$(printf '%s\n' "$MANIFEST" | grep -E '^[ ]*activeDeadlineSeconds: [0-9]+$' | head -n 1 | sed -e 's/.*: //' || true)"
-limit="${limit:-$DEFAULT_JOB_SECONDS}"
-deadline=$(( $(date +%s) + limit + TIMEOUT_GRACE_SECONDS ))
-result=""
-while :; do
-  ok="$(k get "job/$JOB" -o 'jsonpath={.status.succeeded}' 2>/dev/null || true)"
-  bad="$(k get "job/$JOB" -o 'jsonpath={.status.failed}' 2>/dev/null || true)"
-  if [ -n "$ok" ] && [ "$ok" != 0 ]; then result=ok; break; fi
-  if [ -n "$bad" ] && [ "$bad" != 0 ]; then result=failed; break; fi
-  if [ "$(date +%s)" -ge "$deadline" ]; then result=timeout; break; fi
-  sleep "$POLL_SECONDS"
-done
-
-k logs "job/$JOB" || true
-
-if [ "$LIST" = 1 ]; then
-  [ "$result" = ok ] && exit 0
-  echo "Listing failed ($result)." >&2
-  exit 1
-fi
+[ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
+result="$RESULT"
+limit="$LIMIT"
 
 if [ "$result" = timeout ]; then
   echo "Restore Job $JOB may still be running (no result after $((limit + TIMEOUT_GRACE_SECONDS)) s)." >&2
@@ -184,6 +206,21 @@ if [ "$result" = timeout ]; then
 fi
 
 if [ "$result" != ok ]; then
+  # db-restore.sh exits 2 (bad file or usage) and 3 (other connections) before it changes anything.
+  code="$(k get pods -l "job-name=$JOB" -o 'jsonpath={.items[0].status.containerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)"
+  case "$code" in
+    2 | 3)
+      if [ "$code" = 2 ]; then
+        reason="the file is not a usable backup, or the usage was wrong."
+      else
+        reason="other connections use the database."
+      fi
+      echo "Nothing was changed (db-restore.sh exit $code): $reason" >&2
+      SCALED=1
+      scale_back || true
+      exit 1
+      ;;
+  esac
   echo "Restore Job $JOB did not succeed ($result). The database may be partly restored." >&2
   echo "The backend stays scaled to 0 (was $REPLICAS replicas). Fix the cause and run the restore again with --replicas $SAVED, or scale back with:" >&2
   echo "  kubectl -n $NAMESPACE scale $KIND/$BACKEND --replicas=$SAVED" >&2
@@ -195,7 +232,7 @@ scale_back
 cat <<MSG
 
 Restore finished. Next steps:
-  1. Rotate JWT_SECRET (backend.secrets) and run helm upgrade. Access tokens from before the restore stay valid until then.
+  1. Rotate JWT_SECRET (backend.secrets) and run helm upgrade. Access tokens from before the restore stay valid until then (ACCESS_TOKEN_EXPIRATION, 15 minutes by default).
   2. Review users and API keys: they now match the backup, not the current state.
-  Users must sign in again (refresh tokens are revoked).
+  Users must sign in again (refresh tokens are revoked). Logouts made after the backup time are undone until their access tokens expire.
 MSG
