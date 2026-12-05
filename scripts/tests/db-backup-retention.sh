@@ -159,9 +159,23 @@ test_keep_daily_zero_rejected() {
   rm -rf "$dir"
 }
 
+test_dump_keeps_caller_traps() {
+  local dir before after rc=0
+  dir=$(new_dir)
+  trap 'true # caller exit' EXIT
+  trap 'true # caller term' TERM
+  before=$(trap -p EXIT TERM)
+  DB_HOST=127.0.0.1 DB_PORT=1 DB_USER=u DB_PASSWORD=p dump_database "$dir/x.sql.gz" > /dev/null 2>&1 || rc=$?
+  after=$(trap -p EXIT TERM)
+  trap - EXIT TERM
+  assert_eq "$rc" "1" "dump_database exit code"
+  assert_eq "$after" "$before" "caller traps"
+  rm -rf "$dir"
+}
+
 for t in test_retention_daily_weekly test_retention_idempotent test_retention_few_files \
   test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env test_sigterm_removes_partial \
-  test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected; do
+  test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected test_dump_keeps_caller_traps; do
   "$t"
   echo "PASS $t"
 done

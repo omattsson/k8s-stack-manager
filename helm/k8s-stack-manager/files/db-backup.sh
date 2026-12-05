@@ -12,33 +12,27 @@ backup_file_name() { # kind timestamp
   echo "${DB_NAME}-$1-$2.sql.gz"
 }
 
+# The dump runs in a background subshell: its EXIT trap removes the .partial file and
+# the caller's own traps stay untouched. A caller that must react to signals while
+# waiting (see main) can kill DUMP_PID.
 dump_database() { # out_file
-  local out=$1
-  DUMP_PARTIAL=$1.partial
-  DUMP_PID=
-  # Any exit or termination during the dump removes the partial file.
-  trap 'rm -f "$DUMP_PARTIAL"' EXIT
-  trap '[ -z "$DUMP_PID" ] || kill "$DUMP_PID" 2> /dev/null; exit 1' INT TERM
-  # The pipeline runs in the background so that wait returns when a signal arrives.
-  # The password reaches mysqldump only through MYSQL_PWD, never as an argument.
+  local out=$1 rc=0
   (
+    partial=$out.partial
+    trap 'rm -f "$partial"' EXIT
     set -o pipefail
+    # The password reaches mysqldump only through MYSQL_PWD, never as an argument.
     MYSQL_PWD="$DB_PASSWORD" mysqldump \
       --host="$DB_HOST" --port="${DB_PORT:-3306}" --user="$DB_USER" \
       --single-transaction --routines --triggers --no-tablespaces \
       --set-gtid-purged=OFF --default-character-set=utf8mb4 "$DB_NAME" |
-      gzip -6 > "$DUMP_PARTIAL"
+      gzip -6 > "$partial" || exit 1
+    gzip -t "$partial" || exit 1
+    mv "$partial" "$out"
   ) &
   DUMP_PID=$!
-  local rc=0
-  wait "$DUMP_PID" || rc=$?
-  if [ "$rc" = 0 ] && gzip -t "$DUMP_PARTIAL"; then
-    mv "$DUMP_PARTIAL" "$out"
-  else
-    rc=1
-  fi
-  trap - EXIT INT TERM
-  [ "$rc" = 0 ] || rm -f "$DUMP_PARTIAL"
+  wait "$DUMP_PID" || rc=1
+  DUMP_PID=
   return "$rc"
 }
 
@@ -122,6 +116,8 @@ main() {
   local out
   out="$dir/$(backup_file_name "$kind" "$ts")"
   mkdir -p "$dir"
+  # A termination signal stops the dump and removes the partial file.
+  trap '[ -z "${DUMP_PID:-}" ] || kill "$DUMP_PID" 2> /dev/null; rm -f "$out.partial"; exit 1' INT TERM
   if ! dump_database "$out"; then
     echo "dump failed" >&2
     exit 1
