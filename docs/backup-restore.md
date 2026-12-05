@@ -1,0 +1,162 @@
+# Backup and Restore
+
+How to back up the database of K8s Stack Manager and restore it. The Helm chart can run the backups for you. This page also covers external databases and local development.
+
+## 1. What a backup contains
+
+A backup is a `mysqldump` of the whole application database, compressed with gzip. It holds all tables, the routines and the triggers.
+
+The dump contains password hashes, hashed refresh tokens, audit logs, and deploy logs with snapshots of the values. Protect a backup like the database itself. The stored cluster credentials are encrypted with `KUBECONFIG_ENCRYPTION_KEY` (see [The encryption key](#4-the-encryption-key)).
+
+A backup file is named `<DB_NAME>-<kind>-<YYYYMMDDTHHMMSSZ>.sql.gz`. The time is UTC. The kind is `scheduled` or `pre-upgrade`. The dump has no database name in it, so it restores into a database with any name.
+
+## 2. Turn on backups
+
+Backups are off by default. Turn them on in your values file:
+
+```yaml
+backup:
+  enabled: true
+```
+
+The chart then creates:
+
+- a CronJob that makes a backup every day at 02:00 (`backup.schedule`, with `backup.timeZone` empty for the controller default, usually UTC);
+- a PersistentVolumeClaim of 10Gi (`backup.persistence.size`), or your own claim in `backup.persistence.existingClaim`;
+- a ConfigMap with the backup and restore scripts.
+
+The backup pod uses the MySQL image of the chart (`mysql.image`). Set `backup.image.repository` and `backup.image.tag` to use another one.
+
+Retention of the scheduled backups (`backup.retention`):
+
+- `daily: 7` keeps the 7 newest backups;
+- `weekly: 4` also keeps the newest backup of each of the last 4 weeks (ISO weeks);
+- `preUpgrade: 5` keeps the 5 newest pre-upgrade backups.
+
+The volume has the annotation `helm.sh/resource-policy: keep`. It stays after `helm uninstall`, with all backups on it. Delete it yourself when you no longer need it.
+
+The volume is `ReadWriteOnce`. Backups and restores use the same volume. If two of them run at the same time on different nodes, one cannot start and waits for the other. A hook Job that cannot start fails the upgrade when Helm reaches its `--timeout`. Do not run a restore while a backup or an upgrade is running.
+
+## 3. Before an upgrade
+
+Set this to take a backup before each `helm upgrade`:
+
+```yaml
+backup:
+  enabled: true
+  preUpgrade:
+    enabled: true
+```
+
+The chart then runs a Helm `pre-upgrade` hook Job. It makes a backup of kind `pre-upgrade` and the upgrade goes on only if the backup works. If the backup fails, the upgrade stops and nothing changes. The Job has no retries.
+
+Helm waits for the hook Job within `--timeout`, and the default is 5 minutes. Give `helm upgrade` a longer timeout than the dump needs:
+
+```bash
+helm upgrade stack-manager k8s-stack-manager/k8s-stack-manager \
+  --namespace stack-manager --values stack-manager-values.yaml --timeout 30m
+```
+
+The Job stops after `backup.activeDeadlineSeconds` (3600 s by default).
+
+On the first upgrade that turns backups on, no backup is taken before the upgrade. The volume and the scripts do not exist yet, and the hook runs before the chart creates them. The notes after the upgrade print this warning:
+
+```text
+WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one.
+```
+
+If you need a backup of the current state before that upgrade, take one by hand (see [External databases](#7-external-databases)) or turn on `backup.enabled` in a first upgrade, and turn on `backup.preUpgrade.enabled` in the next one.
+
+## 4. The encryption key
+
+Kubeconfigs, registry passwords and notification channel secrets are stored encrypted with `KUBECONFIG_ENCRYPTION_KEY` (`backend.secrets.KUBECONFIG_ENCRYPTION_KEY`). A backup holds them encrypted. Without the key they are useless.
+
+- Keep a copy of the key apart from the backups, for example in your secret store.
+- Restore with the same key. A restore never changes the key. Do not replace it when you restore.
+
+## 5. Restore on Kubernetes
+
+Use `scripts/k8s-db-restore.sh`. It needs `bash` and `kubectl`. List the backups:
+
+```bash
+scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --list
+```
+
+Restore one of them:
+
+```bash
+scripts/k8s-db-restore.sh -n stack-manager -r stack-manager \
+  --backup k8s-stack-manager-scheduled-20261205T020000Z.sql.gz
+```
+
+`-n` is the namespace and `-r` is the Helm release. The script finds the resources by the chart's full name (`<release>-k8s-stack-manager`, or the release name if it already contains `k8s-stack-manager`). If your chart uses another name, add `--fullname <name>`. The script asks you to type the file name to confirm. `--yes` skips the question.
+
+What the script does:
+
+1. Reads the number of replicas of the backend and saves it.
+2. Scales the backend to 0 and waits until its pods are gone.
+3. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
+4. Waits for the Job and prints its log.
+5. On success, scales the backend back to the saved number of replicas, and prints the next steps.
+
+What `db-restore.sh` does in the Job:
+
+1. Checks the file with `gzip -t`. If it is not a good gzip file, nothing changes (exit 2).
+2. Refuses to go on while another connection uses the database (exit 3, nothing changed). It sees only the connections of the same MySQL user (`DB_USER`), unless that user has the `PROCESS` privilege. The script has scaled the backend to 0 first, so this check passes.
+3. Drops all tables.
+4. Loads the dump.
+5. Ends the sessions (see [After a restore](#6-after-a-restore)).
+
+If something goes wrong:
+
+- **The load fails.** Step 3 has dropped the tables already, so the database is empty or partly loaded. Restore again from the same file or from an earlier one.
+- **The Job fails.** A restore Job does not retry by itself (`backoffLimit: 0`). The backend stays at 0 replicas, and the message gives the command to run the restore again. Because the backend has 0 replicas then, add `--replicas N` to the new run. `--replicas N` also sets the number of replicas to restore to in other cases. The script requires it when the backend already has 0 replicas.
+- **The script times out.** It waits for the time in `backup.activeDeadlineSeconds` plus 60 s. After that the Job may still be running. Check it with `kubectl -n stack-manager get job` before you try again, so that two restores do not run together.
+- **You press Ctrl-C.** Before the Job starts, the script scales the backend back. When the Job is running, the backend stays at 0 and the Job goes on. Scale the backend back by hand when the Job has finished.
+
+## 6. After a restore
+
+- Sessions are ended. The restore revokes every refresh token and empties the tables `ws_events` and `replica_heartbeats`. Users sign in again.
+- Access tokens are not stored, so a restore cannot revoke them. They stay valid until they expire (`JWT_EXPIRATION`, 24 hours by default). Rotate `JWT_SECRET` (`backend.secrets.JWT_SECRET`), run `helm upgrade` and restart the backend. Then the old access tokens stop working.
+- Keep `KUBECONFIG_ENCRYPTION_KEY` the same (see [The encryption key](#4-the-encryption-key)).
+- Users, API keys, clusters and definitions are now as they were at the time of the backup. Review the users and the API keys that were created or changed after that time.
+
+## 7. External databases
+
+The backup pods read `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the ConfigMap `<fullname>-backend`, and `DB_PASSWORD` from the Secret `<fullname>-backend`. With `mysql.enabled=false` the chart sets these only if you set them:
+
+- `backend.env.DB_HOST`, `backend.env.DB_USER` and `backend.env.DB_NAME`, and `backend.env.DB_PORT` if the port is not 3306;
+- `backend.secrets.DB_PASSWORD`, or the external secret.
+
+The backup pod does not start without them. The backend needs them too.
+
+Choose one of these:
+
+- Use the snapshots or the backups of your database provider. This is often the simplest way.
+- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables.
+
+## 8. Off-cluster copies
+
+The chart does not copy backups out of the cluster. A backup on the volume is lost with the cluster or the storage. Copy the files of the volume to object storage or another system with your own tooling, for example a CronJob that mounts the same volume. Because the volume is `ReadWriteOnce`, that job must run on the node that uses the volume, or at another time.
+
+## 9. RPO and RTO
+
+- RPO (how much data you can lose) is the time between two backups: 24 hours with the default schedule. An upgrade with `backup.preUpgrade.enabled` adds a backup point.
+- RTO (how long a restore takes) depends on the size of the database. Measure it in a test restore.
+
+## 10. Test restores
+
+Restore a backup on a staging cluster each quarter, and check that you can sign in and that the stacks, the clusters and the definitions are there.
+
+`make test-db-backup` tests the backup and restore scripts in CI. It tests the retention rules and a round trip of a dump and a restore against MySQL in Docker Compose.
+
+## 11. Local development
+
+Docker Compose has a `db-tools` service (profile `tools`) that runs the same scripts against the Compose MySQL.
+
+```bash
+make backup
+make restore FILE=app-scheduled-20261205T020000Z.sql.gz
+```
+
+`make backup` writes to `backups/` (git-ignored) and applies the retention rules. It sets the kind to `scheduled`, so the files are named `<DB_NAME>-scheduled-...`. `make restore` stops the backend first, restores the file in `backups/`, and prints a reminder. Start the backend again with `docker compose start backend`, and rotate `JWT_SECRET` in your environment.

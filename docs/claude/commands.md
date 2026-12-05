@@ -27,6 +27,10 @@ Reference for Claude Code and other agents. The root `CLAUDE.md` lists the commo
 | Helm dry-run render | `make helm-template` |
 | Helm render checks (default values, secrets, External Secrets, Traefik priority, Grafana dashboard ConfigMap, values schema current) | `make helm-test` |
 | Helm values schema (after a change of `values.yaml`; descriptions come from its comments, extra rules in `backend/tools/helmschema`) | `make helm-schema` |
+| Database backup to `backups/` (Compose MySQL) | `make backup` |
+| Restore a backup from `backups/` (stops the backend first) | `make restore FILE=<name>.sql.gz` |
+| Tests of the backup scripts (retention, round trip) | `make test-db-backup` |
+| Restore on Kubernetes (list, restore, `--replicas`) | `scripts/k8s-db-restore.sh -n <ns> -r <release> (--list \| --backup <file> [--replicas N]) [--yes]`; see `docs/backup-restore.md` |
 | Helm install, upgrade, uninstall | `make helm-install`, `make helm-upgrade`, `make helm-uninstall` |
 | Helm package for release | `make helm-release` |
 | Load tests | `make loadtest` (see the `loadtest-*` targets; `LOADTEST_PORT`, `LOADTEST_MYSQL=external`; memory and CPU: `make loadtest-capture` or `LOADTEST_CAPTURE=1`, see `loadtest/README.md`) |

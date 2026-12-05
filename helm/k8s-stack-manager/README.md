@@ -96,6 +96,30 @@ All values, with comments: [values.yaml](https://github.com/omattsson/k8s-stack-
 
 See the [security model](https://github.com/omattsson/k8s-stack-manager/blob/main/docs/security.md).
 
+## Backup and restore
+
+The chart can back up the database to a volume, and a script restores a backup. Both are off by default.
+
+```yaml
+backup:
+  enabled: true        # CronJob, daily at 02:00 (backup.schedule); a 10Gi volume
+  preUpgrade:
+    enabled: true      # a backup before each helm upgrade
+```
+
+Retention is 7 daily and 4 weekly scheduled backups, and the 5 newest pre-upgrade backups (`backup.retention`). The volume stays after `helm uninstall`. A backup holds password hashes, audit logs and deploy logs: protect it like the database. Back up `backend.secrets.KUBECONFIG_ENCRYPTION_KEY` apart from the dumps, and restore with the same key.
+
+With `mysql.enabled=false`, the backup pods need `backend.env.DB_HOST`, `DB_USER` and `DB_NAME` and the password in `backend.secrets.DB_PASSWORD` (or the external secret).
+
+List and restore:
+
+```bash
+scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --list
+scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --backup <file>.sql.gz
+```
+
+After a restore, rotate `JWT_SECRET` and restart the backend. Details, failure cases and external databases: [docs/backup-restore.md](https://github.com/omattsson/k8s-stack-manager/blob/main/docs/backup-restore.md).
+
 ## Upgrade
 
 Read the release notes before an upgrade: <https://github.com/omattsson/k8s-stack-manager/releases>. The backend runs the database migrations at startup.
@@ -105,6 +129,8 @@ helm repo update
 helm upgrade stack-manager k8s-stack-manager/k8s-stack-manager \
   --namespace stack-manager --values stack-manager-values.yaml
 ```
+
+Turn on `backup.enabled` and `backup.preUpgrade.enabled` to take a backup before each upgrade. A failed backup stops the upgrade. Helm waits for the backup Job within `--timeout` (5 minutes by default), so give `helm upgrade` a longer `--timeout`, for example `--timeout 30m`, when the dump takes longer. The first upgrade that turns backups on takes no backup: the volume does not exist yet, and the notes print a warning.
 
 ## Uninstall
 
