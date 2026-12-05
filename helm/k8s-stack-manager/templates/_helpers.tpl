@@ -318,22 +318,51 @@ Image of the backup pods: backup.image, else mysql.image.
 {{- end }}
 
 {{/*
+Labels of the pod that binds the backup volume (not the backup selector labels, so the
+NetworkPolicy of the database does not admit it).
+*/}}
+{{- define "k8s-stack-manager.backup.bindLabels" -}}
+{{ include "k8s-stack-manager.labels" . }}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup-bind
+app.kubernetes.io/component: db-backup-bind
+{{- end }}
+
+{{/*
+Pod security context of the backup pods.
+*/}}
+{{- define "k8s-stack-manager.backup.podSecurityContext" -}}
+runAsUser: 999
+runAsGroup: 999
+fsGroup: 999
+runAsNonRoot: true
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{/*
+Container security context of the backup pods.
+*/}}
+{{- define "k8s-stack-manager.backup.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop:
+    - ALL
+{{- end }}
+
+{{/*
 Pod spec of a backup Job. Call with (dict "root" $ "kind" "scheduled|pre-upgrade").
 */}}
 {{- define "k8s-stack-manager.backup.podSpec" -}}
 {{- $root := .root -}}
 restartPolicy: Never
+automountServiceAccountToken: false
 {{- with $root.Values.global.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 securityContext:
-  runAsUser: 999
-  runAsGroup: 999
-  fsGroup: 999
-  runAsNonRoot: true
-  seccompProfile:
-    type: RuntimeDefault
+  {{- include "k8s-stack-manager.backup.podSecurityContext" $root | nindent 2 }}
 containers:
   - name: db-backup
     image: {{ include "k8s-stack-manager.backup.image" $root | quote }}
@@ -342,11 +371,7 @@ containers:
       - bash
       - /scripts/db-backup.sh
     securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-          - ALL
+      {{- include "k8s-stack-manager.backup.containerSecurityContext" $root | nindent 6 }}
     env:
       - name: DB_HOST
         valueFrom:

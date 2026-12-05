@@ -52,6 +52,7 @@ case_default() {
   hasnt "$(cat "$out")" "kind: CronJob"
   hasnt "$(cat "$out")" "db-backup"
   hasnt "$(cat "$out")" "db-scripts"
+  [ -z "$(doc Job "$full-db-backup-bind-1")" ] || fail "no bind Job by default"
 }
 
 case_enabled() {
@@ -76,12 +77,30 @@ case_enabled() {
   has "$pvc" "helm.sh/resource-policy: keep"
   np=$(doc NetworkPolicy "$full-mysql")
   has "$np" "app.kubernetes.io/name: $full-db-backup"
+  has "$cj" "automountServiceAccountToken: false"
+  local bind
+  bind=$(doc Job "$full-db-backup-bind-1")
+  [ -n "$bind" ] || fail "no bind Job $full-db-backup-bind-1 (the chart-made PVC needs a consumer for helm --wait)"
+  has "$bind" "claimName: $full-db-backup"
+  has "$bind" "mountPath: /backups"
+  has "$bind" "- /bin/true"
+  has "$bind" "automountServiceAccountToken: false"
+  has "$bind" "runAsUser: 999"
+  has "$bind" "readOnlyRootFilesystem: true"
+  has "$bind" "backoffLimit: 2"
+  has "$bind" "activeDeadlineSeconds: 600"
+  has "$bind" "ttlSecondsAfterFinished: 300"
+  has "$bind" "app.kubernetes.io/component: db-backup-bind"
+  hasnt "$bind" "helm.sh/hook"
+  if grep -qE "app.kubernetes.io/name: $full-db-backup\$" <<<"$bind"; then fail "the bind pod must not carry the backup selector label"; fi
+  hasnt "$np" "db-backup-bind"
 }
 
 case_existing_claim() {
   render --set backup.enabled=true --set backup.persistence.existingClaim=my-claim
   [ -z "$(doc PersistentVolumeClaim "$full-db-backup")" ] || fail "the chart must not create a PVC with existingClaim"
   has "$(doc CronJob "$full-db-backup")" "claimName: my-claim"
+  [ -z "$(doc Job "$full-db-backup-bind-1")" ] || fail "no bind Job with existingClaim"
 }
 
 case_image_tag() {
