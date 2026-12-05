@@ -13,21 +13,33 @@ backup_file_name() { # kind timestamp
 }
 
 dump_database() { # out_file
-  local out=$1 partial=$1.partial
+  local out=$1
+  DUMP_PARTIAL=$1.partial
+  DUMP_PID=
+  # Any exit or termination during the dump removes the partial file.
+  trap 'rm -f "$DUMP_PARTIAL"' EXIT
+  trap '[ -z "$DUMP_PID" ] || kill "$DUMP_PID" 2> /dev/null; exit 1' INT TERM
+  # The pipeline runs in the background so that wait returns when a signal arrives.
   # The password reaches mysqldump only through MYSQL_PWD, never as an argument.
-  if ! MYSQL_PWD="$DB_PASSWORD" mysqldump \
-    --host="$DB_HOST" --port="${DB_PORT:-3306}" --user="$DB_USER" \
-    --single-transaction --routines --triggers --no-tablespaces \
-    --set-gtid-purged=OFF --default-character-set=utf8mb4 "$DB_NAME" |
-    gzip -6 > "$partial"; then
-    rm -f "$partial"
-    return 1
+  (
+    set -o pipefail
+    MYSQL_PWD="$DB_PASSWORD" mysqldump \
+      --host="$DB_HOST" --port="${DB_PORT:-3306}" --user="$DB_USER" \
+      --single-transaction --routines --triggers --no-tablespaces \
+      --set-gtid-purged=OFF --default-character-set=utf8mb4 "$DB_NAME" |
+      gzip -6 > "$DUMP_PARTIAL"
+  ) &
+  DUMP_PID=$!
+  local rc=0
+  wait "$DUMP_PID" || rc=$?
+  if [ "$rc" = 0 ] && gzip -t "$DUMP_PARTIAL"; then
+    mv "$DUMP_PARTIAL" "$out"
+  else
+    rc=1
   fi
-  if ! gzip -t "$partial"; then
-    rm -f "$partial"
-    return 1
-  fi
-  mv "$partial" "$out"
+  trap - EXIT INT TERM
+  [ "$rc" = 0 ] || rm -f "$DUMP_PARTIAL"
+  return "$rc"
 }
 
 # Print the file names in $1 that match $2, newest first (timestamps are in the name).
@@ -84,6 +96,16 @@ check_env() {
       return 2
     fi
   done
+  for v in DB_PORT KEEP_DAILY KEEP_WEEKLY KEEP_PRE_UPGRADE; do
+    if [ -n "${!v:-}" ] && ! [[ ${!v} =~ ^[0-9]+$ ]]; then
+      echo "$v must be a non-negative integer" >&2
+      return 2
+    fi
+  done
+  if [ "${KEEP_DAILY:-7}" -lt 1 ]; then
+    echo "KEEP_DAILY must be at least 1" >&2
+    return 2
+  fi
   case "${BACKUP_KIND:-scheduled}" in
     scheduled | pre-upgrade) ;;
     *)

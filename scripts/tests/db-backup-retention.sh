@@ -109,8 +109,59 @@ test_missing_env() {
   assert_eq "$rc" "2" "exit code"
 }
 
+test_sigterm_removes_partial() {
+  local dir bin i
+  dir=$(new_dir)
+  bin=$(new_dir)
+  printf '#!/usr/bin/env bash\necho x\nexec sleep 30\n' > "$bin/mysqldump"
+  chmod +x "$bin/mysqldump"
+  (
+    export PATH="$bin:$PATH" DB_HOST=h DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    main
+  ) > /dev/null 2>&1 &
+  local pid=$!
+  for ((i = 0; i < 50; i++)); do
+    ls "$dir"/*.partial > /dev/null 2>&1 && break
+    sleep 0.1
+  done
+  ls "$dir"/*.partial > /dev/null 2>&1 || fail "no .partial appeared"
+  kill -TERM "$pid"
+  wait "$pid" || true
+  assert_eq "$(ls "$dir" | grep -c '\.partial$' || true)" "0" "partial files after SIGTERM"
+  rm -rf "$dir" "$bin"
+}
+
+run_main_rc() { # env assignments as args; prints exit code
+  local dir=$1 rc=0
+  shift
+  (
+    export DB_HOST=127.0.0.1 DB_PORT=1 DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    export "$@"
+    main
+  ) > /dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+
+test_invalid_keep_daily_keeps_files() {
+  local dir
+  dir=$(new_dir)
+  touch_scheduled "$dir" 2026-12-01
+  assert_eq "$(run_main_rc "$dir" KEEP_DAILY=7d)" "2" "exit code for KEEP_DAILY=7d"
+  assert_eq "$(scheduled_dates "$dir")" "20261201 " "files left"
+  rm -rf "$dir"
+}
+
+test_keep_daily_zero_rejected() {
+  local dir
+  dir=$(new_dir)
+  assert_eq "$(run_main_rc "$dir" KEEP_DAILY=0)" "2" "exit code for KEEP_DAILY=0"
+  assert_eq "$(run_main_rc "$dir" DB_PORT=abc)" "2" "exit code for DB_PORT=abc"
+  rm -rf "$dir"
+}
+
 for t in test_retention_daily_weekly test_retention_idempotent test_retention_few_files \
-  test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env; do
+  test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env test_sigterm_removes_partial \
+  test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected; do
   "$t"
   echo "PASS $t"
 done
