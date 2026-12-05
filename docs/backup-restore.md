@@ -65,7 +65,15 @@ On the first upgrade that turns backups on, no backup is taken before the upgrad
 WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one.
 ```
 
-If you need a backup of the current state before that upgrade, take one by hand (see [External databases](#7-external-databases)) or turn on `backup.enabled` in a first upgrade, and turn on `backup.preUpgrade.enabled` in the next one.
+If you need a backup of the current state before that upgrade, take one by hand. For the bundled MySQL, run this (the database name is `mysql.auth.database`, `app` by default; the password comes from the environment of the MySQL pod):
+
+```bash
+(umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
+  sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 app | gzip -6' \
+  > stack-manager-manual-backup.sql.gz)
+```
+
+This works only for the bundled MySQL. With an external database, take a snapshot with your database provider instead. Another way is to turn on `backup.enabled` in a first upgrade and `backup.preUpgrade.enabled` in the next one.
 
 ## 4. The encryption key
 
