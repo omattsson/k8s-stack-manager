@@ -716,6 +716,36 @@ mysql:
     collation-server=utf8mb4_unicode_ci
 
 # ---------------------------------------------------------------------------
+# Database backup
+# ---------------------------------------------------------------------------
+backup:
+  enabled: false
+  schedule: "0 2 * * *"   # Cron schedule of the scheduled backup
+  timeZone: ""            # CronJob timeZone; empty = the controller default (UTC)
+  image:
+    repository: ""        # Empty = mysql.image.repository
+    tag: ""               # Empty = mysql.image.tag; match the version of an external server
+    pullPolicy: IfNotPresent
+  retention:
+    daily: 7
+    weekly: 4
+    preUpgrade: 5
+  persistence:
+    existingClaim: ""
+    size: 10Gi
+    storageClass: ""
+  activeDeadlineSeconds: 3600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  preUpgrade:
+    enabled: false
+
+# ---------------------------------------------------------------------------
 # OpenTelemetry Collector
 # ---------------------------------------------------------------------------
 otel:

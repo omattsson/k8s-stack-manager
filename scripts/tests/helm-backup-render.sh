@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Render checks of the scheduled database backup (issue #139).
+# Usage: scripts/tests/helm-backup-render.sh <release> <chart>
+# One function per case; add a case with a function and a line in main.
+set -euo pipefail
+
+release=${1:?usage: helm-backup-render.sh <release> <chart>}
+chart=${2:?usage: helm-backup-render.sh <release> <chart>}
+jwt=(--set backend.secrets.JWT_SECRET=dummy-jwt-secret-for-template)
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+
+# The chart name is k8s-stack-manager; the fullname repeats it only when the release lacks it.
+case "$release" in
+  *k8s-stack-manager*) full=$release ;;
+  *) full=$release-k8s-stack-manager ;;
+esac
+
+fail() {
+  echo "FAIL $case_name: $*" >&2
+  exit 1
+}
+
+# render [helm args...]: render the chart into $out; a failed render fails the case.
+render() {
+  helm template "$release" "$chart" "${jwt[@]}" "$@" >"$out" 2>"$out.err" \
+    || { cat "$out.err" >&2; rm -f "$out.err"; fail "helm template failed"; }
+  rm -f "$out.err"
+}
+
+# doc <kind> <name>: print the rendered document of a kind and metadata name.
+doc() {
+  awk -v kind="$1" -v name="$2" '
+    function flush() { if (has_kind && has_name) printf "%s", buf; buf = ""; has_kind = 0; has_name = 0; in_meta = 0 }
+    /^---$/ { flush(); next }
+    { buf = buf $0 "\n" }
+    $0 == "kind: " kind { has_kind = 1 }
+    /^metadata:/ { in_meta = 1; next }
+    in_meta && $0 == "  name: " name { has_name = 1 }
+    /^[a-z]/ && !/^metadata:/ { in_meta = 0 }
+    END { flush() }
+  ' "$out"
+}
+
+# expect <text> <fixed string> [doc kind name]: the text or document contains the string.
+has() { grep -qF -- "$2" <<<"$1" || fail "missing: $2"; }
+hasnt() { if grep -qF -- "$2" <<<"$1"; then fail "unexpected: $2"; fi; }
+
+case_default() {
+  render
+  hasnt "$(cat "$out")" "kind: CronJob"
+  hasnt "$(cat "$out")" "db-backup"
+  hasnt "$(cat "$out")" "db-scripts"
+}
+
+case_enabled() {
+  render --set backup.enabled=true
+  local cj cm pvc np
+  cj=$(doc CronJob "$full-db-backup")
+  [ -n "$cj" ] || fail "no CronJob $full-db-backup"
+  has "$cj" 'schedule: "0 2 * * *"'
+  has "$cj" 'image: "mysql:8.4.13"'
+  has "$cj" "runAsNonRoot: true"
+  has "$cj" "- /scripts/db-backup.sh"
+  has "$cj" "name: $full-backend"
+  awk '/secretKeyRef:/{s=1} s&&/name: '"$full"'-backend$/{n=1} s&&/key: DB_PASSWORD/{k=1} END{exit !(n&&k)}' <<<"$cj" \
+    || fail "DB_PASSWORD must come from the secretKeyRef $full-backend"
+  cm=$(doc ConfigMap "$full-db-scripts")
+  [ -n "$cm" ] || fail "no ConfigMap $full-db-scripts"
+  has "$cm" "prune_backups"
+  has "$cm" "end_sessions"
+  pvc=$(doc PersistentVolumeClaim "$full-db-backup")
+  [ -n "$pvc" ] || fail "no PVC $full-db-backup"
+  has "$pvc" "storage: 10Gi"
+  has "$pvc" "helm.sh/resource-policy: keep"
+  np=$(doc NetworkPolicy "$full-mysql")
+  has "$np" "app.kubernetes.io/name: $full-db-backup"
+}
+
+case_existing_claim() {
+  render --set backup.enabled=true --set backup.persistence.existingClaim=my-claim
+  [ -z "$(doc PersistentVolumeClaim "$full-db-backup")" ] || fail "the chart must not create a PVC with existingClaim"
+  has "$(doc CronJob "$full-db-backup")" "claimName: my-claim"
+}
+
+case_image_tag() {
+  render --set backup.enabled=true --set backup.image.tag=8.0.40
+  has "$(doc CronJob "$full-db-backup")" 'image: "mysql:8.0.40"'
+}
+
+case_external_db() {
+  render --set mysql.enabled=false --set backend.env.DB_HOST=db.example.com --set backup.enabled=true
+  [ -n "$(doc CronJob "$full-db-backup")" ] || fail "no CronJob with an external database"
+  [ -z "$(doc NetworkPolicy "$full-mysql")" ] || fail "no mysql NetworkPolicy without the bundled MySQL"
+}
+
+case_external_secrets() {
+  render -f "$chart/tests/external-secrets-values.yaml" --set backup.enabled=true
+  local cj
+  cj=$(doc CronJob "$full-db-backup")
+  [ -n "$cj" ] || fail "no CronJob with External Secrets"
+  awk '/secretKeyRef:/{s=1} s&&/name: '"$full"'-backend$/{n=1} s&&/key: DB_PASSWORD/{k=1} END{exit !(n&&k)}' <<<"$cj" \
+    || fail "DB_PASSWORD must come from the secretKeyRef $full-backend"
+}
+
+case_bad_retention() {
+  if helm template "$release" "$chart" "${jwt[@]}" --set backup.enabled=true --set backup.retention.daily=0 >"$out" 2>&1; then
+    fail "backup.retention.daily=0 must fail the render"
+  fi
+  grep -q 'retention' "$out" || { cat "$out" >&2; fail "the failure must name the retention value"; }
+}
+
+case_timezone() {
+  render --set backup.enabled=true --set backup.timeZone=Europe/Stockholm
+  has "$(doc CronJob "$full-db-backup")" 'timeZone: "Europe/Stockholm"'
+  render --set backup.enabled=true
+  hasnt "$(doc CronJob "$full-db-backup")" "timeZone:"
+}
+
+main() {
+  local c
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone; do
+    case_name=${c//_/-}
+    "case_$c"
+    echo "PASS $case_name"
+  done
+}
+case_name=""
+main

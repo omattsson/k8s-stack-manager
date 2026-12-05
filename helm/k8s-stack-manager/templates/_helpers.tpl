@@ -267,3 +267,126 @@ binaryFiles count with their decoded size.
 {{- fail (printf "branding.files and branding.binaryFiles total %d bytes; the limit is 900 KiB (921600 bytes)" (int $total)) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Database backup labels.
+*/}}
+{{- define "k8s-stack-manager.backup.labels" -}}
+{{ include "k8s-stack-manager.labels" . }}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup
+app.kubernetes.io/component: db-backup
+{{- end }}
+
+{{/*
+Database backup selector labels.
+*/}}
+{{- define "k8s-stack-manager.backup.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup
+{{- end }}
+
+{{/*
+Name of the PersistentVolumeClaim of the backups.
+*/}}
+{{- define "k8s-stack-manager.backup.claimName" -}}
+{{- if .Values.backup.persistence.existingClaim -}}
+{{ .Values.backup.persistence.existingClaim }}
+{{- else -}}
+{{ include "k8s-stack-manager.fullname" . }}-db-backup
+{{- end -}}
+{{- end }}
+
+{{/*
+Image of the backup pods: backup.image, else mysql.image.
+*/}}
+{{- define "k8s-stack-manager.backup.image" -}}
+{{ default .Values.mysql.image.repository .Values.backup.image.repository }}:{{ default .Values.mysql.image.tag .Values.backup.image.tag }}
+{{- end }}
+
+{{/*
+Pod spec of a backup Job. Call with (dict "root" $ "kind" "scheduled|pre-upgrade").
+*/}}
+{{- define "k8s-stack-manager.backup.podSpec" -}}
+{{- $root := .root -}}
+restartPolicy: Never
+{{- with $root.Values.global.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+securityContext:
+  runAsUser: 999
+  runAsGroup: 999
+  fsGroup: 999
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+containers:
+  - name: db-backup
+    image: {{ include "k8s-stack-manager.backup.image" $root | quote }}
+    imagePullPolicy: {{ $root.Values.backup.image.pullPolicy }}
+    command:
+      - bash
+      - /scripts/db-backup.sh
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    env:
+      - name: DB_HOST
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_HOST
+      - name: DB_PORT
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_PORT
+            optional: true
+      - name: DB_USER
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_USER
+      - name: DB_NAME
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_NAME
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_PASSWORD
+      - name: BACKUP_DIR
+        value: /backups
+      - name: BACKUP_KIND
+        value: {{ .kind | quote }}
+      - name: KEEP_DAILY
+        value: {{ $root.Values.backup.retention.daily | quote }}
+      - name: KEEP_WEEKLY
+        value: {{ $root.Values.backup.retention.weekly | quote }}
+      - name: KEEP_PRE_UPGRADE
+        value: {{ $root.Values.backup.retention.preUpgrade | quote }}
+    resources:
+      {{- toYaml $root.Values.backup.resources | nindent 6 }}
+    volumeMounts:
+      - name: scripts
+        mountPath: /scripts
+        readOnly: true
+      - name: backups
+        mountPath: /backups
+      - name: tmp
+        mountPath: /tmp
+volumes:
+  - name: scripts
+    configMap:
+      name: {{ include "k8s-stack-manager.fullname" $root }}-db-scripts
+      defaultMode: 0555
+  - name: backups
+    persistentVolumeClaim:
+      claimName: {{ include "k8s-stack-manager.backup.claimName" $root }}
+  - name: tmp
+    emptyDir: {}
+{{- end }}

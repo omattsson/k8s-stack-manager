@@ -1268,7 +1268,8 @@ helm-test: ## Verify Deployment, Argo Rollout, and External Secrets Helm renders
 	grep -q 'grafana_folder: Platform' "$$template_file" || { echo "grafanaDashboard.annotations not rendered" >&2; exit 1; }; \
 	if helm template $(HELM_RELEASE) $(HELM_CHART) --set backend.secrets.JWT_SECRET=dummy-jwt-secret-for-template \
 		--set metrics.grafanaDashboard.enabled=true > "$$template_file" 2>&1; then echo "grafanaDashboard without metrics.enabled must fail" >&2; exit 1; fi; \
-	grep -q 'metrics.grafanaDashboard.enabled needs metrics.enabled' "$$template_file" || { echo "missing grafanaDashboard error" >&2; exit 1; }
+	grep -q 'metrics.grafanaDashboard.enabled needs metrics.enabled' "$$template_file" || { echo "missing grafanaDashboard error" >&2; exit 1; }; \
+	scripts/tests/helm-backup-render.sh $(HELM_RELEASE) $(HELM_CHART)
 
 helm-template: ## Render templates locally (dry-run)
 	helm template $(HELM_RELEASE) $(HELM_CHART) --namespace $(HELM_NAMESPACE) \

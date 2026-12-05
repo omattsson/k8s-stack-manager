@@ -503,6 +503,33 @@ func rules(root *Schema) {
 	for k, v := range desc {
 		get(root, k).Description = v
 	}
+	backup := map[string]string{
+		"backup":                           "Scheduled backup of the database (mysqldump to a volume) by a CronJob. See the backup and restore guide.",
+		"backup.enabled":                   "Create the backup CronJob, the volume and the script ConfigMap.",
+		"backup.schedule":                  "Cron schedule of the scheduled backup.",
+		"backup.timeZone":                  "Time zone of the schedule (IANA name). Empty: the time zone of the controller manager (usually UTC).",
+		"backup.image":                     "Image of the backup pods. It needs mysqldump, mysql, gzip and bash.",
+		"backup.image.repository":          "Image repository. Empty: mysql.image.repository.",
+		"backup.image.tag":                 "Image tag. Empty: mysql.image.tag. With an external database use the version of the server.",
+		"backup.retention":                 "How many backups to keep.",
+		"backup.retention.daily":           "Daily scheduled backups to keep.",
+		"backup.retention.weekly":          "Weekly scheduled backups to keep.",
+		"backup.retention.preUpgrade":      "Pre-upgrade backups to keep.",
+		"backup.persistence":               "Volume of the backups.",
+		"backup.persistence.existingClaim": "Use this PersistentVolumeClaim instead of creating one. The claim must be in the release namespace.",
+		"backup.persistence.size":          "Size of the backup volume.",
+		"backup.persistence.storageClass":  "StorageClass of the backup volume. Empty: the cluster default.",
+		"backup.activeDeadlineSeconds":     "Seconds after which a backup Job is stopped.",
+		"backup.resources":                 "Resource requests and limits of the backup container.",
+		"backup.preUpgrade":                "Backup before a chart upgrade.",
+		"backup.preUpgrade.enabled":        "Take a backup in a pre-upgrade hook Job.",
+	}
+	for k, v := range backup {
+		get(root, k).Description = v
+	}
+	for _, k := range []string{"daily", "weekly", "preUpgrade"} {
+		get(root, "backup.retention."+k).Minimum = f(1)
+	}
 	for _, c := range []string{"backend", "frontend"} {
 		pdb := get(root, c+".pdb")
 		pdb.Properties.set("minAvailable", &Schema{Type: []string{"integer", "string"}, Description: "Alternative to maxUnavailable (use one of them)."})

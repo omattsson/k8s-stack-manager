@@ -1499,6 +1499,157 @@
         }
       }
     },
+    "backup": {
+      "description": "Scheduled backup of the database (mysqldump to a volume) by a CronJob. See the backup and restore guide.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Create the backup CronJob, the volume and the script ConfigMap.",
+          "type": "boolean",
+          "default": false
+        },
+        "schedule": {
+          "description": "Cron schedule of the scheduled backup.",
+          "type": "string",
+          "default": "0 2 * * *"
+        },
+        "timeZone": {
+          "description": "Time zone of the schedule (IANA name). Empty: the time zone of the controller manager (usually UTC).",
+          "type": "string",
+          "default": ""
+        },
+        "image": {
+          "description": "Image of the backup pods. It needs mysqldump, mysql, gzip and bash.",
+          "type": "object",
+          "properties": {
+            "repository": {
+              "description": "Image repository. Empty: mysql.image.repository.",
+              "type": "string",
+              "default": ""
+            },
+            "tag": {
+              "description": "Image tag. Empty: mysql.image.tag. With an external database use the version of the server.",
+              "type": "string",
+              "default": ""
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ],
+              "default": "IfNotPresent"
+            }
+          }
+        },
+        "retention": {
+          "description": "How many backups to keep.",
+          "type": "object",
+          "properties": {
+            "daily": {
+              "description": "Daily scheduled backups to keep.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 7
+            },
+            "weekly": {
+              "description": "Weekly scheduled backups to keep.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 4
+            },
+            "preUpgrade": {
+              "description": "Pre-upgrade backups to keep.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 5
+            }
+          }
+        },
+        "persistence": {
+          "description": "Volume of the backups.",
+          "type": "object",
+          "properties": {
+            "existingClaim": {
+              "description": "Use this PersistentVolumeClaim instead of creating one. The claim must be in the release namespace.",
+              "type": "string",
+              "default": ""
+            },
+            "size": {
+              "description": "Size of the backup volume.",
+              "type": "string",
+              "default": "10Gi"
+            },
+            "storageClass": {
+              "description": "StorageClass of the backup volume. Empty: the cluster default.",
+              "type": "string",
+              "default": ""
+            }
+          }
+        },
+        "activeDeadlineSeconds": {
+          "description": "Seconds after which a backup Job is stopped.",
+          "type": "integer",
+          "default": 3600
+        },
+        "resources": {
+          "description": "Resource requests and limits of the backup container.",
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "object",
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "100m"
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "128Mi"
+                }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "1"
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "512Mi"
+                }
+              }
+            }
+          }
+        },
+        "preUpgrade": {
+          "description": "Backup before a chart upgrade.",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Take a backup in a pre-upgrade hook Job.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      }
+    },
     "otel": {
       "description": "OpenTelemetry collector for traces and metrics of the backend.",
       "type": "object",
