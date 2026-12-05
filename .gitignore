@@ -85,3 +85,6 @@ backend/test-results/
 
 # graphify knowledge graph output
 graphify-out/
+
+# Local database backups (make backup)
+/backups/

@@ -141,6 +141,10 @@ jobs:
         if: steps.files.outputs.helm == 'true'
         run: make helm-test
 
+      - name: DB backup scripts
+        if: steps.files.outputs.helm == 'true'
+        run: make test-db-backup
+
       - name: Markdown Lint
         if: steps.files.outputs.docs == 'true'
         uses: avto-dev/markdown-lint@v1

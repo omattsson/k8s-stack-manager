@@ -1,4 +1,4 @@
-.PHONY: demo demo-down loadtest-stackctl gosec e2e-prepare test-e2e-isolated dev dev-otel dev-api-only compose-api-only seed dev-backend dev-frontend dev-local dev-local-backend dev-local-frontend prod prod-backend prod-frontend build clean prune test test-backend test-backend-integration test-backend-all test-backend-repeat test-frontend test-e2e integration-infra-start integration-infra-stop install docs fmt lint loadtest loadtest-start loadtest-start-backend loadtest-start-frontend loadtest-stop loadtest-stop-backend loadtest-stop-frontend loadtest-backend loadtest-backend-run loadtest-stress loadtest-stress-run loadtest-frontend loadtest-frontend-run loadtest-capture loadtest-k8s-config loadtest-start-replica loadtest-stop-replica loadtest-users loadtest-users-run loadtest-mysql-stats-reset loadtest-mysql-stats loadtest-full loadtest-ramp
+.PHONY: backup restore test-db-backup demodemo-down loadtest-stackctl gosec e2e-prepare test-e2e-isolated dev dev-otel dev-api-only compose-api-only seed dev-backend dev-frontend dev-local dev-local-backend dev-local-frontend prod prod-backend prod-frontend build clean prune test test-backend test-backend-integration test-backend-all test-backend-repeat test-frontend test-e2e integration-infra-start integration-infra-stop install docs fmt lint loadtest loadtest-start loadtest-start-backend loadtest-start-frontend loadtest-stop loadtest-stop-backend loadtest-stop-frontend loadtest-backend loadtest-backend-run loadtest-stress loadtest-stress-run loadtest-frontend loadtest-frontend-run loadtest-capture loadtest-k8s-config loadtest-start-replica loadtest-stop-replica loadtest-users loadtest-users-run loadtest-mysql-stats-reset loadtest-mysql-stats loadtest-full loadtest-ramp
 
 # Development mode for both services
 dev:
@@ -65,6 +65,23 @@ test: test-backend test-frontend
 # Run backend unit tests only (no external dependencies needed)
 test-backend:
 	cd backend && go test ./... -v
+
+# Dump the database to backups/ and apply the retention rules (starts MySQL if needed).
+backup:
+	@mkdir -p backups
+	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm db-tools bash /scripts/db-backup.sh
+
+# Restore backups/$(FILE) into the database. Stops the backend first; rotate JWT_SECRET afterwards.
+restore:
+	@[ -n "$(FILE)" ] || { echo "Usage: make restore FILE=<file name in backups/>  (list: ls backups/)"; exit 2; }
+	@docker compose stop backend
+	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm db-tools bash /scripts/db-restore.sh "/backups/$(FILE)"
+	@echo "Restore done. Start the backend again: docker compose start backend (sign in again; rotate JWT_SECRET)."
+
+# Tests of the backup scripts: retention (no database), then the round trip (MySQL in Compose).
+test-db-backup: integration-infra-start
+	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm --no-deps db-tools bash /tests/db-backup-retention.sh
+	@HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm db-tools bash /tests/db-backup-roundtrip.sh
 
 # Start infrastructure for integration tests (MySQL via Docker)
 integration-infra-start:

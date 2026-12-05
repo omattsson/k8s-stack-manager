@@ -262,6 +262,29 @@ services:
     networks:
       - backend-net
 
+  # Backup and restore tools (make backup, make restore, make test-db-backup).
+  db-tools:
+    image: mysql:8.4.13
+    profiles: [tools]
+    entrypoint: []
+    user: "${HOST_UID:-0}:${HOST_GID:-0}"
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_USER=root
+      - DB_PASSWORD=${DB_PASSWORD:-rootpassword}
+      - DB_NAME=${DB_NAME:-app}
+      - BACKUP_DIR=/backups
+    volumes:
+      - ./helm/k8s-stack-manager/files:/scripts:ro
+      - ./scripts/tests:/tests:ro
+      - ./backups:/backups
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend-net
+
 volumes:
   backend_go_mod:
   frontend_node_modules:
