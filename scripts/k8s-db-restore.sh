@@ -156,10 +156,7 @@ print_resume_command() {
 }
 
 on_signal() {
-  echo "Interrupted before the restore Job started." >&2
-  scale_back || true
-  resume_cron || true
-  exit 130
+  abort_early 130 "Interrupted before the restore Job started."
 }
 
 # The restore Job was submitted, or may have been: it can still run. Keep the backend at 0.
@@ -240,7 +237,7 @@ run_job() {
 # Suspend the backup CronJob, so that no scheduled backup runs during the restore, and wait for
 # a backup Job that is already running. Nothing stays changed when it does not finish.
 suspend_cron() {
-  local deadline active wait_seconds
+  local deadline active wait_seconds jobs_out err
   ORIG_SUSPEND="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.suspend}' 2>/dev/null)" || {
     echo "Could not read cronjob/$CRONJOB. Nothing was changed." >&2
     exit 1
@@ -263,12 +260,16 @@ suspend_cron() {
   deadline=$(( $(date +%s) + wait_seconds ))
   while :; do
     # One line per Job: active=<count>|<names of the owners>. A Job without owner has no names.
-    active="$(k get jobs -o 'jsonpath={range .items[*]}active={.status.active}|{.metadata.ownerReferences[*].name}{"\n"}{end}' 2>/dev/null \
-      | awk -F'|' -v c="$CRONJOB" '{
+    # A failed lookup must not read as "no Job is running".
+    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}active={.status.active}|{.metadata.ownerReferences[*].name}{"\n"}{end}' 2>/dev/null)" || {
+      err="$(k get jobs 2>&1 >/dev/null || true)"
+      abort_early 1 "Could not check for a running backup Job (kubectl failed: $err). Nothing was changed."
+    }
+    active="$(printf '%s\n' "$jobs_out" | awk -F'|' -v c="$CRONJOB" '{
           a = $1; sub(/^active=/, "", a)
           m = split($2, o, " ")
           for (i = 1; i <= m; i++) if (o[i] == c && a + 0 > 0) { n++; break }
-        } END { print n + 0 }' || true)"
+        } END { print n + 0 }')"
     [ "${active:-0}" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then
       abort_early 2 "A backup Job of $CRONJOB is still running after ${wait_seconds}s. Wait for it to finish and retry. Nothing was changed."
@@ -330,7 +331,10 @@ if [ "$LIST" = 0 ]; then
     abort_early 1 "Could not scale $KIND/$BACKEND to 0 (it may be scaled down now). Nothing else was changed."
   fi
   if ! k wait --for=delete pod -l "app.kubernetes.io/name=$BACKEND" --timeout=300s >/dev/null 2>&1; then
-    if [ -n "$(k get pods -l "app.kubernetes.io/name=$BACKEND" -o name 2>/dev/null)" ]; then
+    # Go on only when the lookup worked and found no pod: a failed lookup says nothing.
+    pods="$(k get pods -l "app.kubernetes.io/name=$BACKEND" -o name 2>/dev/null)" \
+      || abort_early 1 "Could not check whether the backend pods stopped (the wait and the pod lookup failed)."
+    if [ -n "$pods" ]; then
       abort_early 1 "Backend pods did not stop within 300s."
     fi
   fi

@@ -13,6 +13,7 @@ cat > "$WORK/bin/kubectl" <<'STUB'
 # Stub kubectl. Controlled by STUB_DIR, STUB_NO_CRONJOB, STUB_CRONJOB (name), STUB_SUSPEND (spec.suspend),
 # STUB_ACTIVE_JOBS (a Job of the CronJob is active), STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE,
 # STUB_CRON_ERR (the CronJob lookup fails), STUB_CRON_SECOND (a second CronJob matches), STUB_CRON_DEADLINE (CronJob deadline),
+# STUB_JOBS_FAIL (the Jobs lookup fails), STUB_WAIT_FAIL and STUB_PODS_FAIL (the backend pod wait and lookup fail),
 # STUB_SCALE0_FAIL, STUB_PATCH_TRUE_FAIL, STUB_PATCH_FALSE_FAIL (the suspend or resume patch fails), STUB_APPLY_FAIL (the apply of the restore Job fails), STUB_JOB_ABSENT (get job reports NotFound), STUB_GET_JOB_FAIL.
 echo "$*" >> "$STUB_DIR/calls.log"
 args="$*"
@@ -27,12 +28,16 @@ case "$args" in
   *"patch cronjob"*'suspend":false'*) [ -z "${STUB_PATCH_FALSE_FAIL:-}" ] || { echo "error: the server timed out" >&2; exit 1; } ;;
   *"--replicas=0"*) [ -z "${STUB_SCALE0_FAIL:-}" ] || { echo "error: the server timed out" >&2; exit 1; } ;;
   *"get cronjob/"*"suspend"*) echo "${STUB_SUSPEND:-}" ;;
-  *"get jobs "*)
+  *"get jobs"*)
+    [ -z "${STUB_JOBS_FAIL:-}" ] || { echo "Unable to connect to the server: jobs lookup" >&2; exit 1; }
     [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "active=1|${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}"
     echo "active=|"
     echo "active=1|other-cronjob-db-backup" ;;
   *"get deployment/"*"jsonpath"*) echo "${STUB_REPLICAS:-3}" ;;
   *"get pods -l job-name="*) echo "${STUB_EXIT_CODE:-}" ;;
+  *"get pods -l app.kubernetes.io/name="*)
+    [ -z "${STUB_PODS_FAIL:-}" ] || { echo "Unable to connect to the server: pods lookup" >&2; exit 1; } ;;
+  *"wait --for=delete"*) [ -z "${STUB_WAIT_FAIL:-}" ] || { echo "error: timed out waiting" >&2; exit 1; } ;;
   *"get pods"*) : ;;
   *"create job"*"--dry-run=client"*)
     cat <<'YAML' | sed -e "s/^DEADLINE_LINE\$/  activeDeadlineSeconds: ${STUB_DEADLINE:-3600}/"
@@ -88,7 +93,7 @@ run_case() {
 }
 
 # bad-name
-unset STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
+unset STUB_JOBS_FAIL STUB_WAIT_FAIL STUB_PODS_FAIL STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
 echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
@@ -333,3 +338,21 @@ STUB_ACTIVE_JOBS=1 STUB_CRON_DEADLINE=2 TIMEOUT_GRACE_SECONDS=0 POLL_SECONDS=1 r
 [ "$rc" = 2 ] || fail cron-wait-from-cronjob "exit $rc, want 2"
 echo "$out" | grep -q 'still running after 2s' || fail cron-wait-from-cronjob "wait was not 2s: $out"
 echo "PASS cron-wait-from-cronjob"
+
+# jobs-lookup-fails: the Jobs lookup fails; the CronJob is resumed, the backend untouched
+STUB_JOBS_FAIL=1 run_case jobs-lookup-fails --backup "$F" --yes
+[ "$rc" = 1 ] || fail jobs-lookup-fails "exit $rc, want 1"
+echo "$out" | grep -q 'jobs lookup' || fail jobs-lookup-fails "kubectl error missing"
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail jobs-lookup-fails "CronJob not resumed"
+! grep -q 'scale' "$STUB_DIR/calls.log" || fail jobs-lookup-fails "scale was called"
+[ "$(grep -c 'create job .*db-restore' "$STUB_DIR/calls.log")" = 0 ] || fail jobs-lookup-fails "restore Job was made"
+echo "PASS jobs-lookup-fails"
+
+# pods-lookup-fails: the wait and the pod lookup both fail; no restore Job, backend and CronJob come back
+STUB_WAIT_FAIL=1 STUB_PODS_FAIL=1 run_case pods-lookup-fails --backup "$F" --yes
+[ "$rc" = 1 ] || fail pods-lookup-fails "exit $rc, want 1"
+echo "$out" | grep -q 'Could not check' || fail pods-lookup-fails "message missing"
+grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail pods-lookup-fails "not scaled back"
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail pods-lookup-fails "CronJob not resumed"
+[ "$(grep -c 'create job .*db-restore' "$STUB_DIR/calls.log")" = 0 ] || fail pods-lookup-fails "restore Job was made"
+echo "PASS pods-lookup-fails"
