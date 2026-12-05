@@ -9,25 +9,27 @@ import globals from 'globals';
 //  - 6- and 8-digit hex (#rrggbb, #rrggbbaa): flagged anywhere, no separator needed
 //    ('color:#fff000', 'solid#aabbcc').
 //  - 3- and 4-digit hex: flagged only if it contains a letter a-f ('#1a2', 'color:#fff'),
-//    so issue numbers ('Issue #123', '#404') pass; and not when the whole string is
-//    '#' + word characters ('#add', '#main'): that is an anchor. Gap: a bare string such
-//    as '#abc' is read as an anchor, except repeated digits ('#fff', '#000'), which are
-//    always flagged.
+//    so issue numbers ('Issue #123', '#404') pass. Repeated digits ('#000') are always flagged.
 //  - rgb(, rgba(, hsl(, hsla( in any letter case, when not part of a longer word.
+//  - Where a string is a style value (inside an object property: sx, style, a theme-like
+//    object, also in a conditional or a template), there is no anchor exemption: '#f00'
+//    and '#0f08' are colours.
+//  - Elsewhere (a JSX attribute such as href="#add" or to="#main", a plain variable) a
+//    string that is exactly '#' + word characters is an anchor and passes.
+//    Gap: a bare '#abc' in a variable is read as an anchor.
 const HEX_LONG = String.raw`#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z_])`;
-const HEX_SHORT = String.raw`^(?!#\w+$)[\s\S]*#(?=[0-9a-fA-F]{0,3}[a-fA-F])[0-9a-fA-F]{3,4}(?!\w)`;
+const HEX_SHORT_CORE = String.raw`#(?=[0-9a-fA-F]{0,3}[a-fA-F])[0-9a-fA-F]{3,4}(?!\w)`;
+const HEX_SHORT = String.raw`^(?!#\w+$)[\s\S]*${HEX_SHORT_CORE}`;
 const HEX_REPEAT = `#(${[...'0123456789abcdefABCDEF'].map((c) => `${c}{3,4}`).join('|')})(?!\\w)`;
 const FUNC = String.raw`(^|[^a-zA-Z])([rR][gG][bB]|[hH][sS][lL])[aA]?\(`;
 const COLOR = `(${HEX_LONG})|(${HEX_SHORT})|(${HEX_REPEAT})|(${FUNC})`;
+const STYLE_COLOR = `(${HEX_LONG})|(${HEX_SHORT_CORE})|(${HEX_REPEAT})|(${FUNC})`;
+const MESSAGE = 'Use a theme colour (theme.palette) instead of a colour literal.';
 export const noColorLiteralRules = [
-  {
-    selector: `Literal[value=/${COLOR}/]`,
-    message: 'Use a theme colour (theme.palette) instead of a colour literal.',
-  },
-  {
-    selector: `TemplateElement[value.raw=/${COLOR}/]`,
-    message: 'Use a theme colour (theme.palette) instead of a colour literal.',
-  },
+  { selector: `Literal[value=/${COLOR}/]`, message: MESSAGE },
+  { selector: `TemplateElement[value.raw=/${COLOR}/]`, message: MESSAGE },
+  { selector: `Property Literal[value=/${STYLE_COLOR}/]`, message: MESSAGE },
+  { selector: `Property TemplateElement[value.raw=/${STYLE_COLOR}/]`, message: MESSAGE },
 ];
 
 export default tseslint.config(

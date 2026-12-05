@@ -63,6 +63,29 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         }),
       },
     },
+    // The default outline is translucent: below 3:1 on paper. A control border needs
+    // 3:1 (WCAG 1.4.11): lineStrong. Hover, focus, error and disabled keep MUI's rules.
+    MuiOutlinedInput: {
+      styleOverrides: {
+        notchedOutline: ({ theme }) => ({
+          borderColor: theme.palette.tokens.lineStrong,
+        }),
+        root: ({ theme }) => ({
+          '&:hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': {
+            borderColor: theme.palette.text.primary,
+          },
+          '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+            borderColor: theme.palette.primary.main,
+          },
+          '&.Mui-error .MuiOutlinedInput-notchedOutline': {
+            borderColor: theme.palette.error.main,
+          },
+          '&.Mui-disabled .MuiOutlinedInput-notchedOutline': {
+            borderColor: theme.palette.action.disabled,
+          },
+        }),
+      },
+    },
     MuiTextField: {
       defaultProps: {
         variant: 'outlined' as const,
