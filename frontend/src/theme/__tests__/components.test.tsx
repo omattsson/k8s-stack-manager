@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MenuItem, Select, TextField, ThemeProvider } from '@mui/material';
 import { getComponentOverrides } from '../components';
 import { createAppTheme } from '../index';
 
@@ -62,5 +64,55 @@ describe('input and button theme colours (#821)', () => {
     const inherit = theme.components?.MuiButton?.styleOverrides?.colorInherit;
     const style = (inherit as (p: { theme: typeof theme }) => Record<string, string>)({ theme });
     expect(style.color).toBe(theme.palette.text.primary);
+  });
+});
+
+// Outlined inputs draw their border on .MuiOutlinedInput-notchedOutline. The border
+// is lineStrong (3:1 on paper and field: see contrast.test.ts) instead of MUI's translucent default.
+describe('outlined input border (#821)', () => {
+  const borderOf = (container: HTMLElement): string =>
+    getComputedStyle(container.querySelector('.MuiOutlinedInput-notchedOutline') as HTMLElement).borderColor;
+  const hex = (c: string): string => {
+    const [r, g, b] = c.match(/\d+/g)!.map(Number);
+    return `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+  };
+
+  // Any hex or rgb()/rgba() colour as [r, g, b, a], so values in different notations compare.
+  const rgba = (c: string): number[] => {
+    if (c.startsWith('#')) {
+      const h = c.slice(1);
+      const full = h.length <= 4 ? [...h].map((x) => x + x).join('') : h;
+      const n = full.match(/../g)!.map((x) => parseInt(x, 16));
+      return [n[0], n[1], n[2], n.length > 3 ? Math.round((n[3] / 255) * 100) / 100 : 1];
+    }
+    const n = c.match(/[\d.]+/g)!.map(Number);
+    return [n[0], n[1], n[2], n.length > 3 ? Math.round(n[3] * 100) / 100 : 1];
+  };
+
+  it.each(['light', 'dark'] as const)('%s: TextField and Select borders are lineStrong at rest', (mode) => {
+    const theme = createAppTheme(mode);
+    const { container } = render(
+      <ThemeProvider theme={theme}>
+        <TextField label="Name" />
+        <TextField label="Pick" select defaultValue="a"><MenuItem value="a">A</MenuItem></TextField>
+        <Select value="a"><MenuItem value="a">A</MenuItem></Select>
+      </ThemeProvider>,
+    );
+    const outlines = container.querySelectorAll('.MuiOutlinedInput-notchedOutline');
+    expect(outlines.length).toBe(3);
+    outlines.forEach((el) => {
+      expect(hex(getComputedStyle(el).borderColor)).toBe(theme.palette.tokens.lineStrong);
+    });
+    expect(screen.getByLabelText('Name')).toBeInTheDocument();
+  });
+
+  it.each(['light', 'dark'] as const)('%s: error and disabled keep their own border colour', (mode) => {
+    const theme = createAppTheme(mode);
+    const err = render(<ThemeProvider theme={theme}><TextField label="E" error /></ThemeProvider>);
+    expect(hex(borderOf(err.container))).toBe(theme.palette.error.main);
+    err.unmount();
+    const off = render(<ThemeProvider theme={theme}><TextField label="D" disabled /></ThemeProvider>);
+    expect(rgba(borderOf(off.container))).toEqual(rgba(theme.palette.action.disabled));
+    expect(rgba(borderOf(off.container))).not.toEqual(rgba(theme.palette.tokens.lineStrong));
   });
 });
