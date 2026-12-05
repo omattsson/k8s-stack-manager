@@ -1,6 +1,20 @@
 import type { TypographyVariantsOptions } from '@mui/material/styles';
 
+/** Monospace stack. JetBrains Mono is not loaded: it applies only where installed. */
+export const FONT_FAMILY_MONO =
+  '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+declare module '@mui/material/styles' {
+  interface TypographyVariants {
+    fontFamilyMono: string;
+  }
+  interface TypographyVariantsOptions {
+    fontFamilyMono?: string;
+  }
+}
+
 export const typography: TypographyVariantsOptions = {
+  fontFamilyMono: FONT_FAMILY_MONO,
   fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif',
   h1: {
     fontSize: '2rem',

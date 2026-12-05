@@ -161,3 +161,102 @@ describe('progress bars on their track (3:1)', () => {
     expect(contrast(palette[color].main, track)).toBeGreaterThanOrEqual(3);
   });
 });
+
+// Design A tokens (#821): the colour pairs the tokens are made for.
+describe('design tokens contrast (WCAG 2.2 AA)', () => {
+  const t = (mode: Mode) => themes[mode].palette.tokens;
+
+  it.each(modes)('%s: every token is a colour string', (mode) => {
+    for (const [name, value] of Object.entries(t(mode))) {
+      expect(typeof value, name).toBe('string');
+      expect(() => parseColor(value), name).not.toThrow();
+    }
+  });
+
+  it.each(modes)('%s: standard palette maps onto the tokens', (mode) => {
+    const { palette } = themes[mode];
+    const k = palette.tokens;
+    expect(palette.primary.main).toBe(k.primary);
+    expect(palette.primary.dark).toBe(k.primaryDark);
+    expect(palette.primary.light).toBe(k.primaryBg);
+    expect(palette.primary.contrastText).toBe(k.paper);
+    expect(palette.error.main).toBe(k.danger);
+    expect(palette.success.main).toBe(k.okInk);
+    expect(palette.warning.main).toBe(k.warnInk);
+    expect(palette.info.main).toBe(k.infoInk);
+    expect(palette.text.primary).toBe(k.ink);
+    expect(palette.text.secondary).toBe(k.ink2);
+    expect(palette.text.disabled).toBe(k.disabledInk);
+    expect(palette.background.default).toBe(k.field);
+    expect(palette.background.paper).toBe(k.paper);
+    expect(palette.divider).toBe(k.line);
+  });
+
+  it('has a monospace font token', () => {
+    expect(themes.light.typography.fontFamilyMono).toContain('monospace');
+  });
+
+  const textPairs: Array<[string, (k: Theme['palette']['tokens']) => [string, string]]> = [
+    ['ink on paper', (k) => [k.ink, k.paper]],
+    ['ink on field', (k) => [k.ink, k.field]],
+    ['ink2 on paper', (k) => [k.ink2, k.paper]],
+    ['ink2 on field', (k) => [k.ink2, k.field]],
+    ['ink3 on paper', (k) => [k.ink3, k.paper]],
+    ['ink3 on field', (k) => [k.ink3, k.field]],
+    ['muted on paper', (k) => [k.muted, k.paper]],
+    ['muted on field', (k) => [k.muted, k.field]],
+    ['okInk on okBg', (k) => [k.okInk, k.okBg]],
+    ['errInk on errBg', (k) => [k.errInk, k.errBg]],
+    ['warnInk on warnBg', (k) => [k.warnInk, k.warnBg]],
+    ['infoInk on infoBg', (k) => [k.infoInk, k.infoBg]],
+    ['danger on paper', (k) => [k.danger, k.paper]],
+    ['primary on paper', (k) => [k.primary, k.paper]],
+    ['contrastText (paper) on primary', (k) => [k.paper, k.primary]],
+    ['onBar on bar', (k) => [k.onBar, k.bar]],
+  ];
+
+  describe.each(modes)('%s mode', (mode) => {
+    it.each(textPairs)('%s reaches 4.5:1', (_name, pick) => {
+      const [fg, bg] = pick(t(mode));
+      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA);
+    });
+
+    // Control borders (WCAG 1.4.11).
+    it('lineStrong on paper reaches 3:1', () => {
+      expect(contrast(t(mode).lineStrong, t(mode).paper)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('lineStrong on field reaches 3:1', () => {
+      expect(contrast(t(mode).lineStrong, t(mode).field)).toBeGreaterThanOrEqual(3);
+    });
+
+    // The bottom bar: its border is a control-like edge (3:1), its texts are text (4.5:1).
+    it('barLine on bar reaches 3:1', () => {
+      expect(contrast(t(mode).barLine, t(mode).bar)).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(['onDark2', 'warnOnDark'] as const)('%s on bar reaches 4.5:1', (name) => {
+      expect(contrast(t(mode)[name], t(mode).bar)).toBeGreaterThanOrEqual(AA);
+    });
+
+    // disabledInk is disabled text: WCAG exempts it from 4.5:1. Only check it differs from ink.
+    it('disabledInk is weaker than ink (exempt from 4.5:1)', () => {
+      expect(contrast(t(mode).disabledInk, t(mode).paper)).toBeLessThan(contrast(t(mode).ink, t(mode).paper));
+    });
+  });
+
+  // Rows of a list on paper (the bell popover): hovered, focused or selected, with
+  // the text colours of a row. The popover has no dark overlay: see surfaces.test.tsx.
+  describe.each(modes)('%s row states on paper', (mode) => {
+    const states = ['hover', 'focus', 'selected'] as const;
+    it.each(states.flatMap((s) => (['primary', 'secondary'] as const).map((c): [string, string] => [s, c])))(
+      'action.%s: text.%s on paper reaches 4.5:1',
+      (state, text) => {
+        const { palette } = themes[mode];
+        const bg = over(palette.action[state as 'hover' | 'focus' | 'selected'], palette.background.paper);
+        const fg = palette.text[text as 'primary' | 'secondary'];
+        expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA);
+      },
+    );
+  });
+});
