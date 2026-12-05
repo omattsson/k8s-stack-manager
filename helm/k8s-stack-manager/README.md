@@ -132,6 +132,8 @@ helm upgrade stack-manager k8s-stack-manager/k8s-stack-manager \
 
 Turn on `backup.enabled` and `backup.preUpgrade.enabled` to take a backup before each upgrade. A failed backup stops the upgrade. Helm waits for the backup Job within `--timeout` (5 minutes by default), so give `helm upgrade` a longer `--timeout`, for example `--timeout 30m`, when the dump takes longer. The first upgrade that turns backups on takes no backup: the volume does not exist yet, and the notes print a warning.
 
+If an upgrade fails, do not run it again: follow [Recover from a failed upgrade](https://github.com/omattsson/k8s-stack-manager/blob/main/docs/backup-restore.md#recover-from-a-failed-upgrade).
+
 ## Uninstall
 
 Before you uninstall:

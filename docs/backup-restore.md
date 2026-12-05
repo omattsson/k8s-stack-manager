@@ -23,7 +23,8 @@ The chart then creates:
 
 - a CronJob that makes a backup every day at 02:00 (`backup.schedule`, with `backup.timeZone` empty for the controller default, usually UTC);
 - a PersistentVolumeClaim of 10Gi (`backup.persistence.size`), or your own claim in `backup.persistence.existingClaim`;
-- a ConfigMap with the backup and restore scripts.
+- a ConfigMap with the backup and restore scripts;
+- a small Job `<fullname>-db-backup-bind-<revision>` that mounts the new volume once and exits. On a StorageClass with `WaitForFirstConsumer` the volume stays `Pending` until a pod uses it, and `helm upgrade --wait` fails while a volume is `Pending`. Helm makes a new Job on each revision, and Kubernetes removes the finished one after 5 minutes. The chart makes no such Job when you set `backup.persistence.existingClaim`.
 
 The backup pod uses the MySQL image of the chart (`mysql.image`). Set `backup.image.repository` and `backup.image.tag` to use another one.
 
@@ -68,10 +69,16 @@ WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not e
 If you need a backup of the current state before that upgrade, take one by hand. For the bundled MySQL, run this (the database name is `mysql.auth.database`, `app` by default; the password comes from the environment of the MySQL pod):
 
 ```bash
-(umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
-  sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 app | gzip -6' \
-  > stack-manager-manual-backup.sql.gz)
+(
+  set -o pipefail
+  umask 077
+  kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
+    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 app' |
+    gzip -6 > stack-manager-manual-backup.sql.gz
+) || { rm -f stack-manager-manual-backup.sql.gz; echo "dump failed" >&2; }
 ```
+
+`mysqldump` runs in the pod and writes plain SQL to the output. `gzip` runs on your computer. With `pipefail`, a failed `mysqldump` fails the command (`kubectl exec` passes the exit code of the remote command through), so you do not keep a valid gzip file of a cut dump. The file is readable by you only. The password stays in the pod.
 
 This works only for the bundled MySQL. With an external database, take a snapshot with your database provider instead. Another way is to turn on `backup.enabled` in a first upgrade and `backup.preUpgrade.enabled` in the next one.
 
@@ -101,11 +108,12 @@ scripts/k8s-db-restore.sh -n stack-manager -r stack-manager \
 
 What the script does:
 
-1. Reads the number of replicas of the backend and saves it.
-2. Scales the backend to 0 and waits until its pods are gone.
-3. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
-4. Waits for the Job and prints its log.
-5. On success, scales the backend back to the saved number of replicas, and prints the next steps.
+1. Starts a Job that lists the backup volume, and checks that the file is on it. If it is not, the script stops with exit 2 and changes nothing. A wrong name or a file that retention has removed never takes the backend down.
+2. Reads the number of replicas of the backend and saves it.
+3. Scales the backend to 0 and waits until its pods are gone.
+4. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
+5. Waits for the Job and prints its log.
+6. On success, scales the backend back to the saved number of replicas, and prints the next steps.
 
 What `db-restore.sh` does in the Job:
 
@@ -118,14 +126,83 @@ What `db-restore.sh` does in the Job:
 If something goes wrong:
 
 - **The load fails.** Step 3 has dropped the tables already, so the database is empty or partly loaded. Restore again from the same file or from an earlier one.
-- **The Job fails.** A restore Job does not retry by itself (`backoffLimit: 0`). The backend stays at 0 replicas, and the message gives the command to run the restore again. Because the backend has 0 replicas then, add `--replicas N` to the new run. `--replicas N` also sets the number of replicas to restore to in other cases. The script requires it when the backend already has 0 replicas.
+- **The Job fails before it changes anything.** The script reads the exit code of `db-restore.sh`. With exit 2 (not a usable file, or wrong usage) or exit 3 (other connections use the database) it scales the backend back to the saved number of replicas, prints `Nothing was changed`, and exits with an error.
+- **The Job fails in another way.** A restore Job does not retry by itself (`backoffLimit: 0`). The backend stays at 0 replicas, and the message gives the command to run the restore again. Because the backend has 0 replicas then, add `--replicas N` to the new run. `--replicas N` also sets the number of replicas to restore to in other cases. The script requires it when the backend already has 0 replicas.
 - **The script times out.** It waits for the time in `backup.activeDeadlineSeconds` plus 60 s. After that the Job may still be running. Check it with `kubectl -n stack-manager get job` before you try again, so that two restores do not run together.
 - **You press Ctrl-C.** Before the Job starts, the script scales the backend back. When the Job is running, the backend stays at 0 and the Job goes on. Scale the backend back by hand when the Job has finished.
+
+### Recover from a failed upgrade
+
+When `helm upgrade` fails because the new backend version cannot migrate the database, the failing backend is what runs. A restore with `scripts/k8s-db-restore.sh` scales that same backend back up, so the failing migration runs again. Every new `helm upgrade` also takes another pre-upgrade backup, now of the half-migrated schema. `--list` shows these first, and with `backup.retention.preUpgrade: 5`, five retries remove the only good dump. Do this instead:
+
+1. Do not run `helm upgrade` again.
+2. Roll back to the revision before the failed upgrade: `helm rollback stack-manager <previous revision> --namespace stack-manager`. See the revisions with `helm history`. A rollback runs no pre-upgrade hook, so it makes no backup. The old backend may log errors against the half-migrated schema until the restore.
+3. List the backups with `scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --list`. Pick the `pre-upgrade` file whose time is just before the failed upgrade. It is not always the newest file.
+4. Restore it: `scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --backup <that file>`. The script scales the old backend to 0, restores the database and scales it back.
+
+Then follow [After a restore](#6-after-a-restore).
+
+### Restore a file from outside the cluster
+
+`k8s-db-restore.sh` restores only files on the backup volume. To restore another file, for example the manual dump from [Before an upgrade](#3-before-an-upgrade) or an off-cluster copy (see [Off-cluster copies](#8-off-cluster-copies)), put the file on the volume first.
+
+1. Check that no backup Job runs. The volume is `ReadWriteOnce`: a pod on another node cannot mount it while a Job uses it.
+2. Start a temporary pod that mounts the volume. Save this as `backup-shell.yaml`. Use the claim `<fullname>-db-backup` (or your `backup.persistence.existingClaim`) and the image of the backup pods (`mysql.image`, or `backup.image`):
+
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: backup-shell
+   spec:
+     restartPolicy: Never
+     automountServiceAccountToken: false
+     securityContext:
+       runAsUser: 999
+       runAsGroup: 999
+       fsGroup: 999
+       runAsNonRoot: true
+       seccompProfile:
+         type: RuntimeDefault
+     containers:
+       - name: shell
+         image: mysql:8.4.13
+         command: ["sleep", "3600"]
+         securityContext:
+           allowPrivilegeEscalation: false
+           readOnlyRootFilesystem: true
+           capabilities:
+             drop: ["ALL"]
+         volumeMounts:
+           - name: backups
+             mountPath: /backups
+     volumes:
+       - name: backups
+         persistentVolumeClaim:
+           claimName: stack-manager-k8s-stack-manager-db-backup
+   ```
+
+   ```bash
+   kubectl -n stack-manager apply -f backup-shell.yaml
+   kubectl -n stack-manager wait --for=condition=Ready pod/backup-shell --timeout=120s
+   ```
+
+3. Copy the file in. Do not use `kubectl cp`: it needs `tar` in the image. The name must match `^[A-Za-z0-9._-]+\.sql\.gz$`:
+
+   ```bash
+   kubectl -n stack-manager exec -i backup-shell -- \
+     sh -c 'umask 077; cat > /backups/app-manual-20261205T101500Z.sql.gz' < stack-manager-manual-backup.sql.gz
+   ```
+
+4. Delete the pod, so the volume is free: `kubectl -n stack-manager delete pod backup-shell`.
+5. Restore the file: `scripts/k8s-db-restore.sh -n stack-manager -r stack-manager --backup app-manual-20261205T101500Z.sql.gz`.
+
+Name the file `<DB_NAME>-manual-<YYYYMMDDTHHMMSSZ>.sql.gz`, for example `app-manual-20261205T101500Z.sql.gz`, with the UTC time of the dump. The retention in `db-backup.sh` touches only `<DB_NAME>-scheduled-*` and `<DB_NAME>-pre-upgrade-*`, so a `manual` file stays until you delete it. `db-restore.sh --list` sorts by the time at the end of the name, so a file named like this appears in the right place. A name without such a time is listed by whatever follows its last `-`, which can put it at the wrong place.
 
 ## 6. After a restore
 
 - Sessions are ended. The restore revokes every refresh token and empties the tables `ws_events` and `replica_heartbeats`. Users sign in again.
-- Access tokens are not stored, so a restore cannot revoke them. They stay valid until they expire (`JWT_EXPIRATION`, 24 hours by default). Rotate `JWT_SECRET` (`backend.secrets.JWT_SECRET`), run `helm upgrade` and restart the backend. Then the old access tokens stop working.
+- Access tokens are not stored, so a restore cannot revoke them. They stay valid until they expire (`ACCESS_TOKEN_EXPIRATION`, 15 minutes by default). A restore also rolls back the sessions and the token blocklist to the backup time. A logout made after that time is undone until the access token of that session expires. (`JWT_EXPIRATION`, 24 hours by default, is the lifetime of the long-lived SSO CLI token, which the restore does not revoke either.) Rotate `JWT_SECRET` (`backend.secrets.JWT_SECRET`), run `helm upgrade` and restart the backend. Then the old access tokens stop working.
 - Keep `KUBECONFIG_ENCRYPTION_KEY` the same (see [The encryption key](#4-the-encryption-key)).
 - Users, API keys, clusters and definitions are now as they were at the time of the backup. Review the users and the API keys that were created or changed after that time.
 
