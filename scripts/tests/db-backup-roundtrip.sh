@@ -45,6 +45,9 @@ root_sql "$DB" -e "
   INSERT INTO ws_events VALUES (1);"
 root_sql -e "CREATE USER '$RT_USER'@'%' IDENTIFIED BY '$RT_PASSWORD'; GRANT ALL ON $DB.* TO '$RT_USER'@'%'"
 
+# An event that exists at backup time must survive the restore (the dump needs --events).
+rt_sql "$DB" -e "CREATE EVENT early_event ON SCHEDULE EVERY 1 YEAR DO SELECT 1"
+
 # 2. Backup as the restricted user.
 rc=$(run_as_rt env BACKUP_NOW=$TS bash "$BACKUP_SCRIPT")
 assert_eq "$rc" 0 "backup exit code ($(cat "$BACKUP_TMP/out.log"))"
@@ -65,7 +68,7 @@ rt_sql "$DB" -e "
   CREATE EVENT late_event ON SCHEDULE EVERY 1 YEAR DO SELECT 1"
 # Creating a function needs SUPER with binary logging, so root makes it, for the user.
 root_sql "$DB" -e "CREATE DEFINER = '$RT_USER'@'%' FUNCTION late_func() RETURNS INT DETERMINISTIC RETURN 1"
-assert_eq "$(root_sql -e "SELECT (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB') + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB')")" 4 "routines and events before restore"
+assert_eq "$(root_sql -e "SELECT (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB') + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB')")" 5 "routines and events before restore"
 
 # 4. Another connection of the same user blocks the restore. Without the PROCESS
 # privilege the check sees only the threads of its own user, so the holder is backup_rt.
@@ -105,7 +108,7 @@ assert_eq "$(root_sql "$DB" -e "SELECT COUNT(*) FROM information_schema.TABLES W
 assert_eq "$(root_sql "$DB" -e 'SELECT COUNT(*) FROM refresh_tokens WHERE revoked = 0')" 0 "active refresh tokens"
 assert_eq "$(root_sql "$DB" -e 'SELECT COUNT(*) FROM ws_events')" 0 "ws_events"
 assert_eq "$(root_sql -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$DB'")" 0 "routines after restore"
-assert_eq "$(root_sql -e "SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB'")" 0 "events after restore"
+assert_eq "$(root_sql -e "SELECT GROUP_CONCAT(EVENT_NAME) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$DB'")" early_event "events after restore (early_event stays, late_event is gone)"
 echo "PASS restore"
 
 # 6. Bad files change nothing.

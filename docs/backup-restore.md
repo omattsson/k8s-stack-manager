@@ -4,7 +4,7 @@ How to back up the database of K8s Stack Manager and restore it. The Helm chart 
 
 ## 1. What a backup contains
 
-A backup is a `mysqldump` of the whole application database, compressed with gzip. It holds all tables, the routines and the triggers.
+A backup is a `mysqldump` of the whole application database, compressed with gzip. It holds all tables, the routines, the triggers and the events.
 
 The dump contains password hashes, hashed refresh tokens, audit logs, and deploy logs with snapshots of the values. Protect a backup like the database itself. The stored cluster credentials are encrypted with `KUBECONFIG_ENCRYPTION_KEY` (see [The encryption key](#4-the-encryption-key)).
 
@@ -75,7 +75,7 @@ If you need a backup of the current state before that upgrade, take one by hand.
   set -o pipefail
   umask 077
   kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
-    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 app' |
+    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 app' |
     gzip -6 > stack-manager-manual-backup.sql.gz
 ) || { rm -f stack-manager-manual-backup.sql.gz; echo "dump failed" >&2; }
 ```
@@ -221,7 +221,7 @@ The backup pod does not start without them. The backend needs them too.
 Choose one of these:
 
 - Use the snapshots or the backups of your database provider. This is often the simplest way.
-- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables, views, stored routines (`CREATE ROUTINE`, `ALTER ROUTINE`) and events (`EVENT`).
+- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables, views, stored routines (`CREATE ROUTINE`, `ALTER ROUTINE`) and events (`EVENT`). The user must be able to drop every routine in the database: a routine whose definer has the `SYSTEM_USER` privilege (for example `root`) cannot be dropped by a restricted user, and the restore then fails after the tables are dropped.
 
 ## 8. Off-cluster copies
 

@@ -26,7 +26,7 @@ dump_database() { # out_file
     # The password reaches mysqldump only through MYSQL_PWD, never as an argument.
     MYSQL_PWD="$DB_PASSWORD" mysqldump \
       --host="$DB_HOST" --port="${DB_PORT:-3306}" --user="$DB_USER" \
-      --single-transaction --routines --triggers --no-tablespaces \
+      --single-transaction --routines --triggers --events --no-tablespaces \
       --set-gtid-purged=OFF --default-character-set=utf8mb4 "$DB_NAME" |
       gzip -6 > "$partial" || exit 1
     gzip -t "$partial" || exit 1
