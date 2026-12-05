@@ -8,7 +8,7 @@ keeps every upgrade free to create it again, and the TTL removes the finished Jo
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "k8s-stack-manager.fullname" . }}-db-backup-bind-{{ .Release.Revision }}
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-bind-{{ .Release.Revision }}
   labels:
     {{- include "k8s-stack-manager.backup.bindLabels" . | nindent 4 }}
 spec:

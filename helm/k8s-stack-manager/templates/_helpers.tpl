@@ -269,11 +269,28 @@ binaryFiles count with their decoded size.
 {{- end -}}
 
 {{/*
+Base of the backup object names. The CronJob name may have 52 characters and a Job name
+(also a pod label value) 63, and the longest suffix is "-db-backup-pre-upgrade" (22). So a
+fullname over 32 characters is cut to 23 characters plus "-" plus 8 characters of its sha256.
+A fullname of 32 characters or fewer is kept as it is. scripts/k8s-db-restore.sh reads this
+base back from the name of the CronJob.
+*/}}
+{{- define "k8s-stack-manager.backup.baseName" -}}
+{{- $full := include "k8s-stack-manager.fullname" . -}}
+{{- if le (len $full) 32 -}}
+{{ $full }}
+{{- else -}}
+{{ trunc 23 $full | trimSuffix "-" }}-{{ $full | sha256sum | trunc 8 }}
+{{- end -}}
+{{- end }}
+
+{{/*
 Database backup labels.
 */}}
 {{- define "k8s-stack-manager.backup.labels" -}}
 {{ include "k8s-stack-manager.labels" . }}
-app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
+app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: db-backup
 {{- end }}
 
@@ -281,7 +298,7 @@ app.kubernetes.io/component: db-backup
 Database backup selector labels.
 */}}
 {{- define "k8s-stack-manager.backup.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
 {{- end }}
 
 {{/*
@@ -291,7 +308,7 @@ Name of the PersistentVolumeClaim of the backups.
 {{- if .Values.backup.persistence.existingClaim -}}
 {{ .Values.backup.persistence.existingClaim }}
 {{- else -}}
-{{ include "k8s-stack-manager.fullname" . }}-db-backup
+{{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
 {{- end -}}
 {{- end }}
 
@@ -304,7 +321,7 @@ ConfigMap already exist (lookup). Offline, lookup returns nothing.
 {{- if and .Values.backup.enabled .Values.backup.preUpgrade.enabled -}}
 {{- if not .Release.IsUpgrade -}}
 true
-{{- else if and (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "k8s-stack-manager.backup.claimName" .)) (lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-db-scripts" (include "k8s-stack-manager.fullname" .))) -}}
+{{- else if and (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "k8s-stack-manager.backup.claimName" .)) (lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-db-scripts" (include "k8s-stack-manager.backup.baseName" .))) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -323,7 +340,7 @@ NetworkPolicy of the database does not admit it).
 */}}
 {{- define "k8s-stack-manager.backup.bindLabels" -}}
 {{ include "k8s-stack-manager.labels" . }}
-app.kubernetes.io/name: {{ include "k8s-stack-manager.fullname" . }}-db-backup-bind
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-bind
 app.kubernetes.io/component: db-backup-bind
 {{- end }}
 
@@ -422,7 +439,7 @@ containers:
 volumes:
   - name: scripts
     configMap:
-      name: {{ include "k8s-stack-manager.fullname" $root }}-db-scripts
+      name: {{ include "k8s-stack-manager.backup.baseName" $root }}-db-scripts
       defaultMode: 0555
   - name: backups
     persistentVolumeClaim:

@@ -167,9 +167,62 @@ case_pre_upgrade_first() {
   has "$(cat "$out")" "WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one."
 }
 
+# Names of the Jobs and CronJobs in $out, one per line: "<kind> <name>".
+job_names() {
+  awk '
+    /^---$/ { kind = ""; in_meta = 0; next }
+    /^kind: (Job|CronJob)$/ { kind = $2 }
+    /^metadata:/ { in_meta = 1; next }
+    in_meta && /^  name: / { if (kind != "") print kind, $2; in_meta = 0 }
+  ' "$out"
+}
+
+case_long_name() {
+  # A fullname over 32 characters is shortened with a hash in the backup object names, so
+  # that a CronJob name stays within 52 and a Job name within 63 characters.
+  local long=a23456789012345678901234567890123456789012345678901234567890123
+  [ "${#long}" = 63 ] || fail "the fixture name must have 63 characters"
+  render --set fullnameOverride="$long" --set backup.enabled=true --set backup.preUpgrade.enabled=true
+  local hash base kind name value n
+  hash=$(printf %s "$long" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-8)
+  base="${long:0:23}-$hash"
+  n=0
+  while read -r kind name; do
+    n=$((n + 1))
+    case "$kind" in
+      CronJob) [ "${#name}" -le 52 ] || fail "CronJob name $name has ${#name} characters, the limit is 52" ;;
+      *) [ "${#name}" -le 63 ] || fail "Job name $name has ${#name} characters, the limit is 63" ;;
+    esac
+  done < <(job_names)
+  [ "$n" = 3 ] || fail "want a CronJob, the pre-upgrade Job and the bind Job, got $n"
+  [ -n "$(doc CronJob "$base-db-backup")" ] || fail "no CronJob $base-db-backup"
+  [ -n "$(doc Job "$base-db-backup-pre-upgrade")" ] || fail "no Job $base-db-backup-pre-upgrade"
+  [ -n "$(doc Job "$base-db-backup-bind-1")" ] || fail "no Job $base-db-backup-bind-1"
+  [ -n "$(doc ConfigMap "$base-db-scripts")" ] || fail "no ConfigMap $base-db-scripts"
+  [ -n "$(doc PersistentVolumeClaim "$base-db-backup")" ] || fail "no PVC $base-db-backup"
+  has "$(doc NetworkPolicy "$long-mysql")" "app.kubernetes.io/name: $base-db-backup"
+  has "$(doc CronJob "$base-db-backup")" "app.kubernetes.io/name: $base-db-backup"
+  has "$(doc CronJob "$base-db-backup")" "claimName: $base-db-backup"
+  # Every backup label value is at most 63 characters (the other objects keep their names).
+  while read -r value; do
+    [ "${#value}" -le 63 ] || fail "label value $value has ${#value} characters, the limit is 63"
+  done < <(grep -E '^ *app\.kubernetes\.io/[a-z-]+: .*db-' "$out" | sed -e 's/^[^:]*: *//' -e 's/"//g')
+  # The restore script derives its Job names from the CronJob name: base plus 26 characters.
+  [ "$((${#base} + 26))" -le 63 ] || fail "restore Job names would be too long"
+}
+
+case_instance_label() {
+  # k8s-db-restore.sh finds the CronJob by these two labels.
+  render --set backup.enabled=true
+  local cj
+  cj=$(doc CronJob "$full-db-backup")
+  has "$cj" "app.kubernetes.io/instance: $release"
+  has "$cj" "app.kubernetes.io/component: db-backup"
+}
+
 main() {
   local c
-  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first; do
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label; do
     case_name=${c//_/-}
     "case_$c"
     echo "PASS $case_name"

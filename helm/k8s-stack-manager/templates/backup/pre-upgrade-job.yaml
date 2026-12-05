@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "k8s-stack-manager.fullname" . }}-db-backup-pre-upgrade
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-pre-upgrade
   labels:
     {{- include "k8s-stack-manager.backup.labels" . | nindent 4 }}
   annotations:

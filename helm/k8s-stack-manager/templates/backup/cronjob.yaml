@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "k8s-stack-manager.fullname" . }}-db-backup
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
   labels:
     {{- include "k8s-stack-manager.backup.labels" . | nindent 4 }}
 spec:
