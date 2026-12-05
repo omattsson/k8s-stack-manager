@@ -77,6 +77,18 @@ describe('outlined input border (#821)', () => {
     return `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
   };
 
+  // Any hex or rgb()/rgba() colour as [r, g, b, a], so values in different notations compare.
+  const rgba = (c: string): number[] => {
+    if (c.startsWith('#')) {
+      const h = c.slice(1);
+      const full = h.length <= 4 ? [...h].map((x) => x + x).join('') : h;
+      const n = full.match(/../g)!.map((x) => parseInt(x, 16));
+      return [n[0], n[1], n[2], n.length > 3 ? Math.round((n[3] / 255) * 100) / 100 : 1];
+    }
+    const n = c.match(/[\d.]+/g)!.map(Number);
+    return [n[0], n[1], n[2], n.length > 3 ? Math.round(n[3] * 100) / 100 : 1];
+  };
+
   it.each(['light', 'dark'] as const)('%s: TextField and Select borders are lineStrong at rest', (mode) => {
     const theme = createAppTheme(mode);
     const { container } = render(
@@ -100,6 +112,7 @@ describe('outlined input border (#821)', () => {
     expect(hex(borderOf(err.container))).toBe(theme.palette.error.main);
     err.unmount();
     const off = render(<ThemeProvider theme={theme}><TextField label="D" disabled /></ThemeProvider>);
-    expect(borderOf(off.container)).not.toBe(theme.palette.tokens.lineStrong);
+    expect(rgba(borderOf(off.container))).toEqual(rgba(theme.palette.action.disabled));
+    expect(rgba(borderOf(off.container))).not.toEqual(rgba(theme.palette.tokens.lineStrong));
   });
 });
