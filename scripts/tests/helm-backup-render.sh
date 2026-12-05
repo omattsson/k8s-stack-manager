@@ -8,7 +8,8 @@ release=${1:?usage: helm-backup-render.sh <release> <chart>}
 chart=${2:?usage: helm-backup-render.sh <release> <chart>}
 jwt=(--set backend.secrets.JWT_SECRET=dummy-jwt-secret-for-template)
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
+notes_dir=$(mktemp -d)
+trap 'rm -f "$out" "$out.err"; rm -r "$notes_dir"' EXIT
 
 # The chart name is k8s-stack-manager; the fullname repeats it only when the release lacks it.
 case "$release" in
@@ -117,9 +118,39 @@ case_timezone() {
   hasnt "$(doc CronJob "$full-db-backup")" "timeZone:"
 }
 
+case_pre_upgrade() {
+  render --set backup.enabled=true --set backup.preUpgrade.enabled=true
+  local job
+  job=$(doc Job "$full-db-backup-pre-upgrade")
+  [ -n "$job" ] || fail "no Job $full-db-backup-pre-upgrade"
+  has "$job" '"helm.sh/hook": pre-upgrade'
+  has "$job" '"helm.sh/hook-weight": "-10"'
+  has "$job" '"helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
+  has "$job" "backoffLimit: 0"
+  awk '/name: BACKUP_KIND/{s=1;next} s&&/value: "pre-upgrade"/{f=1} {s=0} END{exit !f}' <<<"$job" \
+    || fail "the Job needs the env BACKUP_KIND=pre-upgrade"
+}
+
+case_pre_upgrade_off() {
+  render --set backup.enabled=true
+  hasnt "$(cat "$out")" "helm.sh/hook"
+  [ -z "$(doc Job "$full-db-backup-pre-upgrade")" ] || fail "no pre-upgrade Job without backup.preUpgrade.enabled"
+}
+
+case_pre_upgrade_first() {
+  render --is-upgrade --set backup.enabled=true --set backup.preUpgrade.enabled=true
+  [ -z "$(doc Job "$full-db-backup-pre-upgrade")" ] || fail "no hook Job when the backup volume did not exist"
+  hasnt "$(cat "$out")" "helm.sh/hook"
+  cp -R "$chart/." "$notes_dir/"
+  cp "$notes_dir/templates/NOTES.txt" "$notes_dir/templates/notes-render.txt"
+  helm template "$release" "$notes_dir" "${jwt[@]}" --is-upgrade --set backup.enabled=true --set backup.preUpgrade.enabled=true \
+    --show-only templates/notes-render.txt --debug >"$out" 2>&1 || true
+  has "$(cat "$out")" "WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one."
+}
+
 main() {
   local c
-  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone; do
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first; do
     case_name=${c//_/-}
     "case_$c"
     echo "PASS $case_name"

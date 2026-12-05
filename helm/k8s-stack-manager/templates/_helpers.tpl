@@ -296,6 +296,21 @@ Name of the PersistentVolumeClaim of the backups.
 {{- end }}
 
 {{/*
+"true" when the pre-upgrade backup Job may render: backup.enabled and
+backup.preUpgrade.enabled, and on an upgrade the backup claim and the script
+ConfigMap already exist (lookup). Offline, lookup returns nothing.
+*/}}
+{{- define "k8s-stack-manager.backup.preUpgradeReady" -}}
+{{- if and .Values.backup.enabled .Values.backup.preUpgrade.enabled -}}
+{{- if not .Release.IsUpgrade -}}
+true
+{{- else if and (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "k8s-stack-manager.backup.claimName" .)) (lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-db-scripts" (include "k8s-stack-manager.fullname" .))) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Image of the backup pods: backup.image, else mysql.image.
 */}}
 {{- define "k8s-stack-manager.backup.image" -}}
