@@ -12,17 +12,25 @@ cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 # Stub kubectl. Controlled by STUB_DIR, STUB_NO_CRONJOB, STUB_CRONJOB (name), STUB_SUSPEND (spec.suspend),
 # STUB_ACTIVE_JOBS (a Job of the CronJob is active), STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE,
-# STUB_APPLY_FAIL (the apply of the restore Job fails), STUB_JOB_ABSENT (get job reports NotFound), STUB_GET_JOB_FAIL.
+# STUB_CRON_ERR (the CronJob lookup fails), STUB_CRON_SECOND (a second CronJob matches), STUB_CRON_DEADLINE (CronJob deadline),
+# STUB_SCALE0_FAIL, STUB_PATCH_TRUE_FAIL, STUB_PATCH_FALSE_FAIL (the suspend or resume patch fails), STUB_APPLY_FAIL (the apply of the restore Job fails), STUB_JOB_ABSENT (get job reports NotFound), STUB_GET_JOB_FAIL.
 echo "$*" >> "$STUB_DIR/calls.log"
 args="$*"
 case "$args" in
   *"get cronjob -l "*)
+    [ -z "${STUB_CRON_ERR:-}" ] || { echo "Unable to connect to the server: dial tcp: i/o timeout" >&2; exit 1; }
     [ -n "${STUB_NO_CRONJOB:-}" ] && exit 0
-    echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}" ;;
+    echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}"
+    [ -z "${STUB_CRON_SECOND:-}" ] || echo "$STUB_CRON_SECOND" ;;
+  *"get cronjob/"*"activeDeadlineSeconds"*) echo "${STUB_CRON_DEADLINE:-}" ;;
+  *"patch cronjob"*'suspend":true'*) [ -z "${STUB_PATCH_TRUE_FAIL:-}" ] || { echo "error: the server timed out" >&2; exit 1; } ;;
+  *"patch cronjob"*'suspend":false'*) [ -z "${STUB_PATCH_FALSE_FAIL:-}" ] || { echo "error: the server timed out" >&2; exit 1; } ;;
+  *"--replicas=0"*) [ -z "${STUB_SCALE0_FAIL:-}" ] || { echo "error: the server timed out" >&2; exit 1; } ;;
   *"get cronjob/"*"suspend"*) echo "${STUB_SUSPEND:-}" ;;
   *"get jobs "*)
-    [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup} 1"
-    echo "other-cronjob-db-backup 1" ;;
+    [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "active=1|${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}"
+    echo "active=|"
+    echo "active=1|other-cronjob-db-backup" ;;
   *"get deployment/"*"jsonpath"*) echo "${STUB_REPLICAS:-3}" ;;
   *"get pods -l job-name="*) echo "${STUB_EXIT_CODE:-}" ;;
   *"get pods"*) : ;;
@@ -80,7 +88,7 @@ run_case() {
 }
 
 # bad-name
-unset STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
+unset STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
 echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
@@ -275,3 +283,53 @@ grep -q 'may still be running' "$STUB_DIR/out.log" || fail signal-after-start "m
 grep -q -- '--replicas=3' "$STUB_DIR/out.log" || fail signal-after-start "scale-back hint missing"
 grep -q 'patch cronjob' "$STUB_DIR/out.log" || fail signal-after-start "resume hint missing"
 echo "PASS signal-after-start"
+
+# scale0-fails: the scale to 0 fails; the CronJob is resumed and the script says why
+STUB_SCALE0_FAIL=1 run_case scale0-fails --backup "$F" --yes
+[ "$rc" = 1 ] || fail scale0-fails "exit $rc, want 1"
+echo "$out" | grep -q 'Could not scale' || fail scale0-fails "message missing"
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail scale0-fails "CronJob not resumed"
+[ "$(grep -c 'create job .*db-restore' "$STUB_DIR/calls.log")" = 0 ] || fail scale0-fails "restore Job was made"
+echo "PASS scale0-fails"
+
+# suspend-fails: the reply of the suspend patch is lost; the CronJob is resumed best effort
+STUB_PATCH_TRUE_FAIL=1 run_case suspend-fails --backup "$F" --yes
+[ "$rc" = 1 ] || fail suspend-fails "exit $rc, want 1"
+echo "$out" | grep -q 'Could not suspend' || fail suspend-fails "message missing"
+grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail suspend-fails "CronJob not resumed"
+! grep -q 'scale' "$STUB_DIR/calls.log" || fail suspend-fails "scale was called"
+echo "PASS suspend-fails"
+
+# resume-fails-early: the resume fails too; the command is printed
+STUB_SCALE0_FAIL=1 STUB_PATCH_FALSE_FAIL=1 run_case resume-fails-early --backup "$F" --yes
+[ "$rc" = 1 ] || fail resume-fails-early "exit $rc, want 1"
+echo "$out" | grep -qF "patch cronjob rel-k8s-stack-manager-db-backup -p '{\"spec\":{\"suspend\":false}}'" || fail resume-fails-early "resume command missing"
+echo "PASS resume-fails-early"
+
+# resume-fails-success: the restore worked but the CronJob cannot be resumed: a warning, after the finish text
+STUB_PATCH_FALSE_FAIL=1 run_case resume-fails-success --backup "$F" --yes
+echo "$out" | grep -q 'Restore finished' || fail resume-fails-success "finish text missing"
+echo "$out" | grep -q 'WARNING' || fail resume-fails-success "warning missing"
+echo "$out" | grep -qF "patch cronjob rel-k8s-stack-manager-db-backup -p '{\"spec\":{\"suspend\":false}}'" || fail resume-fails-success "resume command missing"
+echo "PASS resume-fails-success"
+
+# cron-two: two CronJobs match; refuse and list them
+STUB_CRON_SECOND=other-db-backup run_case cron-two --backup "$F" --yes
+[ "$rc" = 2 ] || fail cron-two "exit $rc, want 2"
+echo "$out" | grep -q 'rel-k8s-stack-manager-db-backup' || fail cron-two "first name missing"
+echo "$out" | grep -q 'other-db-backup' || fail cron-two "second name missing"
+! grep -q 'create job' "$STUB_DIR/calls.log" || fail cron-two "a Job was made"
+echo "PASS cron-two"
+
+# cron-lookup-error: a kubectl error is shown, not "No backup CronJob found"
+STUB_CRON_ERR=1 run_case cron-lookup-error --backup "$F" --yes
+[ "$rc" != 0 ] || fail cron-lookup-error "exit 0"
+echo "$out" | grep -q 'i/o timeout' || fail cron-lookup-error "kubectl error missing"
+! echo "$out" | grep -q 'No backup CronJob found' || fail cron-lookup-error "said not found"
+echo "PASS cron-lookup-error"
+
+# cron-wait-from-cronjob: the wait is the deadline of the CronJob plus the grace, not a fixed time
+STUB_ACTIVE_JOBS=1 STUB_CRON_DEADLINE=2 TIMEOUT_GRACE_SECONDS=0 POLL_SECONDS=1 run_case cron-wait-from-cronjob --backup "$F" --yes
+[ "$rc" = 2 ] || fail cron-wait-from-cronjob "exit $rc, want 2"
+echo "$out" | grep -q 'still running after 2s' || fail cron-wait-from-cronjob "wait was not 2s: $out"
+echo "PASS cron-wait-from-cronjob"

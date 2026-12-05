@@ -64,8 +64,20 @@ BACKEND="$FULLNAME-backend"
 
 # The chart gives the CronJob these labels and names it <base>-db-backup, where <base> is the
 # full name or a shortened form of it. The Jobs of this script are named <base>-db-restore-<time>.
-CRONJOB="$(k get cronjob -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=db-backup" \
-  -o 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n 1 || true)"
+CRONJOB_SELECTOR="app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=db-backup"
+CRONJOB_NAMES="$(k get cronjob -l "$CRONJOB_SELECTOR" -o 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || {
+  echo "Could not look up the backup CronJob (kubectl failed):" >&2
+  k get cronjob -l "$CRONJOB_SELECTOR" 2>&1 >/dev/null | sed -e 's/^/  /' >&2 || true
+  exit 1
+}
+CRONJOB_NAMES="$(printf '%s\n' "$CRONJOB_NAMES" | grep -v '^$' || true)"
+if [ "$(printf '%s' "$CRONJOB_NAMES" | grep -c '')" -gt 1 ]; then
+  echo "More than one backup CronJob matches release $RELEASE in namespace $NAMESPACE:" >&2
+  printf '%s\n' "$CRONJOB_NAMES" | sed -e 's/^/  /' >&2
+  echo "Remove the extra one, or use a release name that matches one CronJob only." >&2
+  exit 2
+fi
+CRONJOB="$CRONJOB_NAMES"
 if [ -z "$CRONJOB" ]; then
   echo "No backup CronJob found for release $RELEASE in namespace $NAMESPACE. Set backup.enabled=true first (helm upgrade) and retry." >&2
   exit 1
@@ -84,12 +96,16 @@ SAVED=""
 KIND=""
 CRON_SUSPENDED=0
 ORIG_SUSPEND=""
-CRON_WAIT_SECONDS="${CRON_WAIT_SECONDS:-$((DEFAULT_JOB_SECONDS + TIMEOUT_GRACE_SECONDS))}"
+# CRON_WAIT_SECONDS (a test override) fixes the wait for a running backup Job; else it is the
+# deadline of the CronJob's Jobs plus the grace.
+CRON_WAIT_SECONDS="${CRON_WAIT_SECONDS:-}"
 
+# Both return 1 when kubectl fails, and keep their state then, so that the command to undo
+# the step can still be printed.
 scale_back() {
   if [ "$SCALED" = 1 ]; then
     echo "Scaling $KIND/$BACKEND back to $SAVED replicas"
-    k scale "$KIND/$BACKEND" --replicas="$SAVED" >/dev/null
+    k scale "$KIND/$BACKEND" --replicas="$SAVED" >/dev/null || return 1
     SCALED=0
   fi
 }
@@ -97,12 +113,32 @@ scale_back() {
 # Put the CronJob back as it was, when this script suspended it.
 resume_cron() {
   if [ "$CRON_SUSPENDED" = 1 ]; then
-    CRON_SUSPENDED=0
     if [ "$ORIG_SUSPEND" != true ]; then
       echo "Resuming CronJob $CRONJOB"
-      k patch "cronjob/$CRONJOB" -p '{"spec":{"suspend":false}}' >/dev/null
+      k patch "cronjob/$CRONJOB" -p '{"spec":{"suspend":false}}' >/dev/null || return 1
     fi
+    CRON_SUSPENDED=0
   fi
+}
+
+print_resume_line() {
+  echo "  kubectl -n $NAMESPACE patch cronjob $CRONJOB -p '{\"spec\":{\"suspend\":false}}'" >&2
+}
+
+# Stop before the restore Job exists: put the backend and the CronJob back (best effort; a
+# step that fails prints its command) and exit with the code.
+abort_early() { # code message
+  local code="$1"
+  echo "$2" >&2
+  if ! scale_back; then
+    echo "Could not scale the backend back." >&2
+    print_scale_back_command
+  fi
+  if ! resume_cron; then
+    echo "Could not resume the backup CronJob. Resume it by hand:" >&2
+    print_resume_line
+  fi
+  exit "$code"
 }
 
 print_scale_back_command() {
@@ -115,7 +151,7 @@ print_scale_back_command() {
 print_resume_command() {
   if [ "$CRON_SUSPENDED" = 1 ] && [ "$ORIG_SUSPEND" != true ]; then
     echo "The backup CronJob $CRONJOB stays suspended, so that no backup of a half-restored database replaces a good one. When the database is right again, resume it:" >&2
-    echo "  kubectl -n $NAMESPACE patch cronjob $CRONJOB -p '{\"spec\":{\"suspend\":false}}'" >&2
+    print_resume_line
   fi
 }
 
@@ -156,10 +192,7 @@ run_job() {
     { print }
     END { if (!found) exit 3 }
   ')"; then
-    echo "Could not build the restore Job from cronjob/$CRONJOB." >&2
-    scale_back || true
-    resume_cron || true
-    exit 1
+    abort_early 1 "Could not build the restore Job from cronjob/$CRONJOB."
   fi
 
   # The restore Job may start even if the answer of the API is lost, and an interrupt during
@@ -171,10 +204,7 @@ run_job() {
       err="$(k get "job/$JOB" 2>&1)" || get_rc=$?
       if [ "$get_rc" != 0 ] && printf '%s\n' "$err" | grep -q 'NotFound'; then
         trap - INT TERM
-        echo "Could not create Job $JOB." >&2
-        scale_back || true
-        resume_cron || true
-        exit 1
+        abort_early 1 "Could not create Job $JOB."
       fi
       echo "Could not tell whether Job $JOB was created ($( [ "$get_rc" = 0 ] && echo 'it exists' || echo 'the check failed' )): the restore may still be running." >&2
       echo "Check: kubectl -n $NAMESPACE get job/$JOB" >&2
@@ -210,27 +240,38 @@ run_job() {
 # Suspend the backup CronJob, so that no scheduled backup runs during the restore, and wait for
 # a backup Job that is already running. Nothing stays changed when it does not finish.
 suspend_cron() {
-  local deadline active
+  local deadline active wait_seconds
   ORIG_SUSPEND="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.suspend}' 2>/dev/null)" || {
     echo "Could not read cronjob/$CRONJOB. Nothing was changed." >&2
     exit 1
   }
+  wait_seconds="$CRON_WAIT_SECONDS"
+  if [ -z "$wait_seconds" ]; then
+    wait_seconds="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.jobTemplate.spec.activeDeadlineSeconds}' 2>/dev/null || true)"
+    if printf '%s' "$wait_seconds" | grep -Eq '^[0-9]+$'; then
+      wait_seconds=$((wait_seconds + TIMEOUT_GRACE_SECONDS))
+    else
+      wait_seconds=$((DEFAULT_JOB_SECONDS + TIMEOUT_GRACE_SECONDS))
+    fi
+  fi
   echo "Suspending CronJob $CRONJOB"
+  # Set before the patch: a patch whose reply is lost may have been applied.
   CRON_SUSPENDED=1
   if ! k patch "cronjob/$CRONJOB" -p '{"spec":{"suspend":true}}' >/dev/null; then
-    echo "Could not suspend cronjob/$CRONJOB. Nothing was changed." >&2
-    CRON_SUSPENDED=0
-    exit 1
+    abort_early 1 "Could not suspend cronjob/$CRONJOB (it may be suspended now). Nothing else was changed."
   fi
-  deadline=$(( $(date +%s) + CRON_WAIT_SECONDS ))
+  deadline=$(( $(date +%s) + wait_seconds ))
   while :; do
-    active="$(k get jobs -o 'jsonpath={range .items[*]}{.metadata.ownerReferences[0].name} {.status.active}{"\n"}{end}' 2>/dev/null \
-      | awk -v c="$CRONJOB" '$1 == c && $2 + 0 > 0 { n++ } END { print n + 0 }' || true)"
+    # One line per Job: active=<count>|<names of the owners>. A Job without owner has no names.
+    active="$(k get jobs -o 'jsonpath={range .items[*]}active={.status.active}|{.metadata.ownerReferences[*].name}{"\n"}{end}' 2>/dev/null \
+      | awk -F'|' -v c="$CRONJOB" '{
+          a = $1; sub(/^active=/, "", a)
+          m = split($2, o, " ")
+          for (i = 1; i <= m; i++) if (o[i] == c && a + 0 > 0) { n++; break }
+        } END { print n + 0 }' || true)"
     [ "${active:-0}" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then
-      echo "A backup Job of $CRONJOB is still running after ${CRON_WAIT_SECONDS}s. Wait for it to finish and retry. Nothing was changed." >&2
-      resume_cron || true
-      exit 2
+      abort_early 2 "A backup Job of $CRONJOB is still running after ${wait_seconds}s. Wait for it to finish and retry. Nothing was changed."
     fi
     echo "Waiting for a running backup Job of $CRONJOB"
     sleep "$POLL_SECONDS"
@@ -285,13 +326,12 @@ if [ "$LIST" = 0 ]; then
   suspend_cron
   echo "Scaling $KIND/$BACKEND from $REPLICAS to 0"
   SCALED=1
-  k scale "$KIND/$BACKEND" --replicas=0 >/dev/null
+  if ! k scale "$KIND/$BACKEND" --replicas=0 >/dev/null; then
+    abort_early 1 "Could not scale $KIND/$BACKEND to 0 (it may be scaled down now). Nothing else was changed."
+  fi
   if ! k wait --for=delete pod -l "app.kubernetes.io/name=$BACKEND" --timeout=300s >/dev/null 2>&1; then
     if [ -n "$(k get pods -l "app.kubernetes.io/name=$BACKEND" -o name 2>/dev/null)" ]; then
-      echo "Backend pods did not stop within 300s." >&2
-      scale_back || true
-      resume_cron || true
-      exit 1
+      abort_early 1 "Backend pods did not stop within 300s."
     fi
   fi
 fi
@@ -337,8 +377,17 @@ if [ "$result" != ok ]; then
 fi
 
 SCALED=1
-scale_back
-resume_cron
+FINISH_RC=0
+if ! scale_back; then
+  echo "WARNING: could not scale the backend back." >&2
+  print_scale_back_command
+  FINISH_RC=1
+fi
+if ! resume_cron; then
+  echo "WARNING: could not resume the backup CronJob $CRONJOB. Resume it by hand:" >&2
+  print_resume_line
+  FINISH_RC=1
+fi
 cat <<MSG
 
 Restore finished. Next steps:
@@ -346,3 +395,4 @@ Restore finished. Next steps:
   2. Review users and API keys: they now match the backup, not the current state.
   Users must sign in again (refresh tokens are revoked). Logouts made after the backup time are undone until their access tokens expire.
 MSG
+exit "$FINISH_RC"

@@ -26,7 +26,7 @@ The chart then creates:
 - a ConfigMap with the backup and restore scripts;
 - a small Job `<fullname>-db-backup-bind-<revision>` that mounts the new volume once and exits. On a StorageClass with `WaitForFirstConsumer` the volume stays `Pending` until a pod uses it, and `helm upgrade --wait` fails while a volume is `Pending`. Helm makes a new Job on each revision, and Kubernetes removes the finished one after 5 minutes. The chart makes no such Job when you set `backup.persistence.existingClaim`.
 
-The names of these objects start with the chart's full name (`<fullname>-db-backup`). When the full name is longer than 32 characters (a long release name), the chart shortens it with a hash (the first 23 characters, a dash and 8 characters of the SHA-256 of the full name), so that the CronJob and Job names stay within the Kubernetes limits. `kubectl get cronjob -l app.kubernetes.io/component=db-backup` shows the real names. `scripts/k8s-db-restore.sh` finds them by label, so you need not know them. Use the real name wherever this page says `<fullname>-db-backup`.
+The names of these objects start with the chart's full name (`<fullname>-db-backup`). When the full name is longer than 32 characters (a long release name), the chart shortens the name in these objects and adds a hash of the full name to it, so that the CronJob and Job names stay within the Kubernetes limits. `kubectl get cronjob -l app.kubernetes.io/component=db-backup` shows the real names. `scripts/k8s-db-restore.sh` finds them by label, so you need not know them. Use the real name wherever this page says `<fullname>-db-backup`.
 
 The backup pod uses the MySQL image of the chart (`mysql.image`). Set `backup.image.repository` and `backup.image.tag` to use another one.
 
@@ -106,17 +106,17 @@ scripts/k8s-db-restore.sh -n stack-manager -r stack-manager \
   --backup k8s-stack-manager-scheduled-20261205T020000Z.sql.gz
 ```
 
-`-n` is the namespace and `-r` is the Helm release. The script finds the backup CronJob by its labels (the release and `app.kubernetes.io/component=db-backup`) and names its Jobs after it. It finds the backend by the chart's full name (`<release>-k8s-stack-manager`, or the release name if it already contains `k8s-stack-manager`). If your chart uses another name, add `--fullname <name>`. The script asks you to type the file name to confirm. `--yes` skips the question.
+`-n` is the namespace and `-r` is the Helm release. The script finds the backup CronJob by its labels (the release and `app.kubernetes.io/component=db-backup`) and names its Jobs after it. When more than one CronJob matches, it lists them and exits with 2. It finds the backend by the chart's full name (`<release>-k8s-stack-manager`, or the release name if it already contains `k8s-stack-manager`). If your chart uses another name, add `--fullname <name>`. The script asks you to type the file name to confirm. `--yes` skips the question.
 
 What the script does:
 
 1. Starts a Job that lists the backup volume, and checks that the file is on it. If it is not, the script stops with exit 2 and changes nothing. A wrong name or a file that retention has removed never takes the backend down.
 2. Reads the number of replicas of the backend and saves it.
-3. Suspends the backup CronJob, so that no scheduled backup runs during the restore. If a backup Job of the CronJob is running, the script waits for it. When it does not finish within `backup.activeDeadlineSeconds` plus 60 s, the script puts the CronJob back, changes nothing and exits with 2.
+3. Suspends the backup CronJob, so that no scheduled backup runs during the restore. If a backup Job of the CronJob is running, the script waits for it. When it does not finish within the deadline of the CronJob's Jobs (`backup.activeDeadlineSeconds`) plus 60 s, the script puts the CronJob back, changes nothing and exits with 2.
 4. Scales the backend to 0 and waits until its pods are gone.
 5. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
 6. Waits for the Job and prints its log.
-7. On success, scales the backend back to the saved number of replicas, puts the CronJob back as it was, and prints the next steps.
+7. On success, scales the backend back to the saved number of replicas, puts the CronJob back as it was, and prints the next steps. If that last step fails, the script prints a `WARNING` with the command to run by hand, after the next steps, and exits with 1.
 
 What `db-restore.sh` does in the Job:
 

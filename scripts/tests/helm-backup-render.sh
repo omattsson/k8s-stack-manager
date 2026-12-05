@@ -179,13 +179,20 @@ job_names() {
 
 case_long_name() {
   # A fullname over 32 characters is shortened with a hash in the backup object names, so
-  # that a CronJob name stays within 52 and a Job name within 63 characters.
-  local long=a23456789012345678901234567890123456789012345678901234567890123
+  # that a CronJob name stays within 52 and a Job name within 63 characters. The second name
+  # has a dash as its 23rd character, which the helper trims (trimSuffix "-").
+  check_long_name a23456789012345678901234567890123456789012345678901234567890123
+  check_long_name a234567890123456789012-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+}
+
+check_long_name() { # fullnameOverride of 63 characters
+  local long=$1
   [ "${#long}" = 63 ] || fail "the fixture name must have 63 characters"
   render --set fullnameOverride="$long" --set backup.enabled=true --set backup.preUpgrade.enabled=true
   local hash base kind name value n
   hash=$(printf %s "$long" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-8)
-  base="${long:0:23}-$hash"
+  base="${long:0:23}"
+  base="${base%-}-$hash"
   n=0
   while read -r kind name; do
     n=$((n + 1))
