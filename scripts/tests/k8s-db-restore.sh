@@ -17,10 +17,10 @@ case "$args" in
   *"get cronjob"*|*"get cronjob/"*)
     [ -n "${STUB_NO_CRONJOB:-}" ] && { echo "Error from server (NotFound)" >&2; exit 1; }
     echo "cronjob.batch/x" ;;
-  *"get deployment/"*"jsonpath"*) echo 3 ;;
+  *"get deployment/"*"jsonpath"*) echo "${STUB_REPLICAS:-3}" ;;
   *"get pods"*) : ;;
   *"create job"*"--dry-run=client"*)
-    cat <<'YAML'
+    cat <<'YAML' | sed -e "s/^DEADLINE_LINE\$/  activeDeadlineSeconds: ${STUB_DEADLINE:-3600}/"
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -29,6 +29,7 @@ metadata:
   name: x
 spec:
   backoffLimit: 1
+DEADLINE_LINE
   template:
     spec:
       containers:
@@ -59,11 +60,11 @@ run_case() {
   mkdir -p "$STUB_DIR"
   : > "$STUB_DIR/calls.log"
   rc=0
-  out="$(PATH="$WORK/bin:$PATH" POLL_SECONDS=0 "$SCRIPT" -n ns -r rel "$@" 2>&1 </dev/null)" || rc=$?
+  out="$(PATH="$WORK/bin:$PATH" POLL_SECONDS="${POLL_SECONDS:-0}" "$SCRIPT" -n ns -r rel "$@" 2>&1 </dev/null)" || rc=$?
 }
 
 # bad-name
-unset STUB_NO_CRONJOB STUB_JOB_RESULT
+unset STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
 echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
@@ -103,3 +104,30 @@ STUB_JOB_RESULT=failed run_case restore-fails --backup "$F" --yes
 ! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail restore-fails "scaled back up"
 echo "$out" | grep -q 'partly restored' || fail restore-fails "message missing"
 echo "PASS restore-fails"
+
+# replicas-zero
+STUB_REPLICAS=0 run_case replicas-zero --backup "$F" --yes
+[ "$rc" = 2 ] || fail replicas-zero "exit $rc, want 2"
+echo "$out" | grep -q 'has 0 replicas (an earlier restore may have failed); pass --replicas N' || fail replicas-zero "message missing"
+! grep -q -e scale -e apply "$STUB_DIR/calls.log" || fail replicas-zero "scale or apply was called"
+echo "PASS replicas-zero"
+
+# replicas-flag
+STUB_REPLICAS=0 run_case replicas-flag --backup "$F" --yes --replicas 2
+[ "$rc" = 0 ] || fail replicas-flag "exit $rc: $out"
+grep -q 'replicas=2' "$STUB_DIR/calls.log" || fail replicas-flag "no scale to 2"
+echo "PASS replicas-flag"
+
+# bad-replicas
+run_case bad-replicas --backup "$F" --yes --replicas 0
+[ "$rc" = 2 ] || fail bad-replicas "exit $rc, want 2"
+[ ! -s "$STUB_DIR/calls.log" ] || fail bad-replicas "kubectl was called"
+echo "PASS bad-replicas"
+
+# restore-timeout
+STUB_JOB_RESULT=none STUB_DEADLINE=1 TIMEOUT_GRACE_SECONDS=0 POLL_SECONDS=1 run_case restore-timeout --backup "$F" --yes
+[ "$rc" != 0 ] || fail restore-timeout "exit 0"
+echo "$out" | grep -q "may still be running" || fail restore-timeout "message missing"
+echo "$out" | grep -q -- '--replicas=3' || fail restore-timeout "scale-back hint missing"
+! grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail restore-timeout "scaled back up"
+echo "PASS restore-timeout"
