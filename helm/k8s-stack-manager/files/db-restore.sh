@@ -3,29 +3,50 @@
 #
 # Usage: db-restore.sh --list
 #        db-restore.sh [--force] <file>   (<file>: a .sql.gz inside BACKUP_DIR)
-# Environment: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME (required), DB_PORT (3306),
-# BACKUP_DIR (/backups).
+# Environment: DB_HOST, DB_PASSWORD (required), DB_USER (root), DB_NAME (app), DB_PORT (3306),
+# BACKUP_DIR (/backups). The password goes to mysql through an option file in TMPDIR
+# (default /tmp), mode 0600, removed on exit.
 # Order: check the file, refuse while another connection uses DB_NAME (unless --force),
 # drop all tables, views, routines and events, load the dump, end the sessions (revoke refresh tokens).
 # Exit codes: 0 ok, 1 database error, 2 bad usage or bad file (nothing changed),
 # 3 other connections use the database (nothing changed).
 # Source it with DB_SCRIPTS_SOURCED=1 to use the functions without running main.
 set -euo pipefail
+# Files this script makes (the option file) are owner-only.
+umask 077
 
-# The password reaches mysql only through MYSQL_PWD, never as an argument.
+# Write the password into a new option file (mode 0600) and set DEFAULTS_FILE to its
+# path, so the password is neither in the arguments nor in the environment. Inside
+# double quotes only \ and " need escaping. main calls this once: db_mysql also runs
+# in subshells, where a file made on demand would never be removed.
+make_defaults_file() {
+  local pw=$DB_PASSWORD
+  pw=${pw//\\/\\\\}
+  pw=${pw//\"/\\\"}
+  DEFAULTS_FILE=$(mktemp "${TMPDIR:-/tmp}/db-restore-defaults.XXXXXX")
+  printf '[client]\npassword="%s"\n' "$pw" > "$DEFAULTS_FILE"
+}
+
+# --defaults-extra-file must be the first option.
 db_mysql() {
-  MYSQL_PWD="$DB_PASSWORD" mysql --host="$DB_HOST" --port="${DB_PORT:-3306}" \
+  mysql --defaults-extra-file="$DEFAULTS_FILE" --host="$DB_HOST" --port="${DB_PORT:-3306}" \
     --user="$DB_USER" --default-character-set=utf8mb4 "$@"
 }
 
 check_env() {
-  local v
+  local v name_re='^[A-Za-z0-9_$-]+$'
+  # The backend's own defaults (backend/internal/config/config.go).
+  : "${DB_USER:=root}" "${DB_NAME:=app}"
   for v in DB_HOST DB_USER DB_PASSWORD DB_NAME; do
     if [ -z "${!v:-}" ]; then
       echo "missing environment variable $v" >&2
       return 2
     fi
   done
+  if ! [[ $DB_NAME =~ $name_re ]]; then
+    echo "DB_NAME may hold only letters, digits, _, \$ and -" >&2
+    return 2
+  fi
   if [ -n "${DB_PORT:-}" ] && ! [[ $DB_PORT =~ ^[0-9]+$ ]]; then
     echo "DB_PORT must be a non-negative integer" >&2
     return 2
@@ -109,11 +130,29 @@ restore_dump() { # file
   gunzip -c "$1" | db_mysql "$DB_NAME" || return 1
 }
 
-# Revoke every refresh token and clear the session state of the old instance.
+# Run one statement in DB_NAME and print its output. Error 1146 (table doesn't exist: a
+# dump from an older schema) is ignored, any other error fails.
+sql_ignore_missing_table() { # statement
+  local out
+  if ! out=$(db_mysql -N -B "$DB_NAME" -e "$1" 2>&1); then
+    case "$out" in
+      *"ERROR 1146"*) return 0 ;;
+    esac
+    echo "$out" >&2
+    return 1
+  fi
+  echo "$out"
+}
+
+# Revoke every refresh token and clear the session state of the old instance. Each
+# statement runs on its own, so a missing table does not skip the ones after it.
 end_sessions() {
   local n
-  n=$(db_mysql -N -B "$DB_NAME" -e "UPDATE refresh_tokens SET revoked = 1 WHERE revoked = 0; SELECT ROW_COUNT(); DELETE FROM ws_events; DELETE FROM replica_heartbeats;") || return 1
-  echo "revoked $n refresh tokens"
+  # ROW_COUNT() must run in the session of the UPDATE.
+  n=$(sql_ignore_missing_table "UPDATE refresh_tokens SET revoked = 1 WHERE revoked = 0; SELECT ROW_COUNT();") || return 1
+  sql_ignore_missing_table "DELETE FROM ws_events" > /dev/null || return 1
+  sql_ignore_missing_table "DELETE FROM replica_heartbeats" > /dev/null || return 1
+  echo "revoked ${n:-0} refresh tokens"
 }
 
 main() {
@@ -147,6 +186,9 @@ main() {
   fi
   local real rc=0
   real=$(check_backup_file "$file") || exit 2
+  make_defaults_file
+  trap 'rm -f "$DEFAULTS_FILE"' EXIT
+  trap 'exit 143' INT TERM
   if [ "$force" = 0 ]; then
     check_no_connections || rc=$?
     [ "$rc" = 0 ] || exit "$rc"

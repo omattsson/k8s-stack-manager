@@ -85,14 +85,17 @@ test_retention_year_boundary() {
 }
 
 test_failed_dump_keeps_old_backups() {
-  local dir rc=0
+  local dir tmp rc=0
   dir=$(new_dir)
+  tmp=$(new_dir)
   touch_scheduled "$dir" 2026-12-01
   (
-    export DB_HOST=127.0.0.1 DB_PORT=1 DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    export TMPDIR="$tmp" DB_HOST=127.0.0.1 DB_PORT=1 DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
     main
   ) > /dev/null 2>&1 || rc=$?
   assert_eq "$rc" "1" "exit code"
+  assert_eq "$(ls -A "$tmp" | wc -l)" "0" "files left in TMPDIR after a failed dump"
+  rm -rf "$tmp"
   [ -e "$dir/app-scheduled-20261201T020000Z.sql.gz" ] || fail "existing backup removed"
   assert_eq "$(ls "$dir" | grep -c '\.partial$' || true)" "0" "partial files"
   assert_eq "$(ls "$dir" | grep -c '\.sql\.gz$' || true)" "1" "sql.gz files"
@@ -100,23 +103,26 @@ test_failed_dump_keeps_old_backups() {
 }
 
 test_missing_env() {
-  local rc=0
+  local rc=0 dir
+  dir=$(new_dir)
   (
-    unset DB_NAME
-    export DB_HOST=h DB_USER=u DB_PASSWORD=p BACKUP_DIR="$(new_dir)"
+    unset DB_HOST
+    export DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
     main
   ) > /dev/null 2>&1 || rc=$?
   assert_eq "$rc" "2" "exit code"
+  rm -rf "$dir"
 }
 
 test_sigterm_removes_partial() {
-  local dir bin i
+  local dir bin tmp i
   dir=$(new_dir)
   bin=$(new_dir)
+  tmp=$(new_dir)
   printf '#!/usr/bin/env bash\necho x\nexec sleep 30\n' > "$bin/mysqldump"
   chmod +x "$bin/mysqldump"
   (
-    export PATH="$bin:$PATH" DB_HOST=h DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    export TMPDIR="$tmp" PATH="$bin:$PATH" DB_HOST=h DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
     main
   ) > /dev/null 2>&1 &
   local pid=$!
@@ -128,7 +134,8 @@ test_sigterm_removes_partial() {
   kill -TERM "$pid"
   wait "$pid" || true
   assert_eq "$(ls "$dir" | grep -c '\.partial$' || true)" "0" "partial files after SIGTERM"
-  rm -rf "$dir" "$bin"
+  assert_eq "$(ls -A "$tmp" | wc -l)" "0" "files left in TMPDIR after SIGTERM"
+  rm -rf "$dir" "$bin" "$tmp"
 }
 
 run_main_rc() { # env assignments as args; prints exit code
@@ -159,6 +166,127 @@ test_keep_daily_zero_rejected() {
   rm -rf "$dir"
 }
 
+test_keep_pre_upgrade_and_weekly_zero_rejected() {
+  local dir
+  dir=$(new_dir)
+  assert_eq "$(run_main_rc "$dir" KEEP_PRE_UPGRADE=0)" "2" "exit code for KEEP_PRE_UPGRADE=0"
+  assert_eq "$(run_main_rc "$dir" KEEP_WEEKLY=0)" "2" "exit code for KEEP_WEEKLY=0"
+  rm -rf "$dir"
+}
+
+test_db_name_checked() {
+  local dir bad
+  dir=$(new_dir)
+  for bad in 'a b' 'a;b' 'a`b' "a'b" 'a.b'; do
+    assert_eq "$(run_main_rc "$dir" "DB_NAME=$bad")" "2" "exit code for DB_NAME=[$bad]"
+  done
+  rm -rf "$dir"
+}
+
+test_user_and_name_defaults() {
+  local rc=0
+  (
+    unset DB_USER DB_NAME
+    export DB_HOST=h DB_PASSWORD=p
+    check_env
+    [ "$DB_USER" = root ] && [ "$DB_NAME" = app ]
+  ) || rc=$?
+  assert_eq "$rc" "0" "defaults for unset DB_USER and DB_NAME"
+  rc=0
+  (
+    export DB_HOST=h DB_PASSWORD=p DB_USER='' DB_NAME=''
+    check_env
+    [ "$DB_USER" = root ] && [ "$DB_NAME" = app ]
+  ) || rc=$?
+  assert_eq "$rc" "0" "defaults for empty DB_USER and DB_NAME"
+  rc=0
+  (
+    unset DB_PASSWORD
+    export DB_HOST=h
+    check_env
+  ) > /dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "2" "DB_PASSWORD stays required"
+}
+
+test_bad_timestamp_skipped() {
+  local dir out rc=0 i
+  dir=$(new_dir)
+  for ((i = 1; i <= 9; i++)); do
+    touch_scheduled "$dir" "2026-12-0$i"
+  done
+  touch "$dir/app-scheduled-20261399T020000Z.sql.gz" "$dir/app-scheduled-garbage.sql.gz"
+  out=$(KEEP_DAILY=2 KEEP_WEEKLY=1 prune_backups "$dir" 2>&1) || rc=$?
+  assert_eq "$rc" "0" "prune exit code"
+  case "$out" in
+    *"warning"*"app-scheduled-20261399T020000Z.sql.gz"*) ;;
+    *) fail "no warning for the bad timestamp: $out" ;;
+  esac
+  [ -e "$dir/app-scheduled-20261399T020000Z.sql.gz" ] || fail "bad-timestamp file removed"
+  [ -e "$dir/app-scheduled-garbage.sql.gz" ] || fail "garbage file removed"
+  # The good files are still pruned: 2 daily kept, and the first of the oldest week.
+  case "$(scheduled_dates "$dir")" in
+    *20261208*20261209*) ;;
+    *) fail "newest good files missing: $(scheduled_dates "$dir")" ;;
+  esac
+  [ ! -e "$dir/app-scheduled-20261203T020000Z.sql.gz" ] || fail "old good file kept"
+  rm -rf "$dir"
+}
+
+test_stale_partials_removed() {
+  local dir out
+  dir=$(new_dir)
+  touch -d '2 hours ago' "$dir/app-scheduled-20261201T020000Z.sql.gz.partial"
+  touch -d '10 minutes ago' "$dir/app-scheduled-20261204T020000Z.sql.gz.partial"
+  touch -d '2 hours ago' "$dir/notes.txt"
+  out=$(remove_stale_partials "$dir")
+  [ ! -e "$dir/app-scheduled-20261201T020000Z.sql.gz.partial" ] || fail "stale partial kept"
+  [ -e "$dir/app-scheduled-20261204T020000Z.sql.gz.partial" ] || fail "fresh partial removed"
+  [ -e "$dir/notes.txt" ] || fail "other file removed"
+  case "$out" in
+    *"app-scheduled-20261201T020000Z.sql.gz.partial"*) ;;
+    *) fail "stale partial not reported: $out" ;;
+  esac
+  assert_eq "$(printf '%s\n' "$out" | grep -c fresh || true)" "0" "fresh partial reported"
+  rm -rf "$dir"
+}
+
+# A stub mysqldump that records how it was called, to check the option file.
+test_password_in_option_file() {
+  local dir bin tmp rc=0 pw='p"w\#x'"'"' y'
+  dir=$(new_dir)
+  bin=$(new_dir)
+  tmp=$(new_dir)
+  cat > "$bin/mysqldump" << 'STUB'
+#!/usr/bin/env bash
+echo "first=$1" > "$STUB_LOG"
+f=${1#--defaults-extra-file=}
+echo "mode=$(stat -c %a "$f")" >> "$STUB_LOG"
+echo "pwd_env=${MYSQL_PWD:-unset}" >> "$STUB_LOG"
+cat "$f" >> "$STUB_LOG"
+echo "args=$*" >> "$STUB_LOG"
+echo 'SELECT 1;'
+STUB
+  chmod +x "$bin/mysqldump"
+  (
+    export PATH="$bin:$PATH" TMPDIR="$tmp" STUB_LOG="$tmp.log" DB_HOST=h DB_USER=u DB_PASSWORD="$pw" DB_NAME=app BACKUP_DIR="$dir"
+    main
+  ) > /dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "backup exit code"
+  case "$(sed -n 1p "$tmp.log")" in
+    first=--defaults-extra-file=*) ;;
+    *) fail "defaults file is not the first option: $(cat "$tmp.log")" ;;
+  esac
+  assert_eq "$(sed -n 2p "$tmp.log")" "mode=600" "option file mode"
+  assert_eq "$(sed -n 3p "$tmp.log")" "pwd_env=unset" "MYSQL_PWD"
+  assert_eq "$(sed -n 4p "$tmp.log")" "[client]" "option file header"
+  assert_eq "$(sed -n 5p "$tmp.log")" 'password="p\"w\\#x'"'"' y"' "option file password line"
+  case "$(sed -n 6p "$tmp.log")" in
+    *'x y'*) fail "the password is in the arguments" ;;
+  esac
+  assert_eq "$(ls -A "$tmp" | wc -l)" "0" "files left in TMPDIR after backup"
+  rm -rf "$dir" "$bin" "$tmp" "$tmp.log"
+}
+
 test_dump_keeps_caller_traps() {
   local dir before after rc=0
   dir=$(new_dir)
@@ -175,7 +303,9 @@ test_dump_keeps_caller_traps() {
 
 for t in test_retention_daily_weekly test_retention_idempotent test_retention_few_files \
   test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env test_sigterm_removes_partial \
-  test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected test_dump_keeps_caller_traps; do
+  test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected test_dump_keeps_caller_traps \
+  test_keep_pre_upgrade_and_weekly_zero_rejected test_db_name_checked test_user_and_name_defaults \
+  test_bad_timestamp_skipped test_stale_partials_removed test_password_in_option_file; do
   "$t"
   echo "PASS $t"
 done
