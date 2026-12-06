@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # List or restore database backups of a k8s-stack-manager release.
 #
-# Usage: k8s-db-restore.sh -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>]) [--yes]
+# Usage: k8s-db-restore.sh -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>] [--deadline <seconds>]) [--yes]
 #
 # Runs db-restore.sh in a Job made from the backup CronJob. A restore first checks that
 # the file is on the backup volume (a list Job), then suspends the CronJob (so that no
@@ -9,26 +9,45 @@
 # scales it back to the saved replica count and puts the CronJob back.
 # The CronJob is found by its labels, because the chart shortens long names with a hash;
 # the Job names are made from its name.
-# Needs only bash, kubectl, sed, awk, grep and date.
+# --deadline sets activeDeadlineSeconds of the restore Job (the CronJob's value is the default);
+# a large database can need more than the backup deadline.
+# Needs only bash, kubectl, sed, awk, grep and date (mktemp too, for one error text).
 set -euo pipefail
+
+ERRFILE=""
+trap '[ -z "$ERRFILE" ] || rm -f "$ERRFILE"' EXIT
 
 POLL_SECONDS="${POLL_SECONDS:-5}"
 DEFAULT_JOB_SECONDS=3600
 TIMEOUT_GRACE_SECONDS="${TIMEOUT_GRACE_SECONDS:-60}"
 
 usage() {
-  echo "Usage: $0 -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>]) [--yes]" >&2
+  echo "Usage: $0 -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>] [--deadline <seconds>]) [--yes]" >&2
   exit 2
 }
 
-NAMESPACE="" RELEASE="" FULLNAME="" BACKUP="" LIST=0 YES=0 REPLICAS_FLAG=""
+NAMESPACE="" RELEASE="" FULLNAME="" BACKUP="" LIST=0 YES=0 REPLICAS_FLAG="" DEADLINE_FLAG=""
+# An option value that starts with - is a forgotten value (the next option), not a value.
+need_value() { # option argument-count next-argument
+  if [ "$2" -lt 2 ]; then usage; fi
+  case "$3" in
+    -*) echo "Option $1 needs a value that does not start with -" >&2; usage ;;
+  esac
+}
 while [ $# -gt 0 ]; do
   case "$1" in
-    -n) [ $# -ge 2 ] || usage; NAMESPACE="$2"; shift 2 ;;
-    -r) [ $# -ge 2 ] || usage; RELEASE="$2"; shift 2 ;;
-    --fullname) [ $# -ge 2 ] || usage; FULLNAME="$2"; shift 2 ;;
-    --backup) [ $# -ge 2 ] || usage; BACKUP="$2"; shift 2 ;;
+    -n) need_value "$1" $# "${2:-}"; NAMESPACE="$2"; shift 2 ;;
+    -r) need_value "$1" $# "${2:-}"; RELEASE="$2"; shift 2 ;;
+    --fullname) need_value "$1" $# "${2:-}"; FULLNAME="$2"; shift 2 ;;
+    --backup) need_value "$1" $# "${2:-}"; BACKUP="$2"; shift 2 ;;
     --replicas) [ $# -ge 2 ] || usage; REPLICAS_FLAG="$2"; shift 2 ;;
+    --deadline)
+      need_value "$1" $# "${2:-}"
+      if ! printf '%s' "$2" | grep -Eq '^[1-9][0-9]{0,8}$'; then
+        echo "Invalid --deadline value: it must be a positive integer (seconds)" >&2
+        exit 2
+      fi
+      DEADLINE_FLAG="$2"; shift 2 ;;
     --list) LIST=1; shift ;;
     --yes) YES=1; shift ;;
     *) usage ;;
@@ -44,8 +63,8 @@ if [ -n "$REPLICAS_FLAG" ] && ! printf '%s' "$REPLICAS_FLAG" | grep -Eq '^[1-9][
   exit 2
 fi
 
-if [ -n "$BACKUP" ] && ! printf '%s' "$BACKUP" | grep -Eq '^[A-Za-z0-9._-]+\.sql\.gz$'; then
-  echo "Invalid backup file name: it must match ^[A-Za-z0-9._-]+\\.sql\\.gz\$ (allowed characters: A-Za-z0-9._-)" >&2
+if [ -n "$BACKUP" ] && ! printf '%s' "$BACKUP" | grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._-]*\.sql\.gz$'; then
+  echo "Invalid backup file name: it must match ^[A-Za-z0-9._][A-Za-z0-9._-]*\\.sql\\.gz\$ (allowed characters: A-Za-z0-9._-, not first -)" >&2
   exit 2
 fi
 
@@ -169,15 +188,18 @@ on_signal_after_start() {
   exit 130
 }
 
-# run_job <name prefix> <db-restore.sh arguments>: run db-restore.sh in a Job made from the
-# backup CronJob and wait for it. Sets JOB, LIMIT, RESULT (ok, failed or timeout) and JOB_LOG.
+# run_job <name prefix> <db-restore.sh arguments> [deadline seconds]: run db-restore.sh in a Job
+# made from the backup CronJob and wait for it. Sets JOB, LIMIT, LIMIT_FROM_JOB (1 when the Job
+# has a deadline), RESULT (ok, failed, timeout or unknown: the status could not be read) and JOB_LOG.
 # A Job that cannot be created ends the script (after scaling the backend back).
 run_job() {
-  local prefix="$1" args="$2" manifest ok bad deadline
+  local prefix="$1" args="$2" new_deadline="${3:-}" manifest ok bad deadline status fails
   JOB="$BASE-$prefix-$(date -u +%Y%m%d%H%M%S)"
 
-  # Replace the backup command with the restore command and never retry a restore.
-  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" '
+  # Replace the backup command with the restore command and never retry a restore: any backoffLimit
+  # becomes 0, and a manifest without one is refused (the default would be 6 retries). With a new
+  # deadline the activeDeadlineSeconds line is set (the keys are sorted, so it comes before backoffLimit).
+  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" -v deadline="$new_deadline" '
     /^[ ]*- \/scripts\/db-backup\.sh$/ {
       indent = $0; sub(/- .*/, "", indent)
       print indent "- /scripts/db-restore.sh"
@@ -185,9 +207,17 @@ run_job() {
       for (i = 1; i <= n; i++) print indent "- " a[i]
       found = 1; next
     }
-    /^[ ]*backoffLimit: 1$/ { sub(/1$/, "0") }
+    deadline != "" && /^[ ]*activeDeadlineSeconds: [0-9]+$/ { sub(/[0-9]+$/, deadline); seen = 1 }
+    /^[ ]*backoffLimit: [0-9]+$/ {
+      if (deadline != "" && !seen) {
+        indent = $0; sub(/backoffLimit.*/, "", indent)
+        print indent "activeDeadlineSeconds: " deadline
+        seen = 1
+      }
+      sub(/[0-9]+$/, "0"); limited = 1
+    }
     { print }
-    END { if (!found) exit 3 }
+    END { if (!found || !limited) exit 3 }
   ')"; then
     abort_early 1 "Could not build the restore Job from cronjob/$CRONJOB."
   fi
@@ -220,14 +250,23 @@ run_job() {
   echo "Started Job $JOB"
 
   LIMIT="$(printf '%s\n' "$manifest" | grep -E '^[ ]*activeDeadlineSeconds: [0-9]+$' | head -n 1 | sed -e 's/.*: //' || true)"
-  LIMIT="${LIMIT:-$DEFAULT_JOB_SECONDS}"
+  LIMIT_FROM_JOB=1
+  if [ -z "$LIMIT" ]; then LIMIT_FROM_JOB=0; LIMIT="$DEFAULT_JOB_SECONDS"; fi
   deadline=$(( $(date +%s) + LIMIT + TIMEOUT_GRACE_SECONDS ))
   RESULT=""
+  fails=0
   while :; do
-    ok="$(k get "job/$JOB" -o 'jsonpath={.status.succeeded}' 2>/dev/null || true)"
-    bad="$(k get "job/$JOB" -o 'jsonpath={.status.failed}' 2>/dev/null || true)"
-    if [ -n "$ok" ] && [ "$ok" != 0 ]; then RESULT=ok; break; fi
-    if [ -n "$bad" ] && [ "$bad" != 0 ]; then RESULT=failed; break; fi
+    # One call: <succeeded>,<failed>. A failed call says nothing about the Job.
+    if status="$(k get "job/$JOB" -o 'jsonpath={.status.succeeded},{.status.failed}' 2>/dev/null)"; then
+      fails=0
+      ok="${status%%,*}"
+      bad="${status#*,}"
+      if [ -n "$ok" ] && [ "$ok" != 0 ]; then RESULT=ok; break; fi
+      if [ -n "$bad" ] && [ "$bad" != 0 ]; then RESULT=failed; break; fi
+    else
+      fails=$((fails + 1))
+      if [ "$fails" -ge 3 ]; then RESULT=unknown; break; fi
+    fi
     if [ "$(date +%s)" -ge "$deadline" ]; then RESULT=timeout; break; fi
     sleep "$POLL_SECONDS"
   done
@@ -238,6 +277,12 @@ run_job() {
 # a backup Job that is already running. Nothing stays changed when it does not finish.
 suspend_cron() {
   local deadline active wait_seconds jobs_out err
+  # The error text of a failed Jobs lookup goes to a file, so that the message shows the error of
+  # that call and no second call is made. The EXIT trap removes it.
+  ERRFILE="$(mktemp "${TMPDIR:-/tmp}/k8s-db-restore.XXXXXX")" || {
+    echo "Could not make a temporary file. Nothing was changed." >&2
+    exit 1
+  }
   ORIG_SUSPEND="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.suspend}' 2>/dev/null)" || {
     echo "Could not read cronjob/$CRONJOB. Nothing was changed." >&2
     exit 1
@@ -263,8 +308,8 @@ suspend_cron() {
     # finished only with a True Complete or Failed condition: with backoffLimit 1 a Job whose
     # first Pod failed has no active Pod while its retry is pending, and it can still start one.
     # A failed lookup must not read as "no Job is running".
-    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}{.metadata.ownerReferences[*].name}|{range .status.conditions[?(@.status=="True")]}{.type},{end}{"\n"}{end}' 2>/dev/null)" || {
-      err="$(k get jobs 2>&1 >/dev/null || true)"
+    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}{.metadata.ownerReferences[*].name}|{range .status.conditions[?(@.status=="True")]}{.type},{end}{"\n"}{end}' 2>"$ERRFILE")" || {
+      err="$(tr '\n' ' ' < "$ERRFILE")"
       abort_early 1 "Could not check for a running backup Job (kubectl failed: $err). Nothing was changed."
     }
     active="$(printf '%s\n' "$jobs_out" | awk -F'|' -v c="$CRONJOB" '{
@@ -286,7 +331,7 @@ if [ "$LIST" = 1 ]; then
   run_job db-list "--list"
   [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
   [ "$RESULT" = ok ] && exit 0
-  echo "Listing failed ($RESULT)." >&2
+  echo "Listing failed ($RESULT). Nothing was changed." >&2
   exit 1
 fi
 
@@ -320,6 +365,14 @@ if [ "$LIST" = 0 ]; then
   else
     SAVED="$REPLICAS"
   fi
+  # The list Job came from the same CronJob, so its deadline is the one the restore Job gets without --deadline.
+  if [ -n "$DEADLINE_FLAG" ]; then
+    echo "Restore Job deadline: ${DEADLINE_FLAG}s (--deadline)."
+  elif [ "$LIMIT_FROM_JOB" = 1 ]; then
+    echo "Restore Job deadline: ${LIMIT}s (from the backup CronJob; a large database can need more: pass --deadline <seconds>)."
+  else
+    echo "The backup CronJob sets no deadline; the restore waits ${LIMIT}s at most (pass --deadline <seconds> to set the Job's deadline)."
+  fi
   if [ "$YES" = 0 ]; then
     echo "This replaces the database with $BACKUP. The backend is stopped during the restore."
     printf 'Type the file name to confirm: '
@@ -343,14 +396,18 @@ if [ "$LIST" = 0 ]; then
   fi
 fi
 
-run_job db-restore "/backups/$BACKUP"
+run_job db-restore "/backups/$BACKUP" "$DEADLINE_FLAG"
 trap - INT TERM
 [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
 result="$RESULT"
 limit="$LIMIT"
 
-if [ "$result" = timeout ]; then
-  echo "Restore Job $JOB may still be running (no result after $((limit + TIMEOUT_GRACE_SECONDS)) s)." >&2
+if [ "$result" = timeout ] || [ "$result" = unknown ]; then
+  if [ "$result" = timeout ]; then
+    echo "Restore Job $JOB may still be running (no result after $((limit + TIMEOUT_GRACE_SECONDS)) s)." >&2
+  else
+    echo "Restore Job $JOB may still be running (result unknown: kubectl failed 3 times in a row)." >&2
+  fi
   echo "Check: kubectl -n $NAMESPACE get job/$JOB" >&2
   echo "Wait for it to finish before you retry, so two restores do not run together. The database may be partly restored." >&2
   echo "The backend stays scaled to 0. To scale it back:" >&2
@@ -361,7 +418,13 @@ fi
 
 if [ "$result" != ok ]; then
   # db-restore.sh exits 2 (bad file or usage) and 3 (other connections) before it changes anything.
-  code="$(k get pods -l "job-name=$JOB" -o 'jsonpath={.items[0].status.containerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)"
+  # A lookup that fails or prints nothing is tried again; with no code the safe path below keeps the backend at 0.
+  code=""
+  for try in 1 2 3; do
+    code="$(k get pods -l "job-name=$JOB" -o 'jsonpath={.items[0].status.containerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)"
+    [ -z "$code" ] || break
+    [ "$try" = 3 ] || sleep "$POLL_SECONDS"
+  done
   case "$code" in
     2 | 3)
       if [ "$code" = 2 ]; then
