@@ -77,15 +77,29 @@ iso_week_of() { # file name
   date -u -d "${ts:0:4}-${ts:4:2}-${ts:6:2} ${ts:9:2}:${ts:11:2}:${ts:13:2}" +%G-W%V 2> /dev/null
 }
 
-# Remove .partial files left by a killed dump. One that changed in the last 60 minutes
-# may belong to a dump that still runs in another pod (the CronJob and the pre-upgrade
-# Job can overlap), so it stays.
+# Minutes after which an unchanged .partial file belongs to a dead dump. A dump can wait
+# on a lock without writing, but its pod ends at the Job deadline
+# (BACKUP_DEADLINE_SECONDS): the deadline plus 5 minutes for clock skew, at least 60.
+stale_partial_minutes() {
+  local s=${BACKUP_DEADLINE_SECONDS:-} m=60
+  if [[ $s =~ ^[0-9]{1,9}$ ]]; then
+    m=$(((10#$s + 59) / 60 + 5))
+    [ "$m" -ge 60 ] || m=60
+  elif [ -n "$s" ]; then
+    echo "warning: BACKUP_DEADLINE_SECONDS is not a number; using 60 minutes for stale .partial files" >&2
+  fi
+  echo "$m"
+}
+
+# Remove .partial files left by a killed dump. A newer one may belong to a dump that
+# still runs in another pod (the CronJob and the pre-upgrade Job can overlap), so it stays.
 remove_stale_partials() { # dir
-  local f
+  local f m
+  m=$(stale_partial_minutes)
   while IFS= read -r f; do
     rm -f "$1/$f"
     echo "removed stale $f"
-  done < <(find "$1" -maxdepth 1 -type f -name '*.sql.gz.partial' -mmin +60 -printf '%f\n')
+  done < <(find "$1" -maxdepth 1 -type f -name '*.sql.gz.partial' -mmin "+$m" -printf '%f\n')
 }
 
 prune_backups() { # dir

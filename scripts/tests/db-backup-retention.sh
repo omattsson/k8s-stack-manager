@@ -251,6 +251,26 @@ test_stale_partials_removed() {
   rm -rf "$dir"
 }
 
+# A dump may run, without writing, for as long as its Job deadline allows: a .partial
+# counts as stale only after the deadline plus a margin, and never before 60 minutes.
+test_stale_partials_follow_deadline() {
+  local dir d
+  dir=$(new_dir)
+  touch -d '2 hours ago' "$dir/app-scheduled-20261201T020000Z.sql.gz.partial"
+  touch -d '4 hours ago' "$dir/app-scheduled-20261202T020000Z.sql.gz.partial"
+  (export BACKUP_DEADLINE_SECONDS=10800; remove_stale_partials "$dir") > /dev/null
+  [ -e "$dir/app-scheduled-20261201T020000Z.sql.gz.partial" ] || fail "deadline 3h: a 2h old partial was removed"
+  [ ! -e "$dir/app-scheduled-20261202T020000Z.sql.gz.partial" ] || fail "deadline 3h: a 4h old partial was kept"
+  for d in 600 abc ""; do
+    touch -d '30 minutes ago' "$dir/app-scheduled-20261203T020000Z.sql.gz.partial"
+    touch -d '2 hours ago' "$dir/app-scheduled-20261204T020000Z.sql.gz.partial"
+    (export BACKUP_DEADLINE_SECONDS="$d"; remove_stale_partials "$dir") > /dev/null 2>&1
+    [ -e "$dir/app-scheduled-20261203T020000Z.sql.gz.partial" ] || fail "deadline [$d]: a 30 min old partial was removed"
+    [ ! -e "$dir/app-scheduled-20261204T020000Z.sql.gz.partial" ] || fail "deadline [$d]: a 2h old partial was kept"
+  done
+  rm -rf "$dir"
+}
+
 # A stub mysqldump that records how it was called, to check the option file.
 test_password_in_option_file() {
   local dir bin tmp rc=0 pw='p"w\#x'"'"' y'
@@ -401,7 +421,7 @@ for t in test_retention_daily_weekly test_retention_idempotent test_retention_fe
   test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env test_sigterm_removes_partial \
   test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected test_dump_keeps_caller_traps \
   test_keep_pre_upgrade_and_weekly_zero_rejected test_db_name_checked test_user_and_name_defaults \
-  test_bad_timestamp_skipped test_stale_partials_removed test_password_in_option_file \
+  test_bad_timestamp_skipped test_stale_partials_removed test_stale_partials_follow_deadline test_password_in_option_file \
   test_restore_env_checks test_main_removes_stale_partials test_option_file_escapes_newline \
   test_option_file_failure; do
   "$t"

@@ -309,6 +309,15 @@ case_external_db_optional() {
   done
 }
 
+case_deadline_env() {
+  render --set backup.enabled=true --set backup.preUpgrade.enabled=true --set backup.activeDeadlineSeconds=7200
+  local d
+  for d in "$(doc CronJob "$full-db-backup")" "$(doc Job "$full-db-backup-pre-upgrade")"; do
+    awk '/name: BACKUP_DEADLINE_SECONDS/{s=1;next} s&&/value: "7200"/{f=1} {s=0} END{exit !f}' <<<"$d" \
+      || fail "the backup pods need the env BACKUP_DEADLINE_SECONDS=7200"
+  done
+}
+
 case_bad_values() {
   local args msg
   for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size" "backup.persistence.size=10K|size" "backup.persistence.size=10g|size"; do
@@ -328,7 +337,7 @@ case_bad_values() {
 
 main() {
   local c
-  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label extraenv_dbname extraenv_password_valuefrom podspec external_db_optional bad_values; do
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label extraenv_dbname extraenv_password_valuefrom podspec external_db_optional deadline_env bad_values; do
     case_name=${c//_/-}
     "case_$c"
     echo "PASS $case_name"

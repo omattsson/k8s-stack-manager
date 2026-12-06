@@ -455,6 +455,8 @@ containers:
         value: {{ $root.Values.backup.retention.weekly | quote }}
       - name: KEEP_PRE_UPGRADE
         value: {{ $root.Values.backup.retention.preUpgrade | quote }}
+      - name: BACKUP_DEADLINE_SECONDS
+        value: {{ $root.Values.backup.activeDeadlineSeconds | int | quote }}
     resources:
       {{- toYaml $root.Values.backup.resources | nindent 6 }}
     volumeMounts:
