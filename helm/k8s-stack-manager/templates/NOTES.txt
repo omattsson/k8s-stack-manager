@@ -119,3 +119,8 @@ WARNING: the backend can run more than one replica ({{ if $hpaMulti }}autoscalin
   A WebSocket client sees only the events of its own replica (deploy logs, status updates).
   Set --set backend.wsFanout.enabled=true.
 {{- end }}
+
+{{- if and .Values.backup.enabled .Values.backup.preUpgrade.enabled .Release.IsUpgrade (not (include "k8s-stack-manager.backup.preUpgradeReady" .)) }}
+
+WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one.
+{{- end }}

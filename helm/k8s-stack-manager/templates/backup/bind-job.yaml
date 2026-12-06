@@ -1,0 +1,53 @@
+{{- if and .Values.backup.enabled (not .Values.backup.persistence.existingClaim) }}
+{{- /*
+The chart-made backup volume is Pending on a WaitForFirstConsumer StorageClass until a pod
+mounts it, and helm --wait requires every claim to be Bound. This Job mounts the claim and
+exits. It is a normal resource named per revision: a Job spec is immutable, so a new name
+keeps every upgrade free to create it again, and the TTL removes the finished Job.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-bind-{{ .Release.Revision }}
+  labels:
+    {{- include "k8s-stack-manager.backup.bindLabels" . | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "k8s-stack-manager.backup.bindLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "k8s-stack-manager.backup.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: bind
+          image: {{ include "k8s-stack-manager.backup.image" . | quote }}
+          imagePullPolicy: {{ .Values.backup.image.pullPolicy }}
+          command:
+            - /bin/true
+          securityContext:
+            {{- include "k8s-stack-manager.backup.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: backups
+              mountPath: /backups
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ include "k8s-stack-manager.backup.claimName" . }}
+{{- end }}

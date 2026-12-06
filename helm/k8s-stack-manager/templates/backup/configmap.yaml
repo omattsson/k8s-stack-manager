@@ -1,0 +1,13 @@
+{{- if .Values.backup.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-scripts
+  labels:
+    {{- include "k8s-stack-manager.backup.labels" . | nindent 4 }}
+data:
+  db-backup.sh: |
+    {{- .Files.Get "files/db-backup.sh" | nindent 4 }}
+  db-restore.sh: |
+    {{- .Files.Get "files/db-restore.sh" | nindent 4 }}
+{{- end }}

@@ -1,0 +1,27 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
+  labels:
+    {{- include "k8s-stack-manager.backup.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  {{- if .Values.backup.timeZone }}
+  timeZone: {{ .Values.backup.timeZone | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ .Values.backup.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "k8s-stack-manager.backup.labels" . | nindent 12 }}
+        spec:
+          {{- include "k8s-stack-manager.backup.podSpec" (dict "root" . "kind" "scheduled") | nindent 10 }}
+{{- end }}

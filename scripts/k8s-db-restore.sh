@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+# List or restore database backups of a k8s-stack-manager release.
+#
+# Usage: k8s-db-restore.sh -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>]) [--yes]
+#
+# Runs db-restore.sh in a Job made from the backup CronJob. A restore first checks that
+# the file is on the backup volume (a list Job), then suspends the CronJob (so that no
+# scheduled backup runs during the restore), scales the backend to 0, and after success
+# scales it back to the saved replica count and puts the CronJob back.
+# The CronJob is found by its labels, because the chart shortens long names with a hash;
+# the Job names are made from its name.
+# Needs only bash, kubectl, sed, awk, grep and date.
+set -euo pipefail
+
+POLL_SECONDS="${POLL_SECONDS:-5}"
+DEFAULT_JOB_SECONDS=3600
+TIMEOUT_GRACE_SECONDS="${TIMEOUT_GRACE_SECONDS:-60}"
+
+usage() {
+  echo "Usage: $0 -n <namespace> -r <release> [--fullname <name>] (--list | --backup <file name> [--replicas <N>]) [--yes]" >&2
+  exit 2
+}
+
+NAMESPACE="" RELEASE="" FULLNAME="" BACKUP="" LIST=0 YES=0 REPLICAS_FLAG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) [ $# -ge 2 ] || usage; NAMESPACE="$2"; shift 2 ;;
+    -r) [ $# -ge 2 ] || usage; RELEASE="$2"; shift 2 ;;
+    --fullname) [ $# -ge 2 ] || usage; FULLNAME="$2"; shift 2 ;;
+    --backup) [ $# -ge 2 ] || usage; BACKUP="$2"; shift 2 ;;
+    --replicas) [ $# -ge 2 ] || usage; REPLICAS_FLAG="$2"; shift 2 ;;
+    --list) LIST=1; shift ;;
+    --yes) YES=1; shift ;;
+    *) usage ;;
+  esac
+done
+
+[ -n "$NAMESPACE" ] && [ -n "$RELEASE" ] || usage
+if [ "$LIST" = 1 ] && [ -n "$BACKUP" ]; then usage; fi
+if [ "$LIST" = 0 ] && [ -z "$BACKUP" ]; then usage; fi
+
+if [ -n "$REPLICAS_FLAG" ] && ! printf '%s' "$REPLICAS_FLAG" | grep -Eq '^[1-9][0-9]*$'; then
+  echo "Invalid --replicas value: it must be a positive integer" >&2
+  exit 2
+fi
+
+if [ -n "$BACKUP" ] && ! printf '%s' "$BACKUP" | grep -Eq '^[A-Za-z0-9._-]+\.sql\.gz$'; then
+  echo "Invalid backup file name: it must match ^[A-Za-z0-9._-]+\\.sql\\.gz\$ (allowed characters: A-Za-z0-9._-)" >&2
+  exit 2
+fi
+
+if [ -z "$FULLNAME" ]; then
+  case "$RELEASE" in
+    *k8s-stack-manager*) FULLNAME="$RELEASE" ;;
+    *) FULLNAME="$RELEASE-k8s-stack-manager" ;;
+  esac
+fi
+
+command -v kubectl >/dev/null 2>&1 || { echo "kubectl not found in PATH" >&2; exit 2; }
+
+k() { kubectl -n "$NAMESPACE" "$@"; }
+
+BACKEND="$FULLNAME-backend"
+
+# The chart gives the CronJob these labels and names it <base>-db-backup, where <base> is the
+# full name or a shortened form of it. The Jobs of this script are named <base>-db-restore-<time>.
+CRONJOB_SELECTOR="app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=db-backup"
+CRONJOB_NAMES="$(k get cronjob -l "$CRONJOB_SELECTOR" -o 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || {
+  echo "Could not look up the backup CronJob (kubectl failed):" >&2
+  k get cronjob -l "$CRONJOB_SELECTOR" 2>&1 >/dev/null | sed -e 's/^/  /' >&2 || true
+  exit 1
+}
+CRONJOB_NAMES="$(printf '%s\n' "$CRONJOB_NAMES" | grep -v '^$' || true)"
+if [ "$(printf '%s' "$CRONJOB_NAMES" | grep -c '')" -gt 1 ]; then
+  echo "More than one backup CronJob matches release $RELEASE in namespace $NAMESPACE:" >&2
+  printf '%s\n' "$CRONJOB_NAMES" | sed -e 's/^/  /' >&2
+  echo "Remove the extra one, or use a release name that matches one CronJob only." >&2
+  exit 2
+fi
+CRONJOB="$CRONJOB_NAMES"
+if [ -z "$CRONJOB" ]; then
+  echo "No backup CronJob found for release $RELEASE in namespace $NAMESPACE. Set backup.enabled=true first (helm upgrade) and retry." >&2
+  exit 1
+fi
+case "$CRONJOB" in
+  *-db-backup) BASE="${CRONJOB%-db-backup}" ;;
+  *)
+    echo "CronJob $CRONJOB does not end in -db-backup; it is not a CronJob of this chart." >&2
+    exit 1
+    ;;
+esac
+
+SCALED=0
+REPLICAS=""
+SAVED=""
+KIND=""
+CRON_SUSPENDED=0
+ORIG_SUSPEND=""
+# CRON_WAIT_SECONDS (a test override) fixes the wait for a running backup Job; else it is the
+# deadline of the CronJob's Jobs plus the grace.
+CRON_WAIT_SECONDS="${CRON_WAIT_SECONDS:-}"
+
+# Both return 1 when kubectl fails, and keep their state then, so that the command to undo
+# the step can still be printed.
+scale_back() {
+  if [ "$SCALED" = 1 ]; then
+    echo "Scaling $KIND/$BACKEND back to $SAVED replicas"
+    k scale "$KIND/$BACKEND" --replicas="$SAVED" >/dev/null || return 1
+    SCALED=0
+  fi
+}
+
+# Put the CronJob back as it was, when this script suspended it.
+resume_cron() {
+  if [ "$CRON_SUSPENDED" = 1 ]; then
+    if [ "$ORIG_SUSPEND" != true ]; then
+      echo "Resuming CronJob $CRONJOB"
+      k patch "cronjob/$CRONJOB" -p '{"spec":{"suspend":false}}' >/dev/null || return 1
+    fi
+    CRON_SUSPENDED=0
+  fi
+}
+
+print_resume_line() {
+  echo "  kubectl -n $NAMESPACE patch cronjob $CRONJOB -p '{\"spec\":{\"suspend\":false}}'" >&2
+}
+
+# Stop before the restore Job exists: put the backend and the CronJob back (best effort; a
+# step that fails prints its command) and exit with the code.
+abort_early() { # code message
+  local code="$1"
+  echo "$2" >&2
+  if ! scale_back; then
+    echo "Could not scale the backend back." >&2
+    print_scale_back_command
+  fi
+  if ! resume_cron; then
+    echo "Could not resume the backup CronJob. Resume it by hand:" >&2
+    print_resume_line
+  fi
+  exit "$code"
+}
+
+print_scale_back_command() {
+  echo "To scale the backend back:" >&2
+  echo "  kubectl -n $NAMESPACE scale $KIND/$BACKEND --replicas=$SAVED" >&2
+}
+
+# After a restore that did not end well the CronJob stays suspended: a scheduled backup of a
+# half-restored database could rotate out the good backups.
+print_resume_command() {
+  if [ "$CRON_SUSPENDED" = 1 ] && [ "$ORIG_SUSPEND" != true ]; then
+    echo "The backup CronJob $CRONJOB stays suspended, so that no backup of a half-restored database replaces a good one. When the database is right again, resume it:" >&2
+    print_resume_line
+  fi
+}
+
+on_signal() {
+  abort_early 130 "Interrupted before the restore Job started."
+}
+
+# The restore Job was submitted, or may have been: it can still run. Keep the backend at 0.
+on_signal_after_start() {
+  echo "Interrupted. The restore Job $JOB may still be running; the database may be partly restored." >&2
+  echo "Check: kubectl -n $NAMESPACE get job/$JOB" >&2
+  echo "The backend stays scaled to 0 (was $REPLICAS replicas)." >&2
+  print_scale_back_command
+  print_resume_command
+  exit 130
+}
+
+# run_job <name prefix> <db-restore.sh arguments>: run db-restore.sh in a Job made from the
+# backup CronJob and wait for it. Sets JOB, LIMIT, RESULT (ok, failed or timeout) and JOB_LOG.
+# A Job that cannot be created ends the script (after scaling the backend back).
+run_job() {
+  local prefix="$1" args="$2" manifest ok bad deadline
+  JOB="$BASE-$prefix-$(date -u +%Y%m%d%H%M%S)"
+
+  # Replace the backup command with the restore command and never retry a restore.
+  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" '
+    /^[ ]*- \/scripts\/db-backup\.sh$/ {
+      indent = $0; sub(/- .*/, "", indent)
+      print indent "- /scripts/db-restore.sh"
+      n = split(args, a, " ")
+      for (i = 1; i <= n; i++) print indent "- " a[i]
+      found = 1; next
+    }
+    /^[ ]*backoffLimit: 1$/ { sub(/1$/, "0") }
+    { print }
+    END { if (!found) exit 3 }
+  ')"; then
+    abort_early 1 "Could not build the restore Job from cronjob/$CRONJOB."
+  fi
+
+  # The restore Job may start even if the answer of the API is lost, and an interrupt during
+  # the submission must not scale the backend back under a running restore.
+  if [ "$prefix" = db-restore ]; then trap on_signal_after_start INT TERM; fi
+  if ! printf '%s\n' "$manifest" | k apply -f - >/dev/null; then
+    if [ "$prefix" = db-restore ]; then
+      local err get_rc=0
+      err="$(k get "job/$JOB" 2>&1)" || get_rc=$?
+      if [ "$get_rc" != 0 ] && printf '%s\n' "$err" | grep -q 'NotFound'; then
+        trap - INT TERM
+        abort_early 1 "Could not create Job $JOB."
+      fi
+      echo "Could not tell whether Job $JOB was created ($( [ "$get_rc" = 0 ] && echo 'it exists' || echo 'the check failed' )): the restore may still be running." >&2
+      echo "Check: kubectl -n $NAMESPACE get job/$JOB" >&2
+      echo "The backend stays scaled to 0 (was $REPLICAS replicas)." >&2
+      print_scale_back_command
+      print_resume_command
+      exit 1
+    fi
+    echo "Could not create Job $JOB." >&2
+    scale_back || true
+    exit 1
+  fi
+  # From here the Job runs on its own. A restore keeps its after-start handler for an interrupt
+  # (the backend stays at 0); a list Job has none.
+  if [ "$prefix" != db-restore ]; then trap - INT TERM; fi
+  echo "Started Job $JOB"
+
+  LIMIT="$(printf '%s\n' "$manifest" | grep -E '^[ ]*activeDeadlineSeconds: [0-9]+$' | head -n 1 | sed -e 's/.*: //' || true)"
+  LIMIT="${LIMIT:-$DEFAULT_JOB_SECONDS}"
+  deadline=$(( $(date +%s) + LIMIT + TIMEOUT_GRACE_SECONDS ))
+  RESULT=""
+  while :; do
+    ok="$(k get "job/$JOB" -o 'jsonpath={.status.succeeded}' 2>/dev/null || true)"
+    bad="$(k get "job/$JOB" -o 'jsonpath={.status.failed}' 2>/dev/null || true)"
+    if [ -n "$ok" ] && [ "$ok" != 0 ]; then RESULT=ok; break; fi
+    if [ -n "$bad" ] && [ "$bad" != 0 ]; then RESULT=failed; break; fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then RESULT=timeout; break; fi
+    sleep "$POLL_SECONDS"
+  done
+  JOB_LOG="$(k logs "job/$JOB" 2>&1 || true)"
+}
+
+# Suspend the backup CronJob, so that no scheduled backup runs during the restore, and wait for
+# a backup Job that is already running. Nothing stays changed when it does not finish.
+suspend_cron() {
+  local deadline active wait_seconds jobs_out err
+  ORIG_SUSPEND="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.suspend}' 2>/dev/null)" || {
+    echo "Could not read cronjob/$CRONJOB. Nothing was changed." >&2
+    exit 1
+  }
+  wait_seconds="$CRON_WAIT_SECONDS"
+  if [ -z "$wait_seconds" ]; then
+    wait_seconds="$(k get "cronjob/$CRONJOB" -o 'jsonpath={.spec.jobTemplate.spec.activeDeadlineSeconds}' 2>/dev/null || true)"
+    if printf '%s' "$wait_seconds" | grep -Eq '^[0-9]+$'; then
+      wait_seconds=$((wait_seconds + TIMEOUT_GRACE_SECONDS))
+    else
+      wait_seconds=$((DEFAULT_JOB_SECONDS + TIMEOUT_GRACE_SECONDS))
+    fi
+  fi
+  echo "Suspending CronJob $CRONJOB"
+  # Set before the patch: a patch whose reply is lost may have been applied.
+  CRON_SUSPENDED=1
+  if ! k patch "cronjob/$CRONJOB" -p '{"spec":{"suspend":true}}' >/dev/null; then
+    abort_early 1 "Could not suspend cronjob/$CRONJOB (it may be suspended now). Nothing else was changed."
+  fi
+  deadline=$(( $(date +%s) + wait_seconds ))
+  while :; do
+    # One line per Job: <owner names>|<types of its conditions that are True>,. A Job is
+    # finished only with a True Complete or Failed condition: with backoffLimit 1 a Job whose
+    # first Pod failed has no active Pod while its retry is pending, and it can still start one.
+    # A failed lookup must not read as "no Job is running".
+    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}{.metadata.ownerReferences[*].name}|{range .status.conditions[?(@.status=="True")]}{.type},{end}{"\n"}{end}' 2>/dev/null)" || {
+      err="$(k get jobs 2>&1 >/dev/null || true)"
+      abort_early 1 "Could not check for a running backup Job (kubectl failed: $err). Nothing was changed."
+    }
+    active="$(printf '%s\n' "$jobs_out" | awk -F'|' -v c="$CRONJOB" '{
+          m = split($1, o, " ")
+          owned = 0
+          for (i = 1; i <= m; i++) if (o[i] == c) owned = 1
+          if (owned && $2 !~ /(^|,)(Complete|Failed),/) n++
+        } END { print n + 0 }')"
+    [ "${active:-0}" = 0 ] && return 0
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      abort_early 2 "A backup Job of $CRONJOB is still running after ${wait_seconds}s. Wait for it to finish and retry. Nothing was changed."
+    fi
+    echo "Waiting for a running backup Job of $CRONJOB"
+    sleep "$POLL_SECONDS"
+  done
+}
+
+if [ "$LIST" = 1 ]; then
+  run_job db-list "--list"
+  [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
+  [ "$RESULT" = ok ] && exit 0
+  echo "Listing failed ($RESULT)." >&2
+  exit 1
+fi
+
+# The backend stays up until the file is known to be on the volume.
+run_job db-list "--list"
+if [ "$RESULT" != ok ]; then
+  [ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG" >&2
+  echo "Could not list the backup volume ($RESULT). Nothing was changed." >&2
+  exit 1
+fi
+if ! printf '%s\n' "$JOB_LOG" | awk -v f="$BACKUP" '$2 == f { found = 1 } END { exit !found }'; then
+  echo "$BACKUP is not on the backup volume; run --list to see the files" >&2
+  exit 2
+fi
+
+if [ "$LIST" = 0 ]; then
+  if REPLICAS="$(k get "deployment/$BACKEND" -o 'jsonpath={.spec.replicas}' 2>/dev/null)"; then
+    KIND="deployment"
+  elif REPLICAS="$(k get "rollout.argoproj.io/$BACKEND" -o 'jsonpath={.spec.replicas}' 2>/dev/null)"; then
+    KIND="rollout.argoproj.io"
+  else
+    echo "Neither deployment/$BACKEND nor rollout.argoproj.io/$BACKEND found." >&2
+    exit 1
+  fi
+  REPLICAS="${REPLICAS:-1}"
+  if [ -n "$REPLICAS_FLAG" ]; then
+    SAVED="$REPLICAS_FLAG"
+  elif [ "$REPLICAS" = 0 ]; then
+    echo "backend $BACKEND has 0 replicas (an earlier restore may have failed); pass --replicas N to set the count to restore" >&2
+    exit 2
+  else
+    SAVED="$REPLICAS"
+  fi
+  if [ "$YES" = 0 ]; then
+    echo "This replaces the database with $BACKUP. The backend is stopped during the restore."
+    printf 'Type the file name to confirm: '
+    read -r answer || answer=""
+    [ "$answer" = "$BACKUP" ] || { echo "Confirmation does not match. Nothing changed." >&2; exit 2; }
+  fi
+  trap on_signal INT TERM
+  suspend_cron
+  echo "Scaling $KIND/$BACKEND from $REPLICAS to 0"
+  SCALED=1
+  if ! k scale "$KIND/$BACKEND" --replicas=0 >/dev/null; then
+    abort_early 1 "Could not scale $KIND/$BACKEND to 0 (it may be scaled down now). Nothing else was changed."
+  fi
+  if ! k wait --for=delete pod -l "app.kubernetes.io/name=$BACKEND" --timeout=300s >/dev/null 2>&1; then
+    # Go on only when the lookup worked and found no pod: a failed lookup says nothing.
+    pods="$(k get pods -l "app.kubernetes.io/name=$BACKEND" -o name 2>/dev/null)" \
+      || abort_early 1 "Could not check whether the backend pods stopped (the wait and the pod lookup failed)."
+    if [ -n "$pods" ]; then
+      abort_early 1 "Backend pods did not stop within 300s."
+    fi
+  fi
+fi
+
+run_job db-restore "/backups/$BACKUP"
+trap - INT TERM
+[ -z "$JOB_LOG" ] || printf '%s\n' "$JOB_LOG"
+result="$RESULT"
+limit="$LIMIT"
+
+if [ "$result" = timeout ]; then
+  echo "Restore Job $JOB may still be running (no result after $((limit + TIMEOUT_GRACE_SECONDS)) s)." >&2
+  echo "Check: kubectl -n $NAMESPACE get job/$JOB" >&2
+  echo "Wait for it to finish before you retry, so two restores do not run together. The database may be partly restored." >&2
+  echo "The backend stays scaled to 0. To scale it back:" >&2
+  echo "  kubectl -n $NAMESPACE scale $KIND/$BACKEND --replicas=$SAVED" >&2
+  print_resume_command
+  exit 1
+fi
+
+if [ "$result" != ok ]; then
+  # db-restore.sh exits 2 (bad file or usage) and 3 (other connections) before it changes anything.
+  code="$(k get pods -l "job-name=$JOB" -o 'jsonpath={.items[0].status.containerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)"
+  case "$code" in
+    2 | 3)
+      if [ "$code" = 2 ]; then
+        reason="the file is not a usable backup, or the usage was wrong."
+      else
+        reason="other connections use the database."
+      fi
+      echo "Nothing was changed (db-restore.sh exit $code): $reason" >&2
+      SCALED=1
+      scale_back || true
+      resume_cron || true
+      exit 1
+      ;;
+  esac
+  echo "Restore Job $JOB did not succeed ($result). The database may be partly restored." >&2
+  echo "The backend stays scaled to 0 (was $REPLICAS replicas). Fix the cause and run the restore again with --replicas $SAVED, or scale back with:" >&2
+  echo "  kubectl -n $NAMESPACE scale $KIND/$BACKEND --replicas=$SAVED" >&2
+  print_resume_command
+  exit 1
+fi
+
+SCALED=1
+FINISH_RC=0
+if ! scale_back; then
+  echo "WARNING: could not scale the backend back." >&2
+  print_scale_back_command
+  FINISH_RC=1
+fi
+if ! resume_cron; then
+  echo "WARNING: could not resume the backup CronJob $CRONJOB. Resume it by hand:" >&2
+  print_resume_line
+  FINISH_RC=1
+fi
+cat <<MSG
+
+Restore finished. Next steps:
+  1. Rotate JWT_SECRET (backend.secrets) and run helm upgrade. Access tokens from before the restore stay valid until then (ACCESS_TOKEN_EXPIRATION, 15 minutes by default).
+  2. Review users and API keys: they now match the backup, not the current state.
+  Users must sign in again (refresh tokens are revoked). Logouts made after the backup time are undone until their access tokens expire.
+MSG
+exit "$FINISH_RC"

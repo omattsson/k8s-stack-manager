@@ -56,6 +56,16 @@ jobs:
               - 'backend/internal/helm/values_generator.go'
             helm:
               - 'helm/**'
+              # The render checks call the backup test scripts.
+              - 'scripts/k8s-db-restore.sh'
+              - 'scripts/tests/**'
+            # The round trip test needs Docker Compose MySQL; run it only for what it exercises.
+            backup:
+              - 'helm/**'
+              - 'scripts/k8s-db-restore.sh'
+              - 'scripts/tests/**'
+              - 'Makefile'
+              - 'docker-compose.yml'
             docs:
               - '**/*.md'
               - 'docs/**'
@@ -140,6 +150,10 @@ jobs:
       - name: Helm Render Tests
         if: steps.files.outputs.helm == 'true'
         run: make helm-test
+
+      - name: DB backup scripts
+        if: steps.files.outputs.backup == 'true'
+        run: make test-db-backup
 
       - name: Markdown Lint
         if: steps.files.outputs.docs == 'true'

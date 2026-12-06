@@ -47,12 +47,15 @@ helm/k8s-stack-manager/
     branding-configmap.yaml               # Branding files served at /branding/ (branding.files, branding.binaryFiles)
     serviceaccount.yaml, deployment.yaml, rollout.yaml, service.yaml, service-canary.yaml, hpa.yaml, pdb.yaml
   templates/mysql/                        # Bundled MySQL (mysql.enabled, default true): deployment, service, pvc, configmap, secret, networkpolicy
+  templates/backup/                       # Database backup (backup.enabled): configmap (scripts from files/), cronjob, pvc, pre-upgrade-job (hook)
+  files/db-backup.sh, files/db-restore.sh # Scripts of the backup pods, shipped in the <fullname>-db-scripts ConfigMap
   templates/otel/                         # OpenTelemetry collector (otel.enabled): collector-configmap, collector-deployment, collector-service
   templates/external-secrets/             # SecretStore and ExternalSecret (externalSecrets.enabled)
   templates/traefik/                      # IngressRoute, StripPrefix and secure-headers Middleware, Traefik Service (ingress.type=traefik)
 ```
 
 ### Key Design Decisions
+- **Database backup (off by default).** `backup.enabled` renders the PVC (`helm.sh/resource-policy: keep`), the scripts ConfigMap, and a CronJob. `backup.preUpgrade.enabled` adds a `pre-upgrade` hook Job (weight -10, `backoffLimit: 0`). Both use the pod spec of the named template `k8s-stack-manager.backup.podSpec` (image `backup.image`, else `mysql.image`; `DB_*` from the `<fullname>-backend` ConfigMap and Secret; scripts mounted from the ConfigMap; non-root, read-only root filesystem). The hook renders only when `k8s-stack-manager.backup.preUpgradeReady` is `true`: on an upgrade, `lookup` must find the claim and the scripts ConfigMap (the hook runs before the chart creates them on the first upgrade that turns backups on). `NOTES.txt` prints a warning then. `lookup` returns nothing in `helm template`, so an offline render of an upgrade shows no hook. `scripts/k8s-db-restore.sh` makes the restore Job from the CronJob. Operator guide: `docs/backup-restore.md`.
 - **Deployments by default, Argo Rollouts opt-in.** `argoRollouts.enabled=true` swaps the Deployments for Rollouts. A Rollout uses a canary strategy and an AnalysisTemplate. Weight-based traffic splitting needs `ingress.type=traefik`.
 - **Three ingress modes** (`ingress.type`):
   - `traefik`: IngressRoute. It routes `/api`, `/ws`, `/health` and `/swagger` to the backend, and `/` to the frontend.

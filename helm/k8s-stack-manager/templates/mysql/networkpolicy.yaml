@@ -16,6 +16,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "k8s-stack-manager.backend.selectorLabels" . | nindent 14 }}
+        {{- if .Values.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "k8s-stack-manager.backup.selectorLabels" . | nindent 14 }}
+        {{- end }}
       ports:
         - port: 3306
           protocol: TCP

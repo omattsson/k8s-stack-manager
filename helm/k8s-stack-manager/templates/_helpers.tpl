@@ -267,3 +267,210 @@ binaryFiles count with their decoded size.
 {{- fail (printf "branding.files and branding.binaryFiles total %d bytes; the limit is 900 KiB (921600 bytes)" (int $total)) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Base of the backup object names. The CronJob name may have 52 characters and a Job name
+(also a pod label value) 63, and the longest suffix is "-db-backup-pre-upgrade" (22). So a
+fullname over 32 characters is cut to 23 characters plus "-" plus 8 characters of its sha256.
+A fullname of 32 characters or fewer is kept as it is. scripts/k8s-db-restore.sh reads this
+base back from the name of the CronJob.
+*/}}
+{{- define "k8s-stack-manager.backup.baseName" -}}
+{{- $full := include "k8s-stack-manager.fullname" . -}}
+{{- if le (len $full) 32 -}}
+{{ $full }}
+{{- else -}}
+{{ trunc 23 $full | trimSuffix "-" }}-{{ $full | sha256sum | trunc 8 }}
+{{- end -}}
+{{- end }}
+
+{{/*
+Database backup labels.
+*/}}
+{{- define "k8s-stack-manager.backup.labels" -}}
+{{ include "k8s-stack-manager.labels" . }}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: db-backup
+{{- end }}
+
+{{/*
+Database backup selector labels.
+*/}}
+{{- define "k8s-stack-manager.backup.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
+{{- end }}
+
+{{/*
+Name of the PersistentVolumeClaim of the backups.
+*/}}
+{{- define "k8s-stack-manager.backup.claimName" -}}
+{{- if .Values.backup.persistence.existingClaim -}}
+{{ .Values.backup.persistence.existingClaim }}
+{{- else -}}
+{{ include "k8s-stack-manager.backup.baseName" . }}-db-backup
+{{- end -}}
+{{- end }}
+
+{{/*
+"true" when the pre-upgrade backup Job may render: backup.enabled and
+backup.preUpgrade.enabled, and on an upgrade the backup claim and the script
+ConfigMap already exist (lookup). Offline, lookup returns nothing.
+*/}}
+{{- define "k8s-stack-manager.backup.preUpgradeReady" -}}
+{{- if and .Values.backup.enabled .Values.backup.preUpgrade.enabled -}}
+{{- if not .Release.IsUpgrade -}}
+true
+{{- else if and (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "k8s-stack-manager.backup.claimName" .)) (lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-db-scripts" (include "k8s-stack-manager.backup.baseName" .))) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Image of the backup pods: backup.image, else mysql.image.
+*/}}
+{{- define "k8s-stack-manager.backup.image" -}}
+{{ default .Values.mysql.image.repository .Values.backup.image.repository }}:{{ default .Values.mysql.image.tag .Values.backup.image.tag }}
+{{- end }}
+
+{{/*
+Labels of the pod that binds the backup volume (not the backup selector labels, so the
+NetworkPolicy of the database does not admit it).
+*/}}
+{{- define "k8s-stack-manager.backup.bindLabels" -}}
+{{ include "k8s-stack-manager.labels" . }}
+app.kubernetes.io/name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-bind
+app.kubernetes.io/component: db-backup-bind
+{{- end }}
+
+{{/*
+Pod security context of the backup pods.
+*/}}
+{{- define "k8s-stack-manager.backup.podSecurityContext" -}}
+runAsUser: 999
+runAsGroup: 999
+fsGroup: 999
+runAsNonRoot: true
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{/*
+Container security context of the backup pods.
+*/}}
+{{- define "k8s-stack-manager.backup.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop:
+    - ALL
+{{- end }}
+
+{{/*
+Pod spec of a backup Job. Call with (dict "root" $ "kind" "scheduled|pre-upgrade").
+*/}}
+{{- define "k8s-stack-manager.backup.podSpec" -}}
+{{- $root := .root -}}
+{{- /* The backend's explicit env entries (backend.extraEnv) win over its ConfigMap and Secret: a DB_* entry there is copied as it is, so that the backup uses the database the backend uses. */ -}}
+{{- $dbEnv := dict -}}
+{{- range $root.Values.backend.extraEnv }}
+{{- if has .name (list "DB_HOST" "DB_PORT" "DB_USER" "DB_NAME" "DB_PASSWORD") }}
+{{- $_ := set $dbEnv .name . }}
+{{- end }}
+{{- end -}}
+restartPolicy: Never
+automountServiceAccountToken: false
+{{- with $root.Values.global.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+securityContext:
+  {{- include "k8s-stack-manager.backup.podSecurityContext" $root | nindent 2 }}
+containers:
+  - name: db-backup
+    image: {{ include "k8s-stack-manager.backup.image" $root | quote }}
+    imagePullPolicy: {{ $root.Values.backup.image.pullPolicy }}
+    command:
+      - bash
+      - /scripts/db-backup.sh
+    securityContext:
+      {{- include "k8s-stack-manager.backup.containerSecurityContext" $root | nindent 6 }}
+    env:
+{{- if hasKey $dbEnv "DB_HOST" }}
+      - {{ toYaml (index $dbEnv "DB_HOST") | indent 8 | trim }}
+{{- else }}
+      - name: DB_HOST
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_HOST
+{{- end }}
+{{- if hasKey $dbEnv "DB_PORT" }}
+      - {{ toYaml (index $dbEnv "DB_PORT") | indent 8 | trim }}
+{{- else }}
+      - name: DB_PORT
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_PORT
+            optional: true
+{{- end }}
+{{- if hasKey $dbEnv "DB_USER" }}
+      - {{ toYaml (index $dbEnv "DB_USER") | indent 8 | trim }}
+{{- else }}
+      - name: DB_USER
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_USER
+{{- end }}
+{{- if hasKey $dbEnv "DB_NAME" }}
+      - {{ toYaml (index $dbEnv "DB_NAME") | indent 8 | trim }}
+{{- else }}
+      - name: DB_NAME
+        valueFrom:
+          configMapKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_NAME
+{{- end }}
+{{- if hasKey $dbEnv "DB_PASSWORD" }}
+      - {{ toYaml (index $dbEnv "DB_PASSWORD") | indent 8 | trim }}
+{{- else }}
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: {{ include "k8s-stack-manager.fullname" $root }}-backend
+            key: DB_PASSWORD
+{{- end }}
+      - name: BACKUP_DIR
+        value: /backups
+      - name: BACKUP_KIND
+        value: {{ .kind | quote }}
+      - name: KEEP_DAILY
+        value: {{ $root.Values.backup.retention.daily | quote }}
+      - name: KEEP_WEEKLY
+        value: {{ $root.Values.backup.retention.weekly | quote }}
+      - name: KEEP_PRE_UPGRADE
+        value: {{ $root.Values.backup.retention.preUpgrade | quote }}
+    resources:
+      {{- toYaml $root.Values.backup.resources | nindent 6 }}
+    volumeMounts:
+      - name: scripts
+        mountPath: /scripts
+        readOnly: true
+      - name: backups
+        mountPath: /backups
+      - name: tmp
+        mountPath: /tmp
+volumes:
+  - name: scripts
+    configMap:
+      name: {{ include "k8s-stack-manager.backup.baseName" $root }}-db-scripts
+      defaultMode: 0555
+  - name: backups
+    persistentVolumeClaim:
+      claimName: {{ include "k8s-stack-manager.backup.claimName" $root }}
+  - name: tmp
+    emptyDir: {}
+{{- end }}

@@ -179,6 +179,7 @@ See the [security model](docs/security.md) for the security controls: instance a
 |---|---|
 | [Getting Started](docs/getting-started.md) | Install the application, register a cluster, and deploy the first stack |
 | [Deployment](docs/deployment.md) | Helm chart, its security settings, External Secrets, headless (API-only) installations |
+| [Backup and restore](docs/backup-restore.md) | Database backups with the Helm chart, restore, external databases, local development |
 | [Configuration](docs/configuration.md) | Environment variables, GitHub and GitLab authentication |
 | [Security model](docs/security.md) | Security controls of the application |
 | [API](docs/api.md) | Route groups of the REST API |

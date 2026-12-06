@@ -1,0 +1,21 @@
+{{- if include "k8s-stack-manager.backup.preUpgradeReady" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "k8s-stack-manager.backup.baseName" . }}-db-backup-pre-upgrade
+  labels:
+    {{- include "k8s-stack-manager.backup.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.backup.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "k8s-stack-manager.backup.labels" . | nindent 8 }}
+    spec:
+      {{- include "k8s-stack-manager.backup.podSpec" (dict "root" . "kind" "pre-upgrade") | nindent 6 }}
+{{- end }}
