@@ -270,12 +270,20 @@ echo "$out" | grep -q 'still running' || fail cron-pending-retry "message missin
 [ "$(grep -c 'suspend":false' "$STUB_DIR/calls.log")" = 1 ] || fail cron-pending-retry "CronJob not resumed"
 echo "PASS cron-pending-retry"
 
-# cron-job-failed / cron-job-complete: a finished Job does not block the restore
-for cond in Failed Complete; do
-  STUB_ACTIVE_JOBS=1 STUB_JOB_CONDITIONS="$cond," CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case "cron-job-$cond" --backup "$F" --yes
-  [ "$rc" = 0 ] || fail "cron-job-$cond" "exit $rc: $out"
-  grep -q 'replicas=0' "$STUB_DIR/calls.log" || fail "cron-job-$cond" "the restore did not go on"
-  echo "PASS cron-job-$cond"
+# cron-failure-target: FailureTarget comes before Failed; until Failed is set the Job still counts as running
+STUB_ACTIVE_JOBS=1 STUB_JOB_CONDITIONS="FailureTarget," CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case cron-failure-target --backup "$F" --yes
+[ "$rc" = 2 ] || fail cron-failure-target "exit $rc, want 2"
+! grep -q 'scale' "$STUB_DIR/calls.log" || fail cron-failure-target "scale was called"
+echo "PASS cron-failure-target"
+
+# cron-job-failed / cron-job-complete: a finished Job does not block the restore. A real cluster
+# prints SuccessCriteriaMet before Complete.
+for cond in Failed Complete SuccessCriteriaMet,Complete; do
+  name="cron-job-$(printf '%s' "$cond" | tr ',' '-')"
+  STUB_ACTIVE_JOBS=1 STUB_JOB_CONDITIONS="$cond," CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case "$name" --backup "$F" --yes
+  [ "$rc" = 0 ] || fail "$name" "exit $rc: $out"
+  grep -q 'replicas=0' "$STUB_DIR/calls.log" || fail "$name" "the restore did not go on"
+  echo "PASS $name"
 done
 
 # signal-after-start: SIGTERM while the restore Job runs keeps the backend at 0 and prints the guidance
