@@ -17,13 +17,19 @@ backup_file_name() { # kind timestamp
 
 # Write the password into a new option file (mode 0600) and set DUMP_DEFAULTS to its
 # path. mysqldump reads it with --defaults-extra-file, so the password is neither in
-# the arguments nor in the environment. Inside double quotes only \ and " need escaping.
+# the arguments nor in the environment. Inside double quotes only \, " and line breaks need escaping.
 make_defaults_file() {
   local pw=$DB_PASSWORD
   pw=${pw//\\/\\\\}
   pw=${pw//\"/\\\"}
-  DUMP_DEFAULTS=$(mktemp "${TMPDIR:-/tmp}/db-backup-defaults.XXXXXX")
-  printf '[client]\npassword="%s"\n' "$pw" > "$DUMP_DEFAULTS"
+  pw=${pw//$'\n'/\\n}
+  pw=${pw//$'\r'/\\r}
+  DUMP_DEFAULTS=$(mktemp "${TMPDIR:-/tmp}/db-backup-defaults.XXXXXX") || return 1
+  printf '[client]\npassword="%s"\n' "$pw" > "$DUMP_DEFAULTS" || {
+    rm -f "$DUMP_DEFAULTS"
+    DUMP_DEFAULTS=
+    return 1
+  }
 }
 
 # The dump runs in a background subshell: its EXIT trap removes the .partial file and
@@ -32,7 +38,11 @@ make_defaults_file() {
 # made here, not in the subshell, so it outlives the dump and is removed after it.
 dump_database() { # out_file
   local out=$1 rc=0
-  make_defaults_file
+  DUMP_DEFAULTS=
+  make_defaults_file || {
+    echo "cannot write the option file in ${TMPDIR:-/tmp}" >&2
+    return 1
+  }
   (
     partial=$out.partial
     trap 'rm -f "$partial"' EXIT
@@ -117,7 +127,7 @@ prune_backups() { # dir
 }
 
 check_env() {
-  local v name_re='^[A-Za-z0-9_$-]+$'
+  local v name_re='^[A-Za-z0-9_$][A-Za-z0-9_$-]*$'
   # The backend's own defaults (backend/internal/config/config.go).
   : "${DB_USER:=root}" "${DB_NAME:=app}"
   for v in DB_HOST DB_USER DB_PASSWORD DB_NAME; do
@@ -127,7 +137,7 @@ check_env() {
     fi
   done
   if ! [[ $DB_NAME =~ $name_re ]]; then
-    echo "DB_NAME may hold only letters, digits, _, \$ and -" >&2
+    echo "DB_NAME may hold only letters, digits, _, \$ and -, and not start with -" >&2
     return 2
   fi
   for v in DB_PORT KEEP_DAILY KEEP_WEEKLY KEEP_PRE_UPGRADE; do

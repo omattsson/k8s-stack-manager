@@ -6,6 +6,7 @@ set -euo pipefail
 
 SCRIPT="${DB_BACKUP_SCRIPT:-/scripts/db-backup.sh}"
 export DB_NAME=app
+RESTORE_SCRIPT="${DB_RESTORE_SCRIPT:-/scripts/db-restore.sh}"
 DB_SCRIPTS_SOURCED=1 source "$SCRIPT"
 
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -177,7 +178,7 @@ test_keep_pre_upgrade_and_weekly_zero_rejected() {
 test_db_name_checked() {
   local dir bad
   dir=$(new_dir)
-  for bad in 'a b' 'a;b' 'a`b' "a'b" 'a.b'; do
+  for bad in 'a b' 'a;b' 'a`b' "a'b" 'a.b' -A; do
     assert_eq "$(run_main_rc "$dir" "DB_NAME=$bad")" "2" "exit code for DB_NAME=[$bad]"
   done
   rm -rf "$dir"
@@ -287,6 +288,101 @@ STUB
   rm -rf "$dir" "$bin" "$tmp" "$tmp.log"
 }
 
+# The same checks for db-restore.sh (sourced in a subshell: it sets its own shell options).
+# shellcheck disable=SC1090 # the script path is a variable
+test_restore_env_checks() {
+  local rc bad
+  for bad in 'a b' 'a;b' 'a.b' -A; do
+    rc=0
+    (
+      DB_SCRIPTS_SOURCED=1 source "$RESTORE_SCRIPT"
+      export DB_HOST=h DB_USER=u DB_PASSWORD=p "DB_NAME=$bad"
+      check_env
+    ) > /dev/null 2>&1 || rc=$?
+    assert_eq "$rc" "2" "restore: exit code for DB_NAME=[$bad]"
+  done
+  rc=0
+  (
+    DB_SCRIPTS_SOURCED=1 source "$RESTORE_SCRIPT"
+    unset DB_USER DB_NAME
+    export DB_HOST=h DB_PASSWORD=p
+    check_env
+    [ "$DB_USER" = root ] && [ "$DB_NAME" = app ]
+  ) || rc=$?
+  assert_eq "$rc" "0" "restore: defaults for unset DB_USER and DB_NAME"
+  rc=0
+  (
+    DB_SCRIPTS_SOURCED=1 source "$RESTORE_SCRIPT"
+    export DB_HOST=h DB_PASSWORD=p DB_USER='' DB_NAME=''
+    check_env
+    [ "$DB_USER" = root ] && [ "$DB_NAME" = app ]
+  ) || rc=$?
+  assert_eq "$rc" "0" "restore: defaults for empty DB_USER and DB_NAME"
+  rc=0
+  (
+    DB_SCRIPTS_SOURCED=1 source "$RESTORE_SCRIPT"
+    unset DB_PASSWORD
+    export DB_HOST=h
+    check_env
+  ) > /dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "2" "restore: DB_PASSWORD stays required"
+}
+
+# main must remove stale .partial files, not only the function.
+test_main_removes_stale_partials() {
+  local dir bin out
+  dir=$(new_dir)
+  bin=$(new_dir)
+  printf '#!/usr/bin/env bash\necho x\n' > "$bin/mysqldump"
+  chmod +x "$bin/mysqldump"
+  touch -d '2 hours ago' "$dir/app-scheduled-20261201T020000Z.sql.gz.partial"
+  touch -d '10 minutes ago' "$dir/app-scheduled-20261204T020000Z.sql.gz.partial"
+  out=$(
+    export PATH="$bin:$PATH" DB_HOST=h DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    main 2>&1
+  )
+  [ ! -e "$dir/app-scheduled-20261201T020000Z.sql.gz.partial" ] || fail "main kept the stale partial"
+  [ -e "$dir/app-scheduled-20261204T020000Z.sql.gz.partial" ] || fail "main removed the fresh partial"
+  case "$out" in
+    *"removed stale app-scheduled-20261201T020000Z.sql.gz.partial"*) ;;
+    *) fail "main did not name the removed partial: $out" ;;
+  esac
+  rm -rf "$dir" "$bin"
+}
+
+# A newline or CR in the password must not break the option file.
+test_option_file_escapes_newline() {
+  local tmp
+  tmp=$(new_dir)
+  (
+    export TMPDIR="$tmp" DB_PASSWORD=$'a\nb\rc"d\\e'
+    make_defaults_file
+    assert_eq "$(wc -l < "$DUMP_DEFAULTS")" "2" "option file lines"
+    assert_eq "$(sed -n 2p "$DUMP_DEFAULTS")" 'password="a\nb\rc\"d\\e"' "escaped password line"
+  )
+  rm -rf "$tmp"
+}
+
+# A failing mktemp stops the backup before mysqldump runs.
+test_option_file_failure() {
+  local dir bin rc=0 out
+  dir=$(new_dir)
+  bin=$(new_dir)
+  printf '#!/usr/bin/env bash\ntouch "%s/ran"\necho x\n' "$bin" > "$bin/mysqldump"
+  chmod +x "$bin/mysqldump"
+  out=$(
+    export PATH="$bin:$PATH" TMPDIR="$dir/missing" DB_HOST=h DB_USER=u DB_PASSWORD=p DB_NAME=app BACKUP_DIR="$dir"
+    main 2>&1
+  ) || rc=$?
+  assert_eq "$rc" "1" "exit code"
+  case "$out" in
+    *"cannot write the option file"*) ;;
+    *) fail "no message about the option file: $out" ;;
+  esac
+  [ ! -e "$bin/ran" ] || fail "mysqldump ran without an option file"
+  rm -rf "$dir" "$bin"
+}
+
 test_dump_keeps_caller_traps() {
   local dir before after rc=0
   dir=$(new_dir)
@@ -305,7 +401,9 @@ for t in test_retention_daily_weekly test_retention_idempotent test_retention_fe
   test_retention_year_boundary test_failed_dump_keeps_old_backups test_missing_env test_sigterm_removes_partial \
   test_invalid_keep_daily_keeps_files test_keep_daily_zero_rejected test_dump_keeps_caller_traps \
   test_keep_pre_upgrade_and_weekly_zero_rejected test_db_name_checked test_user_and_name_defaults \
-  test_bad_timestamp_skipped test_stale_partials_removed test_password_in_option_file; do
+  test_bad_timestamp_skipped test_stale_partials_removed test_password_in_option_file \
+  test_restore_env_checks test_main_removes_stale_partials test_option_file_escapes_newline \
+  test_option_file_failure; do
   "$t"
   echo "PASS $t"
 done

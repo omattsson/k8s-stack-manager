@@ -17,14 +17,20 @@ umask 077
 
 # Write the password into a new option file (mode 0600) and set DEFAULTS_FILE to its
 # path, so the password is neither in the arguments nor in the environment. Inside
-# double quotes only \ and " need escaping. main calls this once: db_mysql also runs
+# double quotes only \, " and line breaks need escaping. main calls this once: db_mysql also runs
 # in subshells, where a file made on demand would never be removed.
 make_defaults_file() {
   local pw=$DB_PASSWORD
   pw=${pw//\\/\\\\}
   pw=${pw//\"/\\\"}
-  DEFAULTS_FILE=$(mktemp "${TMPDIR:-/tmp}/db-restore-defaults.XXXXXX")
-  printf '[client]\npassword="%s"\n' "$pw" > "$DEFAULTS_FILE"
+  pw=${pw//$'\n'/\\n}
+  pw=${pw//$'\r'/\\r}
+  DEFAULTS_FILE=$(mktemp "${TMPDIR:-/tmp}/db-restore-defaults.XXXXXX") || return 1
+  printf '[client]\npassword="%s"\n' "$pw" > "$DEFAULTS_FILE" || {
+    rm -f "$DEFAULTS_FILE"
+    DEFAULTS_FILE=
+    return 1
+  }
 }
 
 # --defaults-extra-file must be the first option.
@@ -34,7 +40,7 @@ db_mysql() {
 }
 
 check_env() {
-  local v name_re='^[A-Za-z0-9_$-]+$'
+  local v name_re='^[A-Za-z0-9_$][A-Za-z0-9_$-]*$'
   # The backend's own defaults (backend/internal/config/config.go).
   : "${DB_USER:=root}" "${DB_NAME:=app}"
   for v in DB_HOST DB_USER DB_PASSWORD DB_NAME; do
@@ -44,7 +50,7 @@ check_env() {
     fi
   done
   if ! [[ $DB_NAME =~ $name_re ]]; then
-    echo "DB_NAME may hold only letters, digits, _, \$ and -" >&2
+    echo "DB_NAME may hold only letters, digits, _, \$ and -, and not start with -" >&2
     return 2
   fi
   if [ -n "${DB_PORT:-}" ] && ! [[ $DB_PORT =~ ^[0-9]+$ ]]; then
@@ -186,9 +192,14 @@ main() {
   fi
   local real rc=0
   real=$(check_backup_file "$file") || exit 2
-  make_defaults_file
-  trap 'rm -f "$DEFAULTS_FILE"' EXIT
+  # Arm the cleanup before the file exists: a signal in between leaves nothing behind.
+  DEFAULTS_FILE=
+  trap 'rm -f "${DEFAULTS_FILE:-}"' EXIT
   trap 'exit 143' INT TERM
+  make_defaults_file || {
+    echo "cannot write the option file in ${TMPDIR:-/tmp}" >&2
+    exit 1
+  }
   if [ "$force" = 0 ]; then
     check_no_connections || rc=$?
     [ "$rc" = 0 ] || exit "$rc"
