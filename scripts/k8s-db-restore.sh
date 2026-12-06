@@ -259,16 +259,19 @@ suspend_cron() {
   fi
   deadline=$(( $(date +%s) + wait_seconds ))
   while :; do
-    # One line per Job: active=<count>|<names of the owners>. A Job without owner has no names.
+    # One line per Job: <owner names>|<types of its conditions that are True>,. A Job is
+    # finished only with a True Complete or Failed condition: with backoffLimit 1 a Job whose
+    # first Pod failed has no active Pod while its retry is pending, and it can still start one.
     # A failed lookup must not read as "no Job is running".
-    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}active={.status.active}|{.metadata.ownerReferences[*].name}{"\n"}{end}' 2>/dev/null)" || {
+    jobs_out="$(k get jobs -o 'jsonpath={range .items[*]}{.metadata.ownerReferences[*].name}|{range .status.conditions[?(@.status=="True")]}{.type},{end}{"\n"}{end}' 2>/dev/null)" || {
       err="$(k get jobs 2>&1 >/dev/null || true)"
       abort_early 1 "Could not check for a running backup Job (kubectl failed: $err). Nothing was changed."
     }
     active="$(printf '%s\n' "$jobs_out" | awk -F'|' -v c="$CRONJOB" '{
-          a = $1; sub(/^active=/, "", a)
-          m = split($2, o, " ")
-          for (i = 1; i <= m; i++) if (o[i] == c && a + 0 > 0) { n++; break }
+          m = split($1, o, " ")
+          owned = 0
+          for (i = 1; i <= m; i++) if (o[i] == c) owned = 1
+          if (owned && $2 !~ /(^|,)(Complete|Failed),/) n++
         } END { print n + 0 }')"
     [ "${active:-0}" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then

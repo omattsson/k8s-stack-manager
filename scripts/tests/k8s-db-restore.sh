@@ -11,7 +11,7 @@ mkdir -p "$WORK/bin"
 cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 # Stub kubectl. Controlled by STUB_DIR, STUB_NO_CRONJOB, STUB_CRONJOB (name), STUB_SUSPEND (spec.suspend),
-# STUB_ACTIVE_JOBS (a Job of the CronJob is active), STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE,
+# STUB_ACTIVE_JOBS (a Job of the CronJob exists; STUB_JOB_CONDITIONS lists its True conditions, e.g. Failed,), STUB_JOB_RESULT (restore Job), STUB_LIST_FILE, STUB_EXIT_CODE,
 # STUB_CRON_ERR (the CronJob lookup fails), STUB_CRON_SECOND (a second CronJob matches), STUB_CRON_DEADLINE (CronJob deadline),
 # STUB_JOBS_FAIL (the Jobs lookup fails), STUB_WAIT_FAIL and STUB_PODS_FAIL (the backend pod wait and lookup fail),
 # STUB_SCALE0_FAIL, STUB_PATCH_TRUE_FAIL, STUB_PATCH_FALSE_FAIL (the suspend or resume patch fails), STUB_APPLY_FAIL (the apply of the restore Job fails), STUB_JOB_ABSENT (get job reports NotFound), STUB_GET_JOB_FAIL.
@@ -30,9 +30,10 @@ case "$args" in
   *"get cronjob/"*"suspend"*) echo "${STUB_SUSPEND:-}" ;;
   *"get jobs"*)
     [ -z "${STUB_JOBS_FAIL:-}" ] || { echo "Unable to connect to the server: jobs lookup" >&2; exit 1; }
-    [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "active=1|${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}"
-    echo "active=|"
-    echo "active=1|other-cronjob-db-backup" ;;
+    # One line per Job: <owner names>|<types of the conditions that are True>,
+    [ -n "${STUB_ACTIVE_JOBS:-}" ] && echo "${STUB_CRONJOB:-rel-k8s-stack-manager-db-backup}|${STUB_JOB_CONDITIONS:-}"
+    echo "|"
+    echo "other-cronjob-db-backup|" ;;
   *"get deployment/"*"jsonpath"*) echo "${STUB_REPLICAS:-3}" ;;
   *"get pods -l job-name="*) echo "${STUB_EXIT_CODE:-}" ;;
   *"get pods -l app.kubernetes.io/name="*)
@@ -93,7 +94,7 @@ run_case() {
 }
 
 # bad-name
-unset STUB_JOBS_FAIL STUB_WAIT_FAIL STUB_PODS_FAIL STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
+unset STUB_JOB_CONDITIONS STUB_JOBS_FAIL STUB_WAIT_FAIL STUB_PODS_FAIL STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
 echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
@@ -259,14 +260,23 @@ STUB_JOB_RESULT=failed STUB_EXIT_CODE=3 run_case cron-exit-3 --backup "$F" --yes
 grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail cron-exit-3 "CronJob not resumed"
 echo "PASS cron-exit-3"
 
-# cron-busy: a backup Job of the CronJob is running; nothing is changed
-STUB_ACTIVE_JOBS=1 CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case cron-busy --backup "$F" --yes
-[ "$rc" = 2 ] || fail cron-busy "exit $rc, want 2"
-echo "$out" | grep -q 'still running' || fail cron-busy "message missing"
-! grep -q 'scale' "$STUB_DIR/calls.log" || fail cron-busy "scale was called"
-[ "$(grep -c 'suspend":true' "$STUB_DIR/calls.log")" = 1 ] || fail cron-busy "CronJob not suspended once"
-[ "$(grep -c 'suspend":false' "$STUB_DIR/calls.log")" = 1 ] || fail cron-busy "CronJob not resumed"
-echo "PASS cron-busy"
+# cron-pending-retry: an owned Job with no active Pod and no terminal condition (a retry is
+# pending); it counts as running, so nothing is changed
+STUB_ACTIVE_JOBS=1 CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case cron-pending-retry --backup "$F" --yes
+[ "$rc" = 2 ] || fail cron-pending-retry "exit $rc, want 2"
+echo "$out" | grep -q 'still running' || fail cron-pending-retry "message missing"
+! grep -q 'scale' "$STUB_DIR/calls.log" || fail cron-pending-retry "scale was called"
+[ "$(grep -c 'suspend":true' "$STUB_DIR/calls.log")" = 1 ] || fail cron-pending-retry "CronJob not suspended once"
+[ "$(grep -c 'suspend":false' "$STUB_DIR/calls.log")" = 1 ] || fail cron-pending-retry "CronJob not resumed"
+echo "PASS cron-pending-retry"
+
+# cron-job-failed / cron-job-complete: a finished Job does not block the restore
+for cond in Failed Complete; do
+  STUB_ACTIVE_JOBS=1 STUB_JOB_CONDITIONS="$cond," CRON_WAIT_SECONDS=1 POLL_SECONDS=1 run_case "cron-job-$cond" --backup "$F" --yes
+  [ "$rc" = 0 ] || fail "cron-job-$cond" "exit $rc: $out"
+  grep -q 'replicas=0' "$STUB_DIR/calls.log" || fail "cron-job-$cond" "the restore did not go on"
+  echo "PASS cron-job-$cond"
+done
 
 # signal-after-start: SIGTERM while the restore Job runs keeps the backend at 0 and prints the guidance
 export STUB_DIR="$WORK/signal-after-start"

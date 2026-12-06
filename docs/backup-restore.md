@@ -112,7 +112,7 @@ What the script does:
 
 1. Starts a Job that lists the backup volume, and checks that the file is on it. If it is not, the script stops with exit 2 and changes nothing. A wrong name or a file that retention has removed never takes the backend down.
 2. Reads the number of replicas of the backend and saves it.
-3. Suspends the backup CronJob, so that no scheduled backup runs during the restore. If a backup Job of the CronJob is running, the script waits for it. When it does not finish within the deadline of the CronJob's Jobs (`backup.activeDeadlineSeconds`) plus 60 s, the script puts the CronJob back, changes nothing and exits with 2.
+3. Suspends the backup CronJob, so that no scheduled backup runs during the restore. If a backup Job of the CronJob is not finished (it has no `Complete` or `Failed` condition yet, also while a retry after a failed Pod is pending), the script waits for it. When it does not finish within the deadline of the CronJob's Jobs (`backup.activeDeadlineSeconds`) plus 60 s, the script puts the CronJob back, changes nothing and exits with 2.
 4. Scales the backend to 0 and waits until its pods are gone.
 5. Starts a Job made from the backup CronJob. The Job runs `db-restore.sh` on the chosen file.
 6. Waits for the Job and prints its log.
