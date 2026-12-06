@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,12 @@ func scriptExpressions(t *testing.T) []string {
 	var out []string
 	for _, m := range regexp.MustCompile(jsonpathArgPattern).FindAllStringSubmatch(string(src), -1) {
 		out = append(out, m[1])
+	}
+	// Every "jsonpath=" in the script must be a single-quoted argument that the pattern finds;
+	// another form would be neither tested nor counted.
+	assert.Equal(t, strings.Count(string(src), "jsonpath="), len(out), "a jsonpath= in the script is not a single-quoted argument")
+	for _, e := range out {
+		assert.NotContains(t, e, "$", "the shell would expand a $ in double quotes; keep expressions free of it")
 	}
 	return out
 }

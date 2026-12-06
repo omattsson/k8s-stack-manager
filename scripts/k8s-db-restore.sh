@@ -43,7 +43,8 @@ while [ $# -gt 0 ]; do
     --replicas) [ $# -ge 2 ] || usage; REPLICAS_FLAG="$2"; shift 2 ;;
     --deadline)
       need_value "$1" $# "${2:-}"
-      if ! printf '%s' "$2" | grep -Eq '^[1-9][0-9]{0,8}$'; then
+      # [[ =~ ]] matches the whole value; grep checks each line, so a second line would pass.
+      if ! [[ $2 =~ ^[1-9][0-9]{0,8}$ ]]; then
         echo "Invalid --deadline value: it must be a positive integer (seconds)" >&2
         exit 2
       fi
@@ -58,13 +59,15 @@ done
 if [ "$LIST" = 1 ] && [ -n "$BACKUP" ]; then usage; fi
 if [ "$LIST" = 0 ] && [ -z "$BACKUP" ]; then usage; fi
 
-if [ -n "$REPLICAS_FLAG" ] && ! printf '%s' "$REPLICAS_FLAG" | grep -Eq '^[1-9][0-9]*$'; then
+if [ -n "$REPLICAS_FLAG" ] && ! [[ $REPLICAS_FLAG =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid --replicas value: it must be a positive integer" >&2
   exit 2
 fi
 
-if [ -n "$BACKUP" ] && ! printf '%s' "$BACKUP" | grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._-]*\.sql\.gz$'; then
-  echo "Invalid backup file name: it must match ^[A-Za-z0-9._][A-Za-z0-9._-]*\\.sql\\.gz\$ (allowed characters: A-Za-z0-9._-, not first -)" >&2
+# DB_NAME may hold $ (db-backup.sh allows it), so a file name may too.
+BACKUP_PATTERN='^[A-Za-z0-9._$][A-Za-z0-9._$-]*\.sql\.gz$'
+if [ -n "$BACKUP" ] && ! [[ $BACKUP =~ $BACKUP_PATTERN ]]; then
+  echo "Invalid backup file name: it must match $BACKUP_PATTERN (allowed characters: A-Za-z0-9._\$-, not first -)" >&2
   exit 2
 fi
 

@@ -148,7 +148,8 @@ run_case() {
 unset STUB_JOB_CONDITIONS STUB_JOBS_FAIL STUB_WAIT_FAIL STUB_PODS_FAIL STUB_CRON_ERR STUB_CRON_SECOND STUB_CRON_DEADLINE STUB_SCALE0_FAIL STUB_PATCH_TRUE_FAIL STUB_PATCH_FALSE_FAIL STUB_CRONJOB STUB_SUSPEND STUB_ACTIVE_JOBS STUB_APPLY_FAIL STUB_JOB_ABSENT STUB_GET_JOB_FAIL STUB_NO_CRONJOB STUB_JOB_RESULT STUB_REPLICAS STUB_DEADLINE STUB_LIST_FILE STUB_EXIT_CODE STUB_BACKOFF STUB_JOBS_FAIL_ONCE STUB_NO_DEPLOYMENT STUB_NO_ROLLOUT STUB_SCALE_BACK_FAIL STUB_EXIT_FAILS STUB_EXIT_EMPTY STUB_POLL_FAIL STUB_POLL_FAIL_FIRST STUB_HANG_ON FAKE_CLOCK_STEP RUN_STDIN
 run_case bad-name --backup '../etc/passwd'
 [ "$rc" = 2 ] || fail bad-name "exit $rc, want 2"
-echo "$out" | grep -q 'A-Za-z0-9._-' || fail bad-name "message lacks allowed characters"
+# shellcheck disable=SC2016 # the literal text of the message
+echo "$out" | grep -qF 'A-Za-z0-9._$-' || fail bad-name "message lacks allowed characters"
 [ ! -s "$STUB_DIR/calls.log" ] || fail bad-name "kubectl was called"
 echo "PASS bad-name"
 
@@ -504,10 +505,14 @@ echo "$out" | grep -qF 'Nothing was changed (db-restore.sh exit 3)' || fail exit
 grep -q 'replicas=3' "$STUB_DIR/calls.log" || fail exit-lookup-retry "not scaled back"
 grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail exit-lookup-retry "CronJob not resumed"
 [ "$(grep -c 'get pods -l job-name=' "$STUB_DIR/calls.log")" = 2 ] || fail exit-lookup-retry "want 2 lookups"
-STUB_JOB_RESULT=failed STUB_EXIT_CODE=2 STUB_EXIT_EMPTY=2 run_case exit-lookup-empty --backup "$F" --yes
-echo "$out" | grep -qF 'Nothing was changed (db-restore.sh exit 2)' || fail exit-lookup-retry "empty answers: message missing"
-[ "$(grep -c 'get pods -l job-name=' "$STUB_DIR/calls.log")" = 3 ] || fail exit-lookup-retry "want 3 lookups"
 echo "PASS exit-lookup-retry"
+
+# exit-lookup-empty: the lookup prints nothing twice, then the code
+STUB_JOB_RESULT=failed STUB_EXIT_CODE=2 STUB_EXIT_EMPTY=2 run_case exit-lookup-empty --backup "$F" --yes
+[ "$rc" = 1 ] || fail exit-lookup-empty "exit $rc, want 1"
+echo "$out" | grep -qF 'Nothing was changed (db-restore.sh exit 2)' || fail exit-lookup-empty "message missing"
+[ "$(grep -c 'get pods -l job-name=' "$STUB_DIR/calls.log")" = 3 ] || fail exit-lookup-empty "want 3 lookups"
+echo "PASS exit-lookup-empty"
 
 # exit-lookup-fails: 3 tries, then the safe path: the backend stays at 0 with the command
 STUB_JOB_RESULT=failed STUB_EXIT_CODE=3 STUB_EXIT_FAILS=9 run_case exit-lookup-fails --backup "$F" --yes
@@ -525,11 +530,14 @@ STUB_POLL_FAIL=list run_case poll-fails-list --list
 echo "$out" | grep -q 'Nothing was changed' || fail poll-fails-list "message missing"
 echo "$out" | grep -q 'unknown' || fail poll-fails-list "result missing"
 [ "$(grep -c 'get job/.*jsonpath' "$STUB_DIR/calls.log")" = 3 ] || fail poll-fails-list "want 3 polls"
-STUB_POLL_FAIL=list run_case poll-fails-list-restore --backup "$F" --yes
-[ "$rc" = 1 ] || fail poll-fails-list "restore: exit $rc, want 1"
-echo "$out" | grep -q 'Nothing was changed' || fail poll-fails-list "restore: message missing"
-! grep -q 'scale\|patch' "$STUB_DIR/calls.log" || fail poll-fails-list "restore: something was changed"
 echo "PASS poll-fails-list"
+
+# poll-fails-list-restore: the same in a restore; the list Job comes first, so nothing is changed
+STUB_POLL_FAIL=list run_case poll-fails-list-restore --backup "$F" --yes
+[ "$rc" = 1 ] || fail poll-fails-list-restore "exit $rc, want 1"
+echo "$out" | grep -q 'Nothing was changed' || fail poll-fails-list-restore "message missing"
+! grep -q 'scale\|patch' "$STUB_DIR/calls.log" || fail poll-fails-list-restore "something was changed"
+echo "PASS poll-fails-list-restore"
 
 # poll-fails-restore: like a timeout: the backend stays at 0, the commands to recover are printed
 STUB_POLL_FAIL=restore run_case poll-fails-restore --backup "$F" --yes
@@ -634,3 +642,27 @@ echo "$out" | grep -q 'WARNING: could not scale the backend back' || fail scale-
 echo "$out" | grep -qF 'kubectl -n ns scale deployment/rel-k8s-stack-manager-backend --replicas=3' || fail scale-back-fails "command missing"
 grep -q 'suspend":false' "$STUB_DIR/calls.log" || fail scale-back-fails "CronJob not resumed"
 echo "PASS scale-back-fails"
+
+# multiline-values: a value with a second line must not get into the Job YAML; the check reads the whole string
+for v in $'3600\nfoo: bar' $'3600\n'; do
+  run_case multiline-deadline --backup "$F" --yes --deadline "$v"
+  [ "$rc" = 2 ] || fail multiline-deadline "exit $rc, want 2"
+  [ ! -s "$STUB_DIR/calls.log" ] || fail multiline-deadline "kubectl was called"
+done
+run_case multiline-replicas --backup "$F" --yes --replicas $'2\nfoo: bar'
+[ "$rc" = 2 ] || fail multiline-replicas "exit $rc, want 2"
+[ ! -s "$STUB_DIR/calls.log" ] || fail multiline-replicas "kubectl was called"
+run_case multiline-backup --backup $'ok.sql.gz\nfoo: bar\nx.sql.gz' --yes
+[ "$rc" = 2 ] || fail multiline-backup "exit $rc, want 2"
+[ ! -s "$STUB_DIR/calls.log" ] || fail multiline-backup "kubectl was called"
+echo "PASS multiline-values"
+
+# backup-dollar: DB_NAME may hold $, so a backup file name may too; a leading - is still refused
+# shellcheck disable=SC2016 # a literal $ in the name
+D='my$db-scheduled-20261205T020000Z.sql.gz'
+STUB_LIST_FILE="$D" run_case backup-dollar --backup "$D" --yes
+[ "$rc" = 0 ] || fail backup-dollar "exit $rc: $out"
+grep -qF -- "- /backups/$D" "$STUB_DIR/applied-2.yaml" || fail backup-dollar "file arg missing"
+run_case backup-dash --backup '-x$.sql.gz' --yes
+[ "$rc" = 2 ] || fail backup-dash "exit $rc, want 2"
+echo "PASS backup-dollar"
