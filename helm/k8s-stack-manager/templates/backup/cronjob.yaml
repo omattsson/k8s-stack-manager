@@ -15,6 +15,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
+    metadata:
+      labels:
+        {{- include "k8s-stack-manager.backup.labels" . | nindent 8 }}
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: {{ .Values.backup.activeDeadlineSeconds }}

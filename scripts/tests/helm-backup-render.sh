@@ -78,6 +78,9 @@ case_enabled() {
   np=$(doc NetworkPolicy "$full-mysql")
   has "$np" "app.kubernetes.io/name: $full-db-backup"
   has "$cj" "automountServiceAccountToken: false"
+  # The Jobs of the CronJob take their labels from jobTemplate.metadata, not from the CronJob.
+  awk '/^  jobTemplate:/{j=1} j&&/^    metadata:/{m=1} m&&/^        app.kubernetes.io\/component: db-backup$/{f=1} j&&/^    spec:/{exit} END{exit !f}' <<<"$cj" \
+    || fail "the CronJob's jobTemplate needs the label app.kubernetes.io/component: db-backup"
   local bind
   bind=$(doc Job "$full-db-backup-bind-1")
   [ -n "$bind" ] || fail "no bind Job $full-db-backup-bind-1 (the chart-made PVC needs a consumer for helm --wait)"
@@ -320,7 +323,7 @@ case_deadline_env() {
 
 case_bad_values() {
   local args msg
-  for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size" "backup.persistence.size=10K|size" "backup.persistence.size=10g|size"; do
+  for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size" "backup.persistence.size=10K|size" "backup.persistence.size=10g|size" "backup.persistence.size=1e1.5|size" "backup.persistence.size=1e.5|size" "backup.persistence.size=1e|size"; do
     msg=${args#*|}
     if helm template "$release" "$chart" "${jwt[@]}" --set backup.enabled=true --set "${args%|*}" >"$out" 2>&1; then
       fail "${args%|*} must fail the render"
@@ -330,7 +333,7 @@ case_bad_values() {
   render --set backup.enabled=true --set backup.persistence.size=1.5Ti --set backup.activeDeadlineSeconds=60
   # Valid Kubernetes quantities: binary and decimal suffixes, an exponent, a leading dot.
   local size
-  for size in 10Gi 500M 1e9 2E3 .5Gi; do
+  for size in 10Gi 500M 1e9 2E3 .5Gi 1e+9 5.; do
     render --set backup.enabled=true --set-string "backup.persistence.size=$size"
   done
 }

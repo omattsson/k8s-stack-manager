@@ -202,7 +202,10 @@ run_job() {
   # Replace the backup command with the restore command and never retry a restore: any backoffLimit
   # becomes 0, and a manifest without one is refused (the default would be 6 retries). With a new
   # deadline the activeDeadlineSeconds line is set (the keys are sorted, so it comes before backoffLimit).
-  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" -v deadline="$new_deadline" '
+  # The Job and its Pod get the component label db-list or db-restore instead of db-backup, so that
+  # an alert on failed backup Jobs does not see them. The name label stays: the NetworkPolicy uses it.
+  if ! manifest="$(k create job "$JOB" --from="cronjob/$CRONJOB" --dry-run=client -o yaml | awk -v args="$args" -v deadline="$new_deadline" -v component="$prefix" '
+    /^[ ]*app\.kubernetes\.io\/component: db-backup$/ { sub(/db-backup$/, component) }
     /^[ ]*- \/scripts\/db-backup\.sh$/ {
       indent = $0; sub(/- .*/, "", indent)
       print indent "- /scripts/db-restore.sh"

@@ -532,8 +532,9 @@ func rules(root *Schema) {
 	}
 	get(root, "backup.activeDeadlineSeconds").Minimum = f(60)
 	get(root, "backup.schedule").Pattern = `\S` // not empty
-	// The Kubernetes quantity grammar (k8s.io/apimachinery resource.Quantity).
-	get(root, "backup.persistence.size").Pattern = `^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// The Kubernetes quantity grammar (k8s.io/apimachinery resource.Quantity). ParseQuantity takes
+	// only a whole-number exponent, although the documented grammar allows a decimal one.
+	get(root, "backup.persistence.size").Pattern = `^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?[0-9]+))?$`
 	for _, c := range []string{"backend", "frontend"} {
 		pdb := get(root, c+".pdb")
 		pdb.Properties.set("minAvailable", &Schema{Type: []string{"integer", "string"}, Description: "Alternative to maxUnavailable (use one of them)."})

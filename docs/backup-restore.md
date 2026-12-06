@@ -51,7 +51,15 @@ kubectl -n stack-manager get jobs -l app.kubernetes.io/component=db-backup
 kubectl -n stack-manager get cronjob -l app.kubernetes.io/component=db-backup
 ```
 
-A full volume makes every later backup fail until you free space or make the volume larger (`backup.persistence.size`). Check the free space of the volume from time to time. With kube-state-metrics, alert on `kube_job_status_failed` for these Jobs.
+The first command lists the scheduled and the pre-upgrade backup Jobs. The list and restore Jobs of `scripts/k8s-db-restore.sh` carry `app.kubernetes.io/component=db-list` and `db-restore`, so they are not in it.
+
+A full volume makes every later backup fail until you free space or make the volume larger (`backup.persistence.size`). Check the free space of the volume from time to time. With kube-state-metrics, alert on failed backup Jobs by name. kube-state-metrics does not put Job labels on `kube_job_status_failed`, but the names are fixed: the CronJob names its Jobs `<fullname>-db-backup-<number>`, and the pre-upgrade Job is `<fullname>-db-backup-pre-upgrade`:
+
+```promql
+kube_job_status_failed{namespace="stack-manager", job_name=~"<fullname>-db-backup-([0-9]+|pre-upgrade)"} > 0
+```
+
+The pattern leaves out the bind Job (`<fullname>-db-backup-bind-<n>`) and the list and restore Jobs.
 
 ### Argo CD and Flux
 

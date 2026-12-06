@@ -73,11 +73,18 @@ kind: Job
 metadata:
   annotations:
     cronjob.kubernetes.io/instantiate: manual
+  labels:
+    app.kubernetes.io/component: db-backup
+    app.kubernetes.io/name: rel-k8s-stack-manager-db-backup
   name: x
 spec:
 DEADLINE_LINE
 BACKOFF_LINE
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: db-backup
+        app.kubernetes.io/name: rel-k8s-stack-manager-db-backup
     spec:
       containers:
       - command:
@@ -444,6 +451,13 @@ grep -q '^  activeDeadlineSeconds: 1800$' "$STUB_DIR/applied-2.yaml" || fail dea
 echo "$out" | grep -- '--deadline' | grep -q '1800' || fail deadline-default "line lacks the CronJob's value"
 # the line comes before the restore Job starts
 [ "$(echo "$out" | grep -n -e '--deadline' -e 'Started Job .*db-restore' | head -n 1 | grep -c -- '--deadline')" = 1 ] || fail deadline-default "line comes too late"
+# The Jobs the script makes are not backups: alerts on failed backup Jobs must not see them.
+for f in 1:db-list 2:db-restore; do
+  a="$STUB_DIR/applied-${f%%:*}.yaml"
+  [ "$(grep -c "^ *app.kubernetes.io/component: ${f#*:}\$" "$a")" = 2 ] || fail deadline-default "${f#*:} Job and pod need component ${f#*:}"
+  ! grep -q 'app.kubernetes.io/component: db-backup$' "$a" || fail deadline-default "${f#*:} Job keeps component db-backup"
+  [ "$(grep -c 'app.kubernetes.io/name: rel-k8s-stack-manager-db-backup$' "$a")" = 2 ] || fail deadline-default "${f#*:} Job lost the name label (NetworkPolicy)"
+done
 echo "PASS deadline-default"
 
 # deadline-none-in-cronjob: the CronJob has no deadline line; --deadline adds one, next to backoffLimit
