@@ -242,6 +242,8 @@ The backup pods read `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the Conf
 - `backend.env.DB_USER` and `backend.env.DB_NAME`, unless you use the backend defaults (`root` and `app`);
 - `backend.secrets.DB_PASSWORD`, or the external secret.
 
+The backup pods read only the ConfigMap, the Secret `<fullname>-backend` and `backend.extraEnv`. A `DB_*` key that exists only in another Secret (for example an external secret that the backend reads through `envFrom`) is not seen by them. Set such keys in `backend.env`, or as `backend.extraEnv` entries (a `secretKeyRef` works there). A `DB_USER` or `DB_NAME` that is missing falls back to the default without an error, so check that the backup file name holds the right database name.
+
 The backup pod does not start without `DB_HOST` and `DB_PASSWORD`. The backend needs them too. `DB_USER` and `DB_NAME` are optional in the backup pod: when they are not set, the scripts use `root` and `app`, as the backend does.
 
 Choose one of these:

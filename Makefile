@@ -1271,7 +1271,8 @@ helm-test: ## Verify Deployment, Argo Rollout, and External Secrets Helm renders
 		--set metrics.grafanaDashboard.enabled=true > "$$template_file" 2>&1; then echo "grafanaDashboard without metrics.enabled must fail" >&2; exit 1; fi; \
 	grep -q 'metrics.grafanaDashboard.enabled needs metrics.enabled' "$$template_file" || { echo "missing grafanaDashboard error" >&2; exit 1; }; \
 	scripts/tests/helm-backup-render.sh $(HELM_RELEASE) $(HELM_CHART); \
-	scripts/tests/k8s-db-restore.sh
+	scripts/tests/k8s-db-restore.sh; \
+	go -C backend test ./tools/restorejsonpath/
 
 helm-template: ## Render templates locally (dry-run)
 	helm template $(HELM_RELEASE) $(HELM_CHART) --namespace $(HELM_NAMESPACE) \
