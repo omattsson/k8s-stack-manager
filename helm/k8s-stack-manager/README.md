@@ -141,10 +141,14 @@ Before you uninstall:
 1. Back up the database before you delete anything: a later backup no longer holds the deleted stacks (their records, overrides and deploy history). `helm uninstall` deletes the PersistentVolumeClaim of the bundled MySQL; with the usual `Delete` reclaim policy that removes the database for good: the users, the definitions and templates, and the stored cluster credentials. For the bundled MySQL:
 
    ```bash
-   (umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
+   (set -o pipefail; umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
      sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction app' \
-     > stack-manager-backup.sql)
+     | gzip > stack-manager-backup.sql.gz \
+     && gzip -t stack-manager-backup.sql.gz) \
+     || { rm -f stack-manager-backup.sql.gz; echo "Backup failed" >&2; }
    ```
+
+   `pipefail` makes a failed dump fail the command, and `gzip -t` checks the file. A failed run removes the file, so that no truncated file is left that looks good. Do not go on until the command has printed no `Backup failed`.
 
    Keep `stack-manager-values.yaml` (or the backend Secret) with the backup: the stored cluster credentials are encrypted with `KUBECONFIG_ENCRYPTION_KEY`, and without that key the backup cannot restore them.
 2. Delete the stacks (in the UI or with `stackctl stack delete`). A delete starts a clean in the background: the backend uninstalls the Helm releases, deletes the namespace and then removes the stack. Wait until the stacks are gone from `stackctl stack list`. An uninstall during a clean leaves stack workloads behind.

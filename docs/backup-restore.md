@@ -40,6 +40,24 @@ The volume has the annotation `helm.sh/resource-policy: keep`. It stays after `h
 
 The volume is `ReadWriteOnce`. Backups and restores use the same volume. If two of them run at the same time on different nodes, one cannot start and waits for the other. A hook Job that cannot start fails the upgrade when Helm reaches its `--timeout`. Do not run a restore while a backup or an upgrade is running.
 
+The bind Job and the pre-upgrade hook Job mount this volume too. If a backup runs on another node when one of them starts, it cannot start and waits until the backup ends or the Job reaches its deadline (600 s for the bind Job, `backup.activeDeadlineSeconds` for the hook Job). The bind Job fails the upgrade then, and so does the hook Job. Run the upgrade at a time when no backup runs, or run it again once the backup is done. The chart makes no bind Job when it finds the chart-made volume `Bound` while it renders (`helm upgrade`); `helm template` has no cluster to ask and still renders it.
+
+### Watch the backups
+
+A failed backup does not alert you. The CronJob keeps the 3 newest failed Jobs (`failedJobsHistoryLimit`). Look at them now and then, or alert on them:
+
+```bash
+kubectl -n stack-manager get jobs -l app.kubernetes.io/component=db-backup
+kubectl -n stack-manager get cronjob -l app.kubernetes.io/component=db-backup
+```
+
+A full volume makes every later backup fail until you free space or make the volume larger (`backup.persistence.size`). Check the free space of the volume from time to time. With kube-state-metrics, alert on `kube_job_status_failed` for these Jobs.
+
+### Argo CD and Flux
+
+- **First sync.** If you turn on `backup.enabled` and `backup.preUpgrade.enabled` in the same sync that makes the stack, Argo CD runs the `PreSync` hook before the volume exists, and the hook Job cannot start. Sync once with only `backup.enabled=true`, and turn on `backup.preUpgrade.enabled` in the next sync. Flux has the same problem when its first release turns on both: turn on `backup.preUpgrade.enabled` in a later change.
+- **Self-heal during a restore.** `scripts/k8s-db-restore.sh` scales the backend to 0 and suspends the CronJob. Self-heal of Argo CD (or the reconcile of Flux) can scale the backend up again while the restore runs, and then the restore refuses to go on or runs against a live backend. Pause the sync of the application (turn off automated sync, or suspend the Flux release) before the restore, and turn it on again after you have checked the result.
+
 ## 3. Before an upgrade
 
 Set this to take a backup before each `helm upgrade`:
@@ -104,6 +122,13 @@ Restore one of them:
 ```bash
 scripts/k8s-db-restore.sh -n stack-manager -r stack-manager \
   --backup k8s-stack-manager-scheduled-20261205T020000Z.sql.gz
+```
+
+`--deadline <seconds>` sets the time limit of the restore Job (`activeDeadlineSeconds`). Without it the Job keeps the limit of the backup CronJob (`backup.activeDeadlineSeconds`, 3600 s by default), and the script prints one line before the restore that names that limit. Use `--deadline` when a restore of a large database needs more time than a backup. A Job that reaches its deadline is stopped in the middle of the load and leaves a partly loaded database, so set it high enough:
+
+```bash
+scripts/k8s-db-restore.sh -n stack-manager -r stack-manager \
+  --backup k8s-stack-manager-scheduled-20261205T020000Z.sql.gz --deadline 14400
 ```
 
 `-n` is the namespace and `-r` is the Helm release. The script finds the backup CronJob by its labels (the release and `app.kubernetes.io/component=db-backup`) and names its Jobs after it. When more than one CronJob matches, it lists them and exits with 2. It finds the backend by the chart's full name (`<release>-k8s-stack-manager`, or the release name if it already contains `k8s-stack-manager`). If your chart uses another name, add `--fullname <name>`. The script asks you to type the file name to confirm. `--yes` skips the question.
@@ -213,15 +238,16 @@ Name the file `<DB_NAME>-manual-<YYYYMMDDTHHMMSSZ>.sql.gz`, for example `app-man
 
 The backup pods read `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the ConfigMap `<fullname>-backend`, and `DB_PASSWORD` from the Secret `<fullname>-backend`. A `DB_*` entry in `backend.extraEnv` (a `value` or a `valueFrom`) replaces that reference, as it does for the backend, so that backups always use the same database as the backend. With `mysql.enabled=false` the chart sets these only if you set them:
 
-- `backend.env.DB_HOST`, `backend.env.DB_USER` and `backend.env.DB_NAME`, and `backend.env.DB_PORT` if the port is not 3306;
+- `backend.env.DB_HOST`, and `backend.env.DB_PORT` if the port is not 3306;
+- `backend.env.DB_USER` and `backend.env.DB_NAME`, unless you use the backend defaults (`root` and `app`);
 - `backend.secrets.DB_PASSWORD`, or the external secret.
 
-The backup pod does not start without them. The backend needs them too.
+The backup pod does not start without `DB_HOST` and `DB_PASSWORD`. The backend needs them too. `DB_USER` and `DB_NAME` are optional in the backup pod: when they are not set, the scripts use `root` and `app`, as the backend does.
 
 Choose one of these:
 
 - Use the snapshots or the backups of your database provider. This is often the simplest way.
-- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT` and `LOCK TABLES` on the database to make a dump. A restore also needs the rights to drop and create tables, views, stored routines (`CREATE ROUTINE`, `ALTER ROUTINE`) and events (`EVENT`). The user must be able to drop every routine in the database: a routine whose definer has the `SYSTEM_USER` privilege (for example `root`) cannot be dropped by a restricted user, and the restore then fails after the tables are dropped.
+- Use the CronJob of the chart. Set `backup.image.tag` to the version of your MySQL server, so that `mysqldump` and the server match. The database user needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT` and `LOCK TABLES` on the database to make a dump. Upgrade note: the dump includes the events of the database, so the backup user needs `EVENT`. If your external database user was set up for an earlier backup without it, grant `EVENT` before the next backup. A restore also needs the rights to drop and create tables, views, stored routines (`CREATE ROUTINE`, `ALTER ROUTINE`) and events (`EVENT`). The user must be able to drop every routine in the database: a routine whose definer has the `SYSTEM_USER` privilege (for example `root`) cannot be dropped by a restricted user, and the restore then fails after the tables are dropped.
 
 ## 8. Off-cluster copies
 
@@ -247,4 +273,4 @@ make backup
 make restore FILE=app-scheduled-20261205T020000Z.sql.gz
 ```
 
-`make backup` writes to `backups/` (git-ignored) and applies the retention rules. It sets the kind to `scheduled`, so the files are named `<DB_NAME>-scheduled-...`. `make restore` stops the backend first, restores the file in `backups/`, and prints a reminder. Start the backend again with `docker compose start backend`, and rotate `JWT_SECRET` in your environment.
+`make backup` writes to `backups/` (git-ignored) and applies the retention rules. It sets the kind to `scheduled`, so the files are named `<DB_NAME>-scheduled-...`. `make restore` stops the backend first, restores the file in `backups/`, and prints a reminder. `make restore` refuses (exit 3) while the backend runs on the host (`make dev-local`): stop it first, because the script cannot stop a process outside Docker. Start the backend again with `docker compose start backend`, and rotate `JWT_SECRET` in your environment.

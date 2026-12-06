@@ -4,7 +4,6 @@ The core platform works. This page lists the open work. The source is the [GitHu
 
 ## Operations
 
-- **Backup and restore** procedures for MySQL ([#139](https://github.com/omattsson/k8s-stack-manager/issues/139), priority high, effort medium)
 - **Retention** for deployment logs, audit logs, notifications, and delivery logs ([#517](https://github.com/omattsson/k8s-stack-manager/issues/517))
 
 ## Features
