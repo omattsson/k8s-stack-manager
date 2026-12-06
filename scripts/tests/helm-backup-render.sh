@@ -161,9 +161,13 @@ case_pre_upgrade_first() {
   [ -z "$(doc Job "$full-db-backup-pre-upgrade")" ] || fail "no hook Job when the backup volume did not exist"
   hasnt "$(cat "$out")" "helm.sh/hook"
   cp -R "$chart/." "$notes_dir/"
-  cp "$notes_dir/templates/NOTES.txt" "$notes_dir/templates/notes-render.txt"
+  # NOTES.txt is not a manifest, so helm template cannot show it. A copy in a define, quoted
+  # into a ConfigMap value, renders the same text and a template error fails the render.
+  { echo '{{- define "notes-copy" -}}'; cat "$notes_dir/templates/NOTES.txt"; echo '{{- end }}'; } >"$notes_dir/templates/_notes-copy.tpl"
+  printf 'kind: ConfigMap\ndata:\n  notes: {{ include "notes-copy" . | quote }}\n' >"$notes_dir/templates/notes-copy.yaml"
   helm template "$release" "$notes_dir" "${jwt[@]}" --is-upgrade --set backup.enabled=true --set backup.preUpgrade.enabled=true \
-    --show-only templates/notes-render.txt --debug >"$out" 2>&1 || true
+    --show-only templates/notes-copy.yaml >"$out" 2>&1 \
+    || { cat "$out" >&2; fail "the NOTES render failed"; }
   has "$(cat "$out")" "WARNING: No pre-upgrade backup was taken: the backup volume or scripts did not exist before this upgrade. The next upgrade takes one."
 }
 
@@ -261,9 +265,65 @@ YAML
   has "$cj" "key: DB_HOST"
 }
 
+# env_block <doc> <name>: the env entry of a variable (from its "- name:" line to the next entry).
+env_block() {
+  awk -v n="$2" '$0 ~ "^ *- name: " n "$" {f=1; print; next} f && /^ *- name:/ {exit} f {print}' <<<"$1"
+}
+
+# check_podspec <doc> <label>: the checks that CronJob and hook Job share (criterion 18).
+check_podspec() {
+  local d=$1 what=$2 kind=$3
+  awk '/name: BACKUP_KIND/{s=1;next} s&&/value: "'"$kind"'"/{f=1} {s=0} END{exit !f}' <<<"$d" || fail "$what: BACKUP_KIND must be $kind"
+  has "$(env_block "$d" KEEP_DAILY)" 'value: "7"'
+  has "$(env_block "$d" KEEP_WEEKLY)" 'value: "4"'
+  has "$(env_block "$d" KEEP_PRE_UPGRADE)" 'value: "5"'
+  has "$d" "mountPath: /scripts"
+  has "$d" "mountPath: /backups"
+  has "$d" "mountPath: /tmp"
+  awk '/mountPath: \/scripts/{s=1;next} s&&/readOnly: true/{f=1} {s=0} END{exit !f}' <<<"$d" || fail "$what: /scripts must be read-only"
+  has "$d" "readOnlyRootFilesystem: true"
+  has "$d" "- name: regcred"
+}
+
+case_podspec() {
+  local vals="$notes_dir/pullsecret.yaml"
+  printf 'global:\n  imagePullSecrets:\n    - name: regcred\n' >"$vals"
+  render --set backup.enabled=true --set backup.preUpgrade.enabled=true -f "$vals"
+  check_podspec "$(doc CronJob "$full-db-backup")" "CronJob" scheduled
+  has "$(doc CronJob "$full-db-backup")" "concurrencyPolicy: Forbid"
+  check_podspec "$(doc Job "$full-db-backup-pre-upgrade")" "hook Job" pre-upgrade
+  has "$(doc Job "$full-db-backup-bind-1")" "- name: regcred"
+  render --set backup.enabled=true --set backup.preUpgrade.enabled=true --set backup.persistence.existingClaim=my-claim -f "$vals"
+  check_podspec "$(doc Job "$full-db-backup-pre-upgrade")" "hook Job with existingClaim" pre-upgrade
+  has "$(doc Job "$full-db-backup-pre-upgrade")" "claimName: my-claim"
+}
+
+case_external_db_optional() {
+  # An external database may rely on the backend defaults for DB_USER and DB_NAME.
+  render --set mysql.enabled=false --set backend.env.DB_HOST=db.example.com --set backup.enabled=true --set backup.preUpgrade.enabled=true
+  local d v
+  for d in "$(doc CronJob "$full-db-backup")" "$(doc Job "$full-db-backup-pre-upgrade")"; do
+    for v in DB_USER DB_NAME; do
+      has "$(env_block "$d" "$v")" "optional: true"
+    done
+  done
+}
+
+case_bad_values() {
+  local args msg
+  for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size"; do
+    msg=${args#*|}
+    if helm template "$release" "$chart" "${jwt[@]}" --set backup.enabled=true --set "${args%|*}" >"$out" 2>&1; then
+      fail "${args%|*} must fail the render"
+    fi
+    grep -q "$msg" "$out" || { cat "$out" >&2; fail "the failure must name $msg"; }
+  done
+  render --set backup.enabled=true --set backup.persistence.size=1.5Ti --set backup.activeDeadlineSeconds=60
+}
+
 main() {
   local c
-  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label extraenv_dbname extraenv_password_valuefrom; do
+  for c in default enabled existing_claim image_tag external_db external_secrets bad_retention timezone pre_upgrade pre_upgrade_off pre_upgrade_first long_name instance_label extraenv_dbname extraenv_password_valuefrom podspec external_db_optional bad_values; do
     case_name=${c//_/-}
     "case_$c"
     echo "PASS $case_name"

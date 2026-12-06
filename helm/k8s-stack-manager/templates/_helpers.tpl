@@ -424,6 +424,7 @@ containers:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_USER
+            optional: true
 {{- end }}
 {{- if hasKey $dbEnv "DB_NAME" }}
       - {{ toYaml (index $dbEnv "DB_NAME") | indent 8 | trim }}
@@ -433,6 +434,7 @@ containers:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_NAME
+            optional: true
 {{- end }}
 {{- if hasKey $dbEnv "DB_PASSWORD" }}
       - {{ toYaml (index $dbEnv "DB_PASSWORD") | indent 8 | trim }}

@@ -530,6 +530,9 @@ func rules(root *Schema) {
 	for _, k := range []string{"daily", "weekly", "preUpgrade"} {
 		get(root, "backup.retention."+k).Minimum = f(1)
 	}
+	get(root, "backup.activeDeadlineSeconds").Minimum = f(60)
+	get(root, "backup.schedule").Pattern = `\S` // not empty
+	get(root, "backup.persistence.size").Pattern = `^[0-9]+(\.[0-9]+)?([KMGTPE]i?|[kmgtpe])?$`
 	for _, c := range []string{"backend", "frontend"} {
 		pdb := get(root, c+".pdb")
 		pdb.Properties.set("minAvailable", &Schema{Type: []string{"integer", "string"}, Description: "Alternative to maxUnavailable (use one of them)."})

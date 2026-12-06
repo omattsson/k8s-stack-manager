@@ -1,9 +1,18 @@
-{{- if and .Values.backup.enabled (not .Values.backup.persistence.existingClaim) }}
+{{- $claim := dict -}}
+{{- if and .Values.backup.enabled (not .Values.backup.persistence.existingClaim) -}}
+{{- $claim = lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "k8s-stack-manager.backup.claimName" .) -}}
+{{- end -}}
+{{- if and .Values.backup.enabled (not .Values.backup.persistence.existingClaim) (ne (dig "status" "phase" "" $claim) "Bound") }}
 {{- /*
 The chart-made backup volume is Pending on a WaitForFirstConsumer StorageClass until a pod
 mounts it, and helm --wait requires every claim to be Bound. This Job mounts the claim and
 exits. It is a normal resource named per revision: a Job spec is immutable, so a new name
 keeps every upgrade free to create it again, and the TTL removes the finished Job.
+
+When lookup finds the chart-made claim already Bound, the Job is not needed: a new one
+could not be scheduled away from the node that holds a ReadWriteOnce volume and would wait
+for it. Offline (helm template) and on a first install lookup returns an empty map, so the
+Job renders as before.
 */ -}}
 apiVersion: batch/v1
 kind: Job
