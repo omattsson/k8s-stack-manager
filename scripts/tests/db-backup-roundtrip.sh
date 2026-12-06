@@ -33,6 +33,16 @@ run_as_rt() { # script args...
   echo "$rc"
 }
 
+# 0. Wait for MySQL on TCP. On a fresh volume the image first runs a temporary server
+# without networking, and the socket ping of the Compose health check already
+# answers then; the test connects over TCP, so wait until that works (up to 90 s).
+n=0
+until root_sql -e "SELECT 1" > /dev/null 2>&1; do
+  n=$((n + 1))
+  [ "$n" -lt 90 ] || fail "MySQL on $DB_HOST:${DB_PORT:-3306} did not accept TCP connections within 90 s"
+  sleep 1
+done
+
 # 1. Fixture.
 root_sql -e "DROP DATABASE IF EXISTS $DB; DROP USER IF EXISTS '$RT_USER'@'%'; CREATE DATABASE $DB"
 root_sql "$DB" -e "
