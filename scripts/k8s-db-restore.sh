@@ -207,7 +207,9 @@ run_job() {
       indent = $0; sub(/- .*/, "", indent)
       print indent "- /scripts/db-restore.sh"
       n = split(args, a, " ")
-      for (i = 1; i <= n; i++) print indent "- " a[i]
+      # Kubernetes reads $$ in a container argument as $ and $(NAME) as a variable: write every
+      # $ as $$, so that the Pod gets the file name the list check found.
+      for (i = 1; i <= n; i++) { gsub(/\$/, "$$", a[i]); print indent "- " a[i] }
       found = 1; next
     }
     deadline != "" && /^[ ]*activeDeadlineSeconds: [0-9]+$/ { sub(/[0-9]+$/, deadline); seen = 1 }

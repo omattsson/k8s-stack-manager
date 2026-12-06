@@ -662,7 +662,15 @@ echo "PASS multiline-values"
 D='my$db-scheduled-20261205T020000Z.sql.gz'
 STUB_LIST_FILE="$D" run_case backup-dollar --backup "$D" --yes
 [ "$rc" = 0 ] || fail backup-dollar "exit $rc: $out"
-grep -qF -- "- /backups/$D" "$STUB_DIR/applied-2.yaml" || fail backup-dollar "file arg missing"
+# Kubernetes reads $$ in a container argument as $, so every $ goes into the Job as $$.
+# shellcheck disable=SC2016 # literal $ in the names
+grep -qF -- '- /backups/my$$db-scheduled-20261205T020000Z.sql.gz' "$STUB_DIR/applied-2.yaml" || fail backup-dollar "file arg not escaped"
+# shellcheck disable=SC2016
+D2='my$$db-scheduled-20261205T020000Z.sql.gz'
+STUB_LIST_FILE="$D2" run_case backup-double-dollar --backup "$D2" --yes
+[ "$rc" = 0 ] || fail backup-double-dollar "exit $rc: $out"
+# shellcheck disable=SC2016
+grep -qF -- '- /backups/my$$$$db-scheduled-20261205T020000Z.sql.gz' "$STUB_DIR/applied-2.yaml" || fail backup-double-dollar "file arg not escaped"
 run_case backup-dash --backup '-x$.sql.gz' --yes
 [ "$rc" = 2 ] || fail backup-dash "exit $rc, want 2"
 echo "PASS backup-dollar"

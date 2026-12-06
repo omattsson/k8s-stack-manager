@@ -145,10 +145,10 @@ Before you uninstall:
      sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction app' \
      | gzip > stack-manager-backup.sql.gz \
      && gzip -t stack-manager-backup.sql.gz) \
-     || { rm -f stack-manager-backup.sql.gz; echo "Backup failed" >&2; }
+     || { rm -f stack-manager-backup.sql.gz; echo "Backup failed" >&2; false; }
    ```
 
-   `pipefail` makes a failed dump fail the command, and `gzip -t` checks the file. A failed run removes the file, so that no truncated file is left that looks good. Do not go on if it printed `Backup failed`.
+   `pipefail` makes a failed dump fail the command, and `gzip -t` checks the file. A failed run removes the file, so that no truncated file is left that looks good, and exits non-zero, so that a script or an `&& helm uninstall` stops there. Do not go on if it printed `Backup failed`.
 
    Keep `stack-manager-values.yaml` (or the backend Secret) with the backup: the stored cluster credentials are encrypted with `KUBECONFIG_ENCRYPTION_KEY`, and without that key the backup cannot restore them.
 2. Delete the stacks (in the UI or with `stackctl stack delete`). A delete starts a clean in the background: the backend uninstalls the Helm releases, deletes the namespace and then removes the stack. Wait until the stacks are gone from `stackctl stack list`. An uninstall during a clean leaves stack workloads behind.

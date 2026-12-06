@@ -311,7 +311,7 @@ case_external_db_optional() {
 
 case_bad_values() {
   local args msg
-  for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size"; do
+  for args in "backup.activeDeadlineSeconds=59|activeDeadlineSeconds" "backup.schedule=|schedule" "backup.persistence.size=ten|size" "backup.persistence.size=10GB|size" "backup.persistence.size=10K|size" "backup.persistence.size=10g|size"; do
     msg=${args#*|}
     if helm template "$release" "$chart" "${jwt[@]}" --set backup.enabled=true --set "${args%|*}" >"$out" 2>&1; then
       fail "${args%|*} must fail the render"
@@ -319,6 +319,11 @@ case_bad_values() {
     grep -q "$msg" "$out" || { cat "$out" >&2; fail "the failure must name $msg"; }
   done
   render --set backup.enabled=true --set backup.persistence.size=1.5Ti --set backup.activeDeadlineSeconds=60
+  # Valid Kubernetes quantities: binary and decimal suffixes, an exponent, a leading dot.
+  local size
+  for size in 10Gi 500M 1e9 2E3 .5Gi; do
+    render --set backup.enabled=true --set-string "backup.persistence.size=$size"
+  done
 }
 
 main() {
