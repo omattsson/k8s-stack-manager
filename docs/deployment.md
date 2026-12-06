@@ -154,6 +154,8 @@ To use a service principal for a store that the chart creates, set `authType: Se
 
 See `helm/k8s-stack-manager/values.yaml` for all values.
 
+For backups of the database and how to restore them, see [Backup and Restore](backup-restore.md).
+
 ## Headless / API-only deployment
 
 K8s Stack Manager works without the React UI. The REST API drives every workflow of the dashboard. [stackctl](https://github.com/omattsson/stackctl) is the supported headless client. The options below are independent.

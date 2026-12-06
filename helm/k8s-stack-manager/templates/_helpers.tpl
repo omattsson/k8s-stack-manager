@@ -424,6 +424,7 @@ containers:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_USER
+            optional: true
 {{- end }}
 {{- if hasKey $dbEnv "DB_NAME" }}
       - {{ toYaml (index $dbEnv "DB_NAME") | indent 8 | trim }}
@@ -433,6 +434,7 @@ containers:
           configMapKeyRef:
             name: {{ include "k8s-stack-manager.fullname" $root }}-backend
             key: DB_NAME
+            optional: true
 {{- end }}
 {{- if hasKey $dbEnv "DB_PASSWORD" }}
       - {{ toYaml (index $dbEnv "DB_PASSWORD") | indent 8 | trim }}
@@ -453,6 +455,8 @@ containers:
         value: {{ $root.Values.backup.retention.weekly | quote }}
       - name: KEEP_PRE_UPGRADE
         value: {{ $root.Values.backup.retention.preUpgrade | quote }}
+      - name: BACKUP_DEADLINE_SECONDS
+        value: {{ $root.Values.backup.activeDeadlineSeconds | int | quote }}
     resources:
       {{- toYaml $root.Values.backup.resources | nindent 6 }}
     volumeMounts:

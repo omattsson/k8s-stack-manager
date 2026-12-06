@@ -89,7 +89,7 @@ integration-infra-start:
 	@echo "Starting MySQL..."
 	@docker compose up -d mysql
 	@echo "Waiting for MySQL to be ready..."
-	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h localhost -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
+	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h 127.0.0.1 --protocol=TCP -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
 		n=$$((n+1)); \
 		if [ $$n -ge 90 ]; then echo "ERROR: MySQL failed to start after 90s"; exit 1; fi; \
 		sleep 1; \
@@ -694,7 +694,7 @@ loadtest-frontend-run: ## Run Playwright load tests (assumes backend already run
 mysql-start: ## Start MySQL container
 	docker compose up -d mysql
 	@echo "Waiting for MySQL to be ready..."
-	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h localhost -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
+	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h 127.0.0.1 --protocol=TCP -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
 		n=$$((n+1)); \
 		if [ $$n -ge 90 ]; then echo "ERROR: MySQL failed to start after 90s"; exit 1; fi; \
 		sleep 1; \
@@ -724,7 +724,7 @@ loadtest-mysql-start: ## Start MySQL + OTel + mysqld-exporter for load testing
 	@echo "Stopping Docker backend (load test uses a local binary instead)..."
 	@docker compose stop backend 2>/dev/null || true
 	@echo "Waiting for MySQL to be ready..."
-	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h localhost -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
+	@n=0; while ! docker compose exec -T mysql mysqladmin ping -h 127.0.0.1 --protocol=TCP -uroot -p"$${DB_PASSWORD:-rootpassword}" --silent 2>/dev/null; do \
 		n=$$((n+1)); \
 		if [ $$n -ge 90 ]; then echo "ERROR: MySQL failed to start after 90s"; exit 1; fi; \
 		sleep 1; \
@@ -1271,7 +1271,8 @@ helm-test: ## Verify Deployment, Argo Rollout, and External Secrets Helm renders
 		--set metrics.grafanaDashboard.enabled=true > "$$template_file" 2>&1; then echo "grafanaDashboard without metrics.enabled must fail" >&2; exit 1; fi; \
 	grep -q 'metrics.grafanaDashboard.enabled needs metrics.enabled' "$$template_file" || { echo "missing grafanaDashboard error" >&2; exit 1; }; \
 	scripts/tests/helm-backup-render.sh $(HELM_RELEASE) $(HELM_CHART); \
-	scripts/tests/k8s-db-restore.sh
+	scripts/tests/k8s-db-restore.sh; \
+	go -C backend test ./tools/restorejsonpath/
 
 helm-template: ## Render templates locally (dry-run)
 	helm template $(HELM_RELEASE) $(HELM_CHART) --namespace $(HELM_NAMESPACE) \

@@ -109,7 +109,7 @@ backup:
 
 Retention is 7 daily and 4 weekly scheduled backups, and the 5 newest pre-upgrade backups (`backup.retention`). The volume stays after `helm uninstall`. A backup holds password hashes, audit logs and deploy logs: protect it like the database. Back up `backend.secrets.KUBECONFIG_ENCRYPTION_KEY` apart from the dumps, and restore with the same key.
 
-With `mysql.enabled=false`, the backup pods need `backend.env.DB_HOST`, `DB_USER` and `DB_NAME` and the password in `backend.secrets.DB_PASSWORD` (or the external secret).
+With `mysql.enabled=false`, the backup pods need `backend.env.DB_HOST` and the password in `backend.secrets.DB_PASSWORD` (or the external secret). `DB_USER` and `DB_NAME` are optional and default to `root` and `app`, as in the backend. Set them in `backend.env` when your database uses other names.
 
 List and restore:
 
@@ -141,10 +141,14 @@ Before you uninstall:
 1. Back up the database before you delete anything: a later backup no longer holds the deleted stacks (their records, overrides and deploy history). `helm uninstall` deletes the PersistentVolumeClaim of the bundled MySQL; with the usual `Delete` reclaim policy that removes the database for good: the users, the definitions and templates, and the stored cluster credentials. For the bundled MySQL:
 
    ```bash
-   (umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
+   (set -o pipefail; umask 077; kubectl -n stack-manager exec deploy/stack-manager-k8s-stack-manager-mysql -- \
      sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction app' \
-     > stack-manager-backup.sql)
+     | gzip > stack-manager-backup.sql.gz \
+     && gzip -t stack-manager-backup.sql.gz) \
+     || { rm -f stack-manager-backup.sql.gz; echo "Backup failed" >&2; false; }
    ```
+
+   `pipefail` makes a failed dump fail the command, and `gzip -t` checks the file. A failed run removes the file, so that no truncated file is left that looks good, and exits non-zero, so that a script or an `&& helm uninstall` stops there. Do not go on if it printed `Backup failed`.
 
    Keep `stack-manager-values.yaml` (or the backend Secret) with the backup: the stored cluster credentials are encrypted with `KUBECONFIG_ENCRYPTION_KEY`, and without that key the backup cannot restore them.
 2. Delete the stacks (in the UI or with `stackctl stack delete`). A delete starts a clean in the background: the backend uninstalls the Helm releases, deletes the namespace and then removes the stack. Wait until the stacks are gone from `stackctl stack list`. An uninstall during a clean leaves stack workloads behind.
