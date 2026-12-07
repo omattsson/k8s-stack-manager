@@ -48,7 +48,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o main ./api/
 
 # Final production image — Alpine-based so helm can execute
-FROM alpine:3.24 AS production
+FROM alpine:3.25 AS production
 # 20261020-r0 or later distrusts the compromised eMudhra intermediate CAs (#665).
 # The upgrade picks up fixed Alpine packages (for example zlib) that are newer
 # than the alpine:3.24 base image.
