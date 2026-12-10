@@ -113,11 +113,12 @@ const PAGE_FETCH_CONCURRENCY = 4;
  * the first row of each ID, so a row never shows twice; a skipped row shows on
  * the next load.
  * @param url - List endpoint, for example `/api/v1/stack-instances`
+ * @param params - Filters sent with every page
  * @returns All rows of the list
  */
-async function fetchAllPages<T extends { id: string }>(url: string): Promise<T[]> {
+async function fetchAllPages<T extends { id: string }>(url: string, params?: object): Promise<T[]> {
   const fetchPage = async (page: number): Promise<{ data: T[]; total?: number; plain: boolean }> => {
-    const response = await api.get(url, { params: { page, pageSize: MAX_PAGE_SIZE } });
+    const response = await api.get(url, { params: { ...params, page, pageSize: MAX_PAGE_SIZE } });
     const body = response.data as { data?: T[]; total?: number } | T[] | null;
     // An endpoint without pagination returns a plain array.
     if (Array.isArray(body)) return { data: body, plain: true };
@@ -165,6 +166,12 @@ async function fetchAllPages<T extends { id: string }>(url: string): Promise<T[]
     if (added === 0 || shortPage || rows.length >= total) break;
   }
   return rows;
+}
+
+/** Server filters of `instanceService.listAll`. */
+export interface InstanceListFilter {
+  owner?: 'me';
+  following?: 'me';
 }
 
 /** Options of `instanceService.getDeployLogPage`. */
@@ -1045,12 +1052,13 @@ export const instanceService = {
    * Use it where the page must see every instance (client-side search and
    * filters, instance pickers). Offset paging can skip a row when instances
    * change during the load (see fetchAllPages).
-   * @returns All stack instances
+   * @param params - Optional server filters: `owner: 'me'` or `following: 'me'`
+   * @returns All stack instances that match the filters
    * @see GET /api/v1/stack-instances?page=N&pageSize=100
    */
-  listAll: async (): Promise<StackInstance[]> => {
+  listAll: async (params?: InstanceListFilter): Promise<StackInstance[]> => {
     try {
-      return await fetchAllPages<StackInstance>('/api/v1/stack-instances');
+      return await fetchAllPages<StackInstance>('/api/v1/stack-instances', params);
     } catch (error) {
       console.error('Failed to fetch instances:', error);
       throw error;

@@ -517,6 +517,28 @@ describe('instanceService', () => {
     expect(result[229].id).toBe('i229');
   });
 
+  it('listAll passes owner=me on every page', async () => {
+    const api = mockApi;
+    api.get
+      .mockResolvedValueOnce(mockResponse({ data: rows(0, 100), total: 150, page: 1, pageSize: 100 }))
+      .mockResolvedValueOnce(mockResponse({ data: rows(100, 50), total: 150, page: 2, pageSize: 100 }));
+
+    const result = await instanceService.listAll({ owner: 'me' });
+
+    expect(api.get).toHaveBeenNthCalledWith(1, '/api/v1/stack-instances', { params: { owner: 'me', page: 1, pageSize: 100 } });
+    expect(api.get).toHaveBeenNthCalledWith(2, '/api/v1/stack-instances', { params: { owner: 'me', page: 2, pageSize: 100 } });
+    expect(result).toHaveLength(150);
+  });
+
+  it('listAll passes following=me', async () => {
+    const api = mockApi;
+    api.get.mockResolvedValueOnce(mockResponse({ data: rows(0, 2), total: 2, page: 1, pageSize: 100 }));
+
+    await instanceService.listAll({ following: 'me' });
+
+    expect(api.get).toHaveBeenCalledWith('/api/v1/stack-instances', { params: { following: 'me', page: 1, pageSize: 100 } });
+  });
+
   it('listAll stops after one request when the first page has all rows', async () => {
     const api = mockApi;
     api.get.mockResolvedValueOnce(mockResponse({ data: rows(0, 3), total: 3, page: 1, pageSize: 100 }));
