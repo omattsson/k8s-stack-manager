@@ -34,7 +34,7 @@ Developers use this application to configure, store and deploy multi-service Hel
 - **Per-chart branch overrides:** an instance can override the branch of each chart (default: `DefaultBranch` of the definition). Helm values use it through `{{.Branch}}` and `{{.ImageTag}}`.
 - **Instance comparison:** `GET /stack-instances/compare` compares two instances side by side, including the merged Helm values of each chart.
 - **List filters and names:**
-  - `GET /stack-instances` filters by `name`, `status` (unknown value: 400), `cluster_id`, `definition_id` and `owner` (`me`, a username or a user ID). The filters combine with AND. `total` counts the matches.
+  - `GET /stack-instances` filters by `name`, `status` (unknown value: 400), `cluster_id`, `definition_id`, `owner` (`me`, a username or a user ID) and `following` (only `me`: the instances that the caller follows; another value gives 400, no user gives 401). The filters combine with AND. `total` counts the matches.
   - `GET /stack-definitions` filters by `name` and `owner` the same way.
   - Instance responses add `owner_username`, `definition_name` and `cluster_name`. Definition and template responses add `owner_username`.
   - Each response uses one batch lookup for each kind. A missing owner, definition or cluster omits the field.
@@ -282,8 +282,11 @@ Developers use this application to configure, store and deploy multi-service Hel
   - `/analytics/*` (devops) gives read-only aggregation of instance counts, deploy stats, template usage and user activity. `/analytics/users` needs admin.
   - `/dashboard` serves the landing page overview. Cluster health is for admin and devops only. The widget is hidden for the role `user`.
   - Per-user deploy counts use `DeploymentLog.UserID` (who started the deploy). Migration 49 backfills the instance owner. The counts survive instance deletes.
-  - The stack list (Dashboard) updates live. `deployment.status` changes a row.
-  - An event for an instance that is not in the list reloads the list once for each instance ID, 500 ms after the first event. The events are `deployment.status` and `instance.created` (`Manager.BroadcastInstanceCreated` sends it to all clients after create, clone and quick deploy).
+  - The stack list (Dashboard) has the scope chips All, Mine, Following and Favorites (#703). Mine loads `owner=me` and Following loads `following=me` from the server. Favorites loads All and filters in the browser. Search, the status filter and the bulk actions work on the scope.
+  - The scope comes from `?scope=` in the URL, then from localStorage (`stackListScope`). Without both, the first load asks `owner=me`: Mine when the user owns a stack, else All. Only a chip click writes the URL and localStorage. A scope change clears the bulk selection.
+  - An empty scope keeps the chips and shows "No stacks in this scope.". The setup wizard depends on whether any stack exists, not on the scope.
+  - The stack list updates live. `deployment.status` changes a row.
+  - An event for an instance that is not in the list reloads the list of the current scope once for each instance ID, 500 ms after the first event. A stack that the user creates or clones thus shows in Mine. The events are `deployment.status` and `instance.created` (`Manager.BroadcastInstanceCreated` sends it to all clients after create, clone and quick deploy).
   - A `deployment.status` with status `running` fetches the card URL again and reloads the list once (new deploy time).
   - `instance.deleted` removes the row. The backend sends it after every delete: after a clean by the deploy manager, and after a direct delete (API, bulk delete or cleanup policy) by `Manager.BroadcastInstanceDeleted`.
 - **Branding:** `APP_TITLE` (default `K8s Stack Manager`), `APP_LOGO_URL` (empty means the built-in `/logo.svg`), `APP_FAVICON_URL` (default `/favicon.svg`; both files are in `frontend/public/`). `config.BrandingConfig` validates them at startup: a same-origin path or an https URL. It refuses `http:`, `javascript:`, `data:`, `//host` and whitespace. The public `GET /api/v1/ui-config` is rate-limited and has `Cache-Control: public, max-age=300`.
