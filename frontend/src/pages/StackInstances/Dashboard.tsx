@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { timeAgo } from '../../utils/timeAgo';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { scrollFocusIntoView } from '../../utils/scrollFocusIntoView';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
@@ -11,7 +10,6 @@ import {
   Typography,
   Grid,
   Card,
-  CardActionArea,
   CardContent,
   CardActions,
   Button,
@@ -30,6 +28,7 @@ import {
   ListItem,
   ListItemText,
   CircularProgress,
+  LinearProgress,
   Tooltip,
 } from '@mui/material';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
@@ -49,6 +48,7 @@ import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
 import DashboardWidgets from './widgets/DashboardWidgets';
 import { instanceService, clusterService, favoriteService, templateService } from '../../api/client';
+import type { InstanceListFilter } from '../../api/client';
 import type { StackInstance, Cluster, StackTemplate, NamespaceStatus, UserFavorite, BulkOperationResponse } from '../../types';
 import LoadingState from '../../components/LoadingState';
 import EmptyState from '../../components/EmptyState';
@@ -64,6 +64,39 @@ import { describeApiError } from '../../utils/apiError';
 const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
 const STATUSES = ['All', 'draft', 'deploying', 'stabilizing', 'running', 'partial', 'stopped', 'error'];
+
+type Scope = 'all' | 'mine' | 'following' | 'favorites';
+
+const SCOPES: { value: Scope; label: string; filter?: InstanceListFilter }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'mine', label: 'Mine', filter: { owner: 'me' } },
+  { value: 'following', label: 'Following', filter: { following: 'me' } },
+  // Favorites loads All and filters in the browser.
+  { value: 'favorites', label: 'Favorites' },
+];
+
+const SCOPE_STORAGE_KEY = 'stackListScope';
+
+const isScope = (value: string | null): value is Scope => SCOPES.some((s) => s.value === value);
+
+const scopeFilter = (scope: Scope) => SCOPES.find((s) => s.value === scope)?.filter;
+
+const readStoredScope = (): Scope | null => {
+  try {
+    const value = localStorage.getItem(SCOPE_STORAGE_KEY);
+    return isScope(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const storeScope = (scope: Scope) => {
+  try {
+    localStorage.setItem(SCOPE_STORAGE_KEY, scope);
+  } catch {
+    // The choice then lasts only for this page.
+  }
+};
 
 type BulkAction = 'deploy' | 'stop' | 'clean' | 'delete';
 
@@ -212,11 +245,27 @@ const Dashboard = () => {
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [templates, setTemplates] = useState<StackTemplate[]>([]);
   const [favorites, setFavorites] = useState<UserFavorite[]>([]);
-  const [recentInstances, setRecentInstances] = useState<StackInstance[]>([]);
   const [loading, setLoading] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [wizardDismissed, setWizardDismissed] = useState(() => isSetupWizardDismissed());
+  const wizardDismissedRef = useRef(wizardDismissed);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The URL wins over the stored choice, so a shared link opens the same view.
+  // Neither: the first load picks Mine or All (auto).
+  const [initialScope] = useState<Scope | null>(() => {
+    const fromUrl = searchParams.get('scope');
+    return isScope(fromUrl) ? fromUrl : readStoredScope();
+  });
+  const [scope, setScope] = useState<Scope | null>(initialScope);
+  // The resolved scope; null until the first load ends. Never auto.
+  const scopeRef = useRef<Scope | null>(null);
+  // Every load takes a number; an answer with an old number is dropped.
+  const loadSeqRef = useRef(0);
+  const [scopeLoading, setScopeLoading] = useState(false);
+  const [scopeError, setScopeError] = useState<string | null>(null);
+  // Whether any stack exists, for the setup wizard; null is unknown.
+  const [anyStackExists, setAnyStackExists] = useState<boolean | null>(null);
   const { user } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -233,43 +282,70 @@ const Dashboard = () => {
   const [bulkResultOpen, setBulkResultOpen] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkOperationResponse | null>(null);
 
-  // The page searches and filters in the browser, so it loads all instances
-  // (all pages), not only the first page of the API.
-  const refreshInstances = useCallback(async () => {
-    try {
-      const [instData, recentData] = await Promise.all([
-        instanceService.listAll(),
-        instanceService.recent().catch(() => [] as StackInstance[]),
-      ]);
-      setInstances(instData || []);
-      setRecentInstances(recentData || []);
-      // A stack can be gone without an instance.deleted message (for example
-      // while the socket was down). It must not stay in the bulk selection.
-      const existing = new Set((instData || []).map((inst) => inst.id));
-      setSelectedIds((prev) => {
-        const next = new Set([...prev].filter((selectedId) => existing.has(selectedId)));
-        return next.size === prev.size ? prev : next;
-      });
-    } catch {
-      // Silently fail on refresh - data is already loaded
+  // Show a loaded list. An empty Mine or Following says nothing about other
+  // stacks, so the wizard asks the server once whether any stack exists.
+  const applyInstances = useCallback((target: Scope, data: StackInstance[]) => {
+    setInstances(data);
+    setScopeLoading(false);
+    setScopeError(null);
+    if (data.length > 0) {
+      setAnyStackExists(true);
+    } else if (!scopeFilter(target)) {
+      setAnyStackExists(false);
+    } else if (!wizardDismissedRef.current) {
+      instanceService.listPaged({ page: 1, pageSize: 1 })
+        .then((res) => setAnyStackExists(res.total > 0))
+        .catch(() => setAnyStackExists(true));
     }
+    // A stack can be gone without an instance.deleted message (for example
+    // while the socket was down). It must not stay in the bulk selection.
+    const existing = new Set(data.map((inst) => inst.id));
+    setSelectedIds((prev) => {
+      const next = new Set([...prev].filter((selectedId) => existing.has(selectedId)));
+      return next.size === prev.size ? prev : next;
+    });
   }, []);
 
+  // The page searches and filters in the browser, so it loads all instances
+  // of the scope (all pages), not only the first page of the API.
+  const refreshInstances = useCallback(async () => {
+    const target = scopeRef.current;
+    if (!target) return;
+    const seq = ++loadSeqRef.current;
+    try {
+      const data = await instanceService.listAll(scopeFilter(target));
+      if (seq === loadSeqRef.current) applyInstances(target, data || []);
+    } catch {
+      // Keep the rows that are already loaded.
+      if (seq === loadSeqRef.current) setScopeLoading(false);
+    }
+  }, [applyInstances]);
+
   useEffect(() => {
+    const resolveScope = async (): Promise<[Scope, StackInstance[]]> => {
+      if (initialScope) return [initialScope, await instanceService.listAll(scopeFilter(initialScope))];
+      try {
+        const mine = await instanceService.listAll({ owner: 'me' });
+        if (mine && mine.length > 0) return ['mine', mine];
+      } catch {
+        // Show All instead.
+      }
+      return ['all', await instanceService.listAll()];
+    };
     const fetchData = async () => {
       try {
-        const [instData, clsData, tmplData, favData, recentData] = await Promise.all([
-          instanceService.listAll(),
+        const [[resolved, instData], clsData, tmplData, favData] = await Promise.all([
+          resolveScope(),
           clusterService.list().catch(() => [] as Cluster[]),
           templateService.list().catch(() => [] as StackTemplate[]),
           favoriteService.list().catch(() => [] as UserFavorite[]),
-          instanceService.recent().catch(() => [] as StackInstance[]),
         ]);
-        setInstances(instData || []);
+        scopeRef.current = resolved;
+        setScope(resolved);
+        applyInstances(resolved, instData || []);
         setClusters(clsData || []);
         setTemplates(tmplData || []);
         setFavorites(favData || []);
-        setRecentInstances(recentData || []);
       } catch {
         setError('Failed to load stack instances');
       } finally {
@@ -277,7 +353,37 @@ const Dashboard = () => {
       }
     };
     fetchData();
-  }, []);
+  }, [initialScope, applyInstances]);
+
+  const handleScopeChange = useCallback((next: Scope) => {
+    if (next === scopeRef.current) return;
+    scopeRef.current = next;
+    setScope(next);
+    storeScope(next);
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      params.set('scope', next);
+      return params;
+    }, { replace: true });
+    setSelectedIds(new Set());
+    setScopeError(null);
+    setScopeLoading(true);
+    const seq = ++loadSeqRef.current;
+    void Promise.all([
+      instanceService.listAll(scopeFilter(next)),
+      // A star set in another scope must count.
+      next === 'favorites' ? favoriteService.list() : Promise.resolve(null),
+    ]).then(([data, favData]) => {
+      if (seq !== loadSeqRef.current) return;
+      if (favData) setFavorites(favData);
+      applyInstances(next, data || []);
+    }).catch(() => {
+      if (seq !== loadSeqRef.current) return;
+      setInstances([]);
+      setScopeLoading(false);
+      setScopeError('Failed to load stacks');
+    });
+  }, [setSearchParams, applyInstances]);
 
   // IDs in the list, for the WebSocket handler: an event for an unknown
   // instance (created by another user or in another tab after the page
@@ -467,7 +573,6 @@ const Dashboard = () => {
           inst.id === payload.instance_id ? { ...inst, status: payload.status as string } : inst
         );
       setInstances(withStatus);
-      setRecentInstances(withStatus);
     }
     if (msg.type === 'instance.deleted') {
       const payload = msg.payload as { instance_id?: string };
@@ -475,7 +580,6 @@ const Dashboard = () => {
       if (!deletedId) return;
       const withoutDeleted = (prev: StackInstance[]) => prev.filter((inst) => inst.id !== deletedId);
       setInstances(withoutDeleted);
-      setRecentInstances(withoutDeleted);
       setSelectedIds((prev) => {
         if (!prev.has(deletedId)) return prev;
         const next = new Set(prev);
@@ -542,12 +646,6 @@ const Dashboard = () => {
     return map;
   }, [clusters]);
 
-  const filtered = instances.filter((inst) => {
-    if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
-    if (search && !inst.name.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  }).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
-
   const favoriteInstanceIds = useMemo(() => {
     const ids = new Set<string>();
     for (const fav of favorites) {
@@ -556,9 +654,16 @@ const Dashboard = () => {
     return ids;
   }, [favorites]);
 
-  const favoritedInstances = useMemo(() => {
-    return instances.filter((inst) => favoriteInstanceIds.has(inst.id));
-  }, [instances, favoriteInstanceIds]);
+  const scopedInstances = useMemo(
+    () => (scope === 'favorites' ? instances.filter((inst) => favoriteInstanceIds.has(inst.id)) : instances),
+    [scope, instances, favoriteInstanceIds],
+  );
+
+  const filtered = scopedInstances.filter((inst) => {
+    if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
+    if (search && !inst.name.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  }).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
 
   // Bulk operations need the devops role (backend route guard), and each
   // instance must be modifiable by the user (owner, admin or devops).
@@ -669,6 +774,7 @@ const Dashboard = () => {
 
   const handleDismissWizard = useCallback(() => {
     dismissSetupWizard();
+    wizardDismissedRef.current = true;
     setWizardDismissed(true);
   }, []);
 
@@ -681,16 +787,14 @@ const Dashboard = () => {
   }
 
   // The setup wizard shows until the first instance exists, or until the user
-  // dismisses it. `instances` is the full list (listAll, no server filter).
-  // The search and the status filter change only `filtered`, so a filter
-  // without a match does not show the wizard.
-  const hasInstances = instances.length > 0;
-  if (!wizardDismissed && !hasInstances) {
+  // dismisses it. `instances` holds only the scope, so an empty scope does not
+  // show the wizard: anyStackExists does.
+  if (!wizardDismissed && anyStackExists === false) {
     return (
       <SetupWizard
         hasClusters={clusters.length > 0}
         hasTemplates={templates.length > 0}
-        hasInstances={hasInstances}
+        hasInstances={false}
         isAdmin={user?.role === 'admin'}
         isDevOps={user?.role === 'admin' || user?.role === 'devops'}
         onDismiss={handleDismissWizard}
@@ -727,6 +831,19 @@ const Dashboard = () => {
       </Box>
 
       <DashboardWidgets />
+
+      <Box role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+        {SCOPES.map((s) => (
+          <Chip
+            key={s.value}
+            label={s.label}
+            onClick={() => handleScopeChange(s.value)}
+            aria-pressed={scope === s.value}
+            color={scope === s.value ? 'primary' : 'default'}
+            variant={scope === s.value ? 'filled' : 'outlined'}
+          />
+        ))}
+      </Box>
 
       <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'center', flexWrap: 'wrap' }}>
         <TextField
@@ -836,98 +953,35 @@ const Dashboard = () => {
         </Paper>
       )}
 
-      {/* My Favorites section */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h6" component="h2" gutterBottom>
-          My Favorites
-        </Typography>
-        {favoritedInstances.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            Star instances to add them here
-          </Typography>
-        ) : (
-          <Box sx={{ display: 'flex', overflowX: 'auto', gap: 2, pb: 1 }}>
-            {favoritedInstances.map((inst) => (
-              <Card
-                key={inst.id}
-                variant="outlined"
-                sx={{ minWidth: 200, maxWidth: 250, flexShrink: 0, position: 'relative' }}
-              >
-                <CardActionArea component={RouterLink} to={`/stack-instances/${inst.id}`} onFocus={scrollFocusIntoView}>
-                  <CardContent sx={{ py: 1.5, px: 2, '&:last-child': { pb: 1.5 } }}>
-                    {/* The room for the star, which is outside the link: a link cannot hold a button. */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 30, pr: 4 }}>
-                      <Typography variant="subtitle2" component="div" noWrap sx={{ flex: 1 }}>
-                        {inst.name}
-                      </Typography>
-                    </Box>
-                    <StatusBadge status={inst.status} />
-                  </CardContent>
-                </CardActionArea>
-                <Box sx={{ position: 'absolute', top: 12, right: 16 }}>
-                  <FavoriteButton entityType="instance" entityId={inst.id} size="small" initialFavorited={true} />
-                </Box>
-              </Card>
-            ))}
-          </Box>
-        )}
-      </Box>
-
-      {/* Recent Stacks section */}
-      {recentInstances.length > 0 && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h6" component="h2" gutterBottom>
-            Recent Stacks
-          </Typography>
-          <Box sx={{ display: 'flex', overflowX: 'auto', gap: 2, pb: 1 }}>
-            {recentInstances.map((inst) => (
-              <Card
-                key={inst.id}
-                variant="outlined"
-                sx={{ minWidth: 220, maxWidth: 280, flexShrink: 0 }}
-              >
-                <CardActionArea component={RouterLink} to={`/stack-instances/${inst.id}`} onFocus={scrollFocusIntoView}>
-                  <CardContent sx={{ py: 1.5, px: 2, '&:last-child': { pb: 1.5 } }}>
-                    <Typography variant="subtitle2" component="div" noWrap>
-                      {inst.name}
-                    </Typography>
-                    {inst.definition_name && (
-                      <Typography variant="caption" color="text.secondary" noWrap component="div">
-                        {inst.definition_name}
-                      </Typography>
-                    )}
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-                      <StatusBadge status={inst.status} />
-                      <Tooltip title={new Date(inst.updated_at).toLocaleString()} arrow>
-                        <Typography variant="caption" color="text.secondary">
-                          {timeAgo(inst.updated_at)}
-                        </Typography>
-                      </Tooltip>
-                    </Box>
-                  </CardContent>
-                </CardActionArea>
-              </Card>
-            ))}
-          </Box>
-        </Box>
-      )}
-
       <Box role="status" sx={visuallyHidden}>{healthAnnouncement}</Box>
 
-      {instances.length > 0 && (
+      {!scopeLoading && !scopeError && scopedInstances.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} aria-live="polite">
-          {filtered.length === instances.length
-            ? `${instances.length} instance${instances.length === 1 ? '' : 's'}`
-            : `Showing ${filtered.length} of ${instances.length} instances`}
+          {filtered.length === scopedInstances.length
+            ? `${scopedInstances.length} instance${scopedInstances.length === 1 ? '' : 's'}`
+            : `Showing ${filtered.length} of ${scopedInstances.length} instances`}
         </Typography>
       )}
 
-      {filtered.length === 0 && instances.length > 0 ? (
+      {scopeError ? (
+        <Alert severity="error">{scopeError}</Alert>
+      ) : scopeLoading ? (
+        <LinearProgress aria-label="Loading stacks" />
+      ) : filtered.length === 0 && scopedInstances.length > 0 ? (
         <EmptyState
           title="No stacks match these filters"
           action={
             <Button variant="outlined" onClick={handleClearFilters}>
               Clear filters
+            </Button>
+          }
+        />
+      ) : filtered.length === 0 && scope !== 'all' ? (
+        <EmptyState
+          title="No stacks in this scope."
+          action={
+            <Button variant="outlined" onClick={() => handleScopeChange('all')}>
+              Show all stacks
             </Button>
           }
         />

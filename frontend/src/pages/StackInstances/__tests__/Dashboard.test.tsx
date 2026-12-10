@@ -33,7 +33,7 @@ vi.mock('../../../utils/setupWizard', () => ({
 vi.mock('../../../api/client', () => ({
   instanceService: {
     listAll: vi.fn(),
-    recent: vi.fn().mockResolvedValue([]),
+    listPaged: vi.fn(),
     bulkDeploy: vi.fn(),
     bulkStop: vi.fn(),
     bulkClean: vi.fn(),
@@ -106,7 +106,7 @@ describe('Dashboard', () => {
   beforeEach(() => {
     localStorage.clear();
     (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(true);
-    (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (instanceService.listPaged as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [], total: 0, page: 1, pageSize: 1 });
     (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'c1', name: 'dev' }]);
     (templateService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 't1', name: 'Web' }]);
@@ -114,7 +114,6 @@ describe('Dashboard', () => {
 
   it('shows loading spinner initially', () => {
     (instanceService.listAll as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
-    (instanceService.recent as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     render(
       <MemoryRouter>
         <NotificationProvider>
@@ -444,186 +443,6 @@ describe('Dashboard', () => {
 
     expect(screen.queryByText(/Expires in|Stops at/)).not.toBeInTheDocument();
     expect(screen.queryByText('Expired')).not.toBeInTheDocument();
-  });
-
-  it('renders favorites section with hint when no favorites', async () => {
-    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <Dashboard />
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-    await waitFor(() => {
-      expect(screen.getByText('My Favorites')).toBeInTheDocument();
-      expect(screen.getByText('Star instances to add them here')).toBeInTheDocument();
-    });
-  });
-
-  it('renders favorited instances in favorites section', async () => {
-    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-      mockInstance({ id: 'inst-1', name: 'Fav Instance', namespace: 'stack-fav' }),
-    ]);
-    (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'inst-1', created_at: '' },
-    ]);
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <Dashboard />
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-    await waitFor(() => {
-      expect(screen.getByText('My Favorites')).toBeInTheDocument();
-      // Instance should appear in the favorites section (and also in the main list)
-      expect(screen.getAllByText('Fav Instance').length).toBeGreaterThanOrEqual(1);
-    });
-  });
-
-  describe('favorite and recent cards are keyboard links', () => {
-    const LocationProbe = () => <div data-testid="location">{useLocation().pathname}</div>;
-
-    const renderDashboard = () => render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <Dashboard />
-          <LocationProbe />
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-
-    const mockFavorite = () => {
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance({ id: 'fav-inst', name: 'Fav Instance', namespace: 'stack-fav' }),
-      ]);
-      (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
-        { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'fav-inst', created_at: '' },
-      ]);
-    };
-
-    it('opens a favorite with the Enter key', async () => {
-      const user = userEvent.setup();
-      mockFavorite();
-      renderDashboard();
-      const link = await screen.findByRole('link', { name: /Fav Instance/ });
-      expect(link).toHaveAttribute('href', '/stack-instances/fav-inst');
-      link.focus();
-      await user.keyboard('{Enter}');
-      expect(screen.getByTestId('location')).toHaveTextContent('/stack-instances/fav-inst');
-    });
-
-    it('keeps the star of a favorite outside the link, and the star does not navigate', async () => {
-      const user = userEvent.setup();
-      mockFavorite();
-      renderDashboard();
-      const link = await screen.findByRole('link', { name: /Fav Instance/ });
-      const card = link.closest('.MuiCard-root') as HTMLElement;
-      const star = within(card).getByRole('button', { name: /favorites/i });
-      // A link cannot hold a button.
-      expect(link).not.toContainElement(star);
-      expect(link.querySelector('button')).toBeNull();
-
-      await user.click(star);
-      await waitFor(() => expect(favoriteService.remove).toHaveBeenCalledWith('instance', 'fav-inst'));
-      expect(screen.getByTestId('location')).toHaveTextContent('/');
-      expect(screen.getByTestId('location')).not.toHaveTextContent('stack-instances');
-    });
-
-    it('opens a recent stack with the Enter key', async () => {
-      const user = userEvent.setup();
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-      (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance({ id: 'r-1', name: 'Recent Stack', status: 'draft', namespace: 'stack-rec', updated_at: '2026-01-01T00:00:00Z' }),
-      ]);
-      renderDashboard();
-      const link = await screen.findByRole('link', { name: /Recent Stack/ });
-      expect(link).toHaveAttribute('href', '/stack-instances/r-1');
-      link.focus();
-      await user.keyboard('{Enter}');
-      expect(screen.getByTestId('location')).toHaveTextContent('/stack-instances/r-1');
-    });
-  });
-
-  it('renders recent stacks section when recent instances exist', async () => {
-    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-    (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValue([
-      mockInstance({ id: 'r-1', name: 'Recent Stack', status: 'draft', namespace: 'stack-rec', updated_at: '2026-01-15T10:00:00Z' }),
-    ]);
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <Dashboard />
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-    await waitFor(() => {
-      expect(screen.getByText('Recent Stacks')).toBeInTheDocument();
-      expect(screen.getByText('Recent Stack')).toBeInTheDocument();
-    });
-  });
-
-  describe('recent stacks follow WebSocket messages (#781)', () => {
-    const renderWithRecent = async () => {
-      const stack = mockInstance({ id: 'r-1', name: 'Recent Stack', status: 'running', namespace: 'stack-rec' });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([stack]);
-      (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValue([stack]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      const heading = await screen.findByRole('heading', { name: 'Recent Stacks' });
-      return heading.parentElement as HTMLElement;
-    };
-
-    it('updates the status of a recent stack on deployment.status', async () => {
-      const section = await renderWithRecent();
-      expect(within(section).getByText('running')).toBeInTheDocument();
-
-      act(() => {
-        broadcastWs({ type: 'deployment.status', payload: { instance_id: 'r-1', status: 'cleaning' } });
-      });
-
-      await waitFor(() => {
-        expect(within(section).getByText('cleaning')).toBeInTheDocument();
-      });
-      expect(within(section).queryByText('running')).not.toBeInTheDocument();
-    });
-
-    it('removes a recent stack on instance.deleted', async () => {
-      await renderWithRecent();
-
-      act(() => {
-        broadcastWs({ type: 'instance.deleted', payload: { instance_id: 'r-1' } });
-      });
-
-      await waitFor(() => {
-        expect(screen.queryByRole('heading', { name: 'Recent Stacks' })).not.toBeInTheDocument();
-      });
-      expect(screen.queryByText('Recent Stack')).not.toBeInTheDocument();
-    });
-  });
-
-  it('hides recent stacks section when empty', async () => {
-    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-      mockInstance({ name: 'Some Instance', namespace: 'stack-some' }),
-    ]);
-    (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <Dashboard />
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-    await waitFor(() => {
-      expect(screen.getByText('Some Instance')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Recent Stacks')).not.toBeInTheDocument();
   });
 
   describe('Bulk Operations', () => {
@@ -1350,16 +1169,6 @@ describe('Dashboard', () => {
       expect(await screen.findByText('Definition: Hello Stack')).toBeInTheDocument();
     });
 
-    it('shows definition_name in Recent Stacks', async () => {
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({ id: '1' })]);
-      (instanceService.recent as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-        mockInstance({ id: '2', name: 'Recent One', definition_name: 'Recent Definition', updated_at: '2026-01-01T00:00:00Z' }),
-      ]);
-      renderPage();
-
-      expect(await screen.findByText('Recent Definition')).toBeInTheDocument();
-    });
-
     it('omits the line when the definition no longer exists', async () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({ id: '1' })]);
       renderPage();
@@ -1863,6 +1672,264 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe('Scope chips (#703)', () => {
+    type ListParams = { owner?: string; following?: string } | undefined;
+    const listAll = () => instanceService.listAll as ReturnType<typeof vi.fn>;
+    const listParams = () => listAll().mock.calls.map((c) => c[0] as ListParams);
+    const lastParams = () => listParams()[listParams().length - 1];
+    const myStack = mockInstance({ id: 'm1', name: 'My Stack', owner_id: '1' });
+    const otherStack = mockInstance({ id: 'o1', name: 'Other Stack', owner_id: '2' });
+    const followedStack = mockInstance({ id: 'f1', name: 'Followed Stack', owner_id: '2' });
+
+    /** Answer listAll by its filter. */
+    const serve = (rows: { mine?: unknown[]; following?: unknown[]; all?: unknown[] }) => {
+      listAll().mockImplementation((p: ListParams) =>
+        Promise.resolve(p?.owner ? rows.mine ?? [] : p?.following ? rows.following ?? [] : rows.all ?? []));
+    };
+
+    const LocationProbe = () => <div data-testid="location">{useLocation().search}</div>;
+    const renderAt = (entry = '/') => render(
+      <MemoryRouter initialEntries={[entry]}>
+        <NotificationProvider>
+          <Dashboard />
+          <LocationProbe />
+        </NotificationProvider>
+      </MemoryRouter>
+    );
+    const scopeGroup = () => screen.findByRole('group', { name: 'Stack scope' });
+    const scopeChip = async (name: string) => within(await scopeGroup()).getByRole('button', { name });
+    const expectPressed = async (name: string) => {
+      await waitFor(async () => expect(await scopeChip(name)).toHaveAttribute('aria-pressed', 'true'));
+    };
+
+    it('shows the four scope chips', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      const group = await scopeGroup();
+      const chips = within(group).getAllByRole('button');
+      expect(chips.map((c) => c.textContent)).toEqual(['All', 'Mine', 'Following', 'Favorites']);
+      await waitFor(() => expect(chips.filter((c) => c.getAttribute('aria-pressed') === 'true')).toHaveLength(1));
+    });
+
+    it('chips work from the keyboard', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack], following: [followedStack] });
+      renderAt();
+      await expectPressed('Mine');
+      const all = await scopeChip('All');
+      expect(all).toHaveAttribute('tabindex', '0');
+      all.focus();
+      await user.keyboard('{Enter}');
+      await expectPressed('All');
+      (await scopeChip('Following')).focus();
+      await user.keyboard(' ');
+      await expectPressed('Following');
+      expect(await scopeChip('All')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('defaults to Mine when the user owns a stack', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      expect(await screen.findByText('My Stack')).toBeInTheDocument();
+      await expectPressed('Mine');
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      expect(listParams()).toEqual([{ owner: 'me' }]);
+    });
+
+    it('defaults to All when the user owns no stack', async () => {
+      serve({ mine: [], all: [otherStack] });
+      renderAt();
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+      expect(listParams()).toEqual([{ owner: 'me' }, undefined]);
+    });
+
+    it('falls back to All when the probe fails', async () => {
+      listAll().mockImplementation((p: ListParams) =>
+        (p?.owner ? Promise.reject(new Error('boom')) : Promise.resolve([otherStack])));
+      renderAt();
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+    });
+
+    it('a WebSocket reload does not run the probe again', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await expectPressed('Mine');
+      act(() => {
+        broadcastWs({ type: 'deployment.status', payload: { instance_id: 'unknown-1', status: 'deploying' } });
+      });
+      await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(2), { timeout: 3000 });
+      expect(listParams()).toEqual([{ owner: 'me' }, { owner: 'me' }]);
+    });
+
+    it('reloads Mine on instance.created for an unknown ID', async () => {
+      const rows = { mine: [myStack] as unknown[], all: [myStack, otherStack] };
+      serve(rows);
+      renderAt();
+      await screen.findByText('My Stack');
+      rows.mine = [myStack, mockInstance({ id: 'm2', name: 'My Clone', owner_id: '1' })];
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'm2' } });
+      });
+      expect(await screen.findByText('My Clone', {}, { timeout: 3000 })).toBeInTheDocument();
+      expect(lastParams()).toEqual({ owner: 'me' });
+    });
+
+    it('URL scope wins over localStorage', async () => {
+      localStorage.setItem('stackListScope', 'mine');
+      serve({ mine: [myStack], following: [followedStack] });
+      renderAt('/?scope=following');
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+      await expectPressed('Following');
+      expect(listParams()).toEqual([{ following: 'me' }]);
+    });
+
+    it('uses localStorage when the URL has no scope', async () => {
+      localStorage.setItem('stackListScope', 'all');
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+      expect(listParams()).toEqual([undefined]);
+    });
+
+    it('ignores an unknown URL scope', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt('/?scope=bogus');
+      await expectPressed('Mine');
+      expect(listParams()).toEqual([{ owner: 'me' }]);
+    });
+
+    it('works when localStorage throws', async () => {
+      const user = userEvent.setup();
+      const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+      try {
+        serve({ mine: [myStack], all: [myStack, otherStack] });
+        renderAt();
+        await expectPressed('Mine');
+        await user.click(await scopeChip('All'));
+        expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+        await expectPressed('All');
+      } finally {
+        getItem.mockRestore();
+        setItem.mockRestore();
+      }
+    });
+
+    it('chip click writes URL and localStorage', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await expectPressed('Mine');
+      await user.click(await scopeChip('All'));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('?scope=all');
+      expect(localStorage.getItem('stackListScope')).toBe('all');
+      expect(lastParams()).toBeUndefined();
+    });
+
+    it("empty Mine shows the chips and 'No stacks in this scope.'", async () => {
+      const user = userEvent.setup();
+      (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      (instanceService.listPaged as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [], total: 3, page: 1, pageSize: 1 });
+      localStorage.setItem('stackListScope', 'mine');
+      serve({ mine: [], all: [otherStack] });
+      renderAt();
+      expect(await screen.findByText('No stacks in this scope.')).toBeInTheDocument();
+      expect(await scopeGroup()).toBeInTheDocument();
+      expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Show all stacks' }));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+    });
+
+    it('wizard shows when no stack exists', async () => {
+      (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      localStorage.setItem('stackListScope', 'mine');
+      serve({ mine: [], all: [] });
+      renderAt();
+      expect(await screen.findByText('Welcome to K8s Stack Manager')).toBeInTheDocument();
+      expect(instanceService.listPaged).toHaveBeenCalledWith({ page: 1, pageSize: 1 });
+    });
+
+    it('a stale load does not replace a newer scope', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack] });
+      renderAt();
+      await expectPressed('Mine');
+      let resolveAll: (rows: unknown[]) => void = () => {};
+      listAll().mockImplementation((p: ListParams) => (p?.following
+        ? Promise.resolve([followedStack])
+        : new Promise((resolve) => { resolveAll = resolve; })));
+      await user.click(await scopeChip('All'));
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+      await act(async () => { resolveAll([otherStack]); });
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      await expectPressed('Following');
+    });
+
+    it('a failed chip load shows an error with the chips visible', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack] });
+      renderAt();
+      await expectPressed('Mine');
+      listAll().mockRejectedValue(new Error('boom'));
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      expect(await scopeGroup()).toBeInTheDocument();
+      await expectPressed('Following');
+    });
+
+    it('Favorites shows only starred stacks and loads favorites again', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      (favoriteService.list as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([{ id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'o1', created_at: '' }]);
+      renderAt();
+      await screen.findByText('My Stack');
+      await user.click(await scopeChip('Favorites'));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
+      expect(favoriteService.list).toHaveBeenCalledTimes(2);
+      expect(lastParams()).toBeUndefined();
+    });
+
+    it('scope change clears the selection, including Mine to Favorites', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'm1', created_at: '' },
+      ]);
+      renderAt();
+      await user.click(await screen.findByRole('checkbox', { name: 'Select My Stack' }));
+      expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toBeInTheDocument();
+      await user.click(await scopeChip('Favorites'));
+      await expectPressed('Favorites');
+      expect(await screen.findByText('My Stack')).toBeInTheDocument();
+      expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument();
+    });
+
+    it('search and status filter apply inside Mine', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack, mockInstance({ id: 'm3', name: 'My Draft', status: 'draft', owner_id: '1' })], all: [myStack, otherStack] });
+      renderAt();
+      await screen.findByText('My Draft');
+      await user.type(screen.getByPlaceholderText('Search instances...'), 'Draft');
+      expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
+      expect(screen.getByText('My Draft')).toBeInTheDocument();
+      await user.clear(screen.getByPlaceholderText('Search instances...'));
+      await user.click(screen.getByRole('button', { name: 'running' }));
+      expect(screen.getByText('My Stack')).toBeInTheDocument();
+      expect(screen.queryByText('My Draft')).not.toBeInTheDocument();
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      expect(listParams()).toEqual([{ owner: 'me' }]);
     });
   });
 });

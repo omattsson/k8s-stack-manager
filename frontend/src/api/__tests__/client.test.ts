@@ -967,16 +967,6 @@ describe('instanceService', () => {
     expect(api.post).toHaveBeenCalledWith('/api/v1/stack-instances/i1/rollback', {});
   });
 
-  it('recent sends GET to /api/v1/stack-instances/recent', async () => {
-    const api = mockApi;
-    const recent = [{ id: 'i1' }];
-    api.get.mockResolvedValueOnce(mockResponse(recent));
-
-    const result = await instanceService.recent();
-
-    expect(api.get).toHaveBeenCalledWith('/api/v1/stack-instances/recent');
-    expect(result).toEqual(recent);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2680,11 +2670,6 @@ describe('instanceService — error paths', () => {
   it('extend throws on error', async () => {
     mockApi.post.mockRejectedValueOnce(new Error('Bad Request'));
     await expect(instanceService.extend('i1', 60)).rejects.toThrow('Bad Request');
-  });
-
-  it('recent throws on error', async () => {
-    mockApi.get.mockRejectedValueOnce(new Error('Server Error'));
-    await expect(instanceService.recent()).rejects.toThrow('Server Error');
   });
 
   it('bulkDeploy throws on error', async () => {

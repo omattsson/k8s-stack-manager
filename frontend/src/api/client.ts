@@ -1568,20 +1568,6 @@ export const instanceService = {
     }
   },
   /**
-   * Fetch recently active stack instances.
-   * @returns Array of recently updated instances
-   * @see GET /api/v1/stack-instances/recent
-   */
-  recent: async (): Promise<StackInstance[]> => {
-    try {
-      const response = await api.get('/api/v1/stack-instances/recent');
-      return response.data;
-    } catch (error) {
-      console.error('Failed to fetch recent instances:', error);
-      throw error;
-    }
-  },
-  /**
    * Deploy multiple instances in bulk.
    * @param instanceIds - Array of instance IDs to deploy
    * @returns Bulk operation response with per-instance results

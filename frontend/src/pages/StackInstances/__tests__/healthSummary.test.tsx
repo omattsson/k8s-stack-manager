@@ -32,7 +32,6 @@ vi.mock('../../../utils/setupWizard', () => ({
 vi.mock('../../../api/client', () => ({
   instanceService: {
     listAll: vi.fn(),
-    recent: vi.fn().mockResolvedValue([]),
     bulkDeploy: vi.fn(),
     bulkStop: vi.fn(),
     bulkClean: vi.fn(),
