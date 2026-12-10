@@ -49,6 +49,7 @@ type nameTestRepos struct {
 	def     *MockStackDefinitionRepository
 	cluster *MockClusterRepository
 	user    *MockUserRepository
+	follow  *MockInstanceFollowerRepository
 }
 
 // newNameTestRepos returns repositories with two users (alice, bob), two
@@ -60,7 +61,9 @@ func newNameTestRepos(t *testing.T) nameTestRepos {
 		def:     NewMockStackDefinitionRepository(),
 		cluster: NewMockClusterRepository(),
 		user:    NewMockUserRepository(),
+		follow:  NewMockInstanceFollowerRepository(),
 	}
+	r.inst.followers = r.follow
 	require.NoError(t, r.user.Create(context.Background(), &models.User{ID: "uid-alice", Username: "alice"}))
 	require.NoError(t, r.user.Create(context.Background(), &models.User{ID: "uid-bob", Username: "bob"}))
 	require.NoError(t, r.def.Create(context.Background(), &models.StackDefinition{ID: "def-a", Name: "Definition A", OwnerID: "uid-alice"}))
@@ -124,6 +127,14 @@ func seedFilterSet(t *testing.T, repo *MockStackInstanceRepository) {
 	seedFilterInstance(t, repo, "i7", "def-b", "uid-alice", "cl-1", models.StackStatusRunning, 7*time.Minute)
 }
 
+// seedFollowSet: alice follows i3 and i4; bob follows i1 and i3.
+func seedFollowSet(t *testing.T, repo *MockInstanceFollowerRepository) {
+	t.Helper()
+	for _, p := range [][2]string{{"uid-alice", "i3"}, {"uid-alice", "i4"}, {"uid-bob", "i1"}, {"uid-bob", "i3"}} {
+		require.NoError(t, repo.Follow(context.Background(), p[0], p[1]))
+	}
+}
+
 func instanceIDs(data []models.StackInstance) []string {
 	ids := make([]string, len(data))
 	for i, d := range data {
@@ -176,6 +187,18 @@ func TestListInstances_Filters(t *testing.T) {
 		{name: "cluster_id too long", query: "cluster_id=" + strings.Repeat("c", 37), caller: "uid-alice", wantCode: http.StatusBadRequest},
 		{name: "definition_id too long", query: "definition_id=" + strings.Repeat("d", 37), caller: "uid-alice", wantCode: http.StatusBadRequest},
 		{name: "owner too long", query: "owner=" + strings.Repeat("o", 256), caller: "uid-alice", wantCode: http.StatusBadRequest},
+		{name: "following me", query: "following=me", caller: "uid-alice", wantCode: http.StatusOK,
+			wantIDs: []string{"i3", "i4"}, wantTotal: 2},
+		{name: "following me page 2", query: "following=me&page=2&pageSize=1", caller: "uid-alice", wantCode: http.StatusOK,
+			wantIDs: []string{"i4"}, wantTotal: 2},
+		{name: "following me and status", query: "following=me&status=running", caller: "uid-alice", wantCode: http.StatusOK,
+			wantIDs: []string{"i3"}, wantTotal: 1},
+		{name: "following me and owner me", query: "following=me&owner=me", caller: "uid-bob", wantCode: http.StatusOK,
+			wantIDs: []string{"i3"}, wantTotal: 1},
+		{name: "following me without follows", query: "following=me", caller: "uid-nobody", wantCode: http.StatusOK,
+			wantIDs: []string{}, wantTotal: 0},
+		{name: "following a username", query: "following=bob", caller: "uid-alice", wantCode: http.StatusBadRequest},
+		{name: "following me without a user", query: "following=me", caller: "", wantCode: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -184,6 +207,7 @@ func TestListInstances_Filters(t *testing.T) {
 			t.Parallel()
 			repos := newNameTestRepos(t)
 			seedFilterSet(t, repos.inst)
+			seedFollowSet(t, repos.follow)
 			router := setupNameRouter(repos, tt.caller, "user")
 
 			w := httptest.NewRecorder()

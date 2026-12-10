@@ -470,13 +470,14 @@ const listPageSizeMax = 100
 // ListInstances godoc
 // @Summary     List stack instances
 // @Description List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.
-// @Description The filters name, status, cluster_id, definition_id and owner combine (AND). total is the number of instances that match the filters.
+// @Description The filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.
 // @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.
 // @Description The list is paged (default pageSize 25); with owner=me or name the total is the real number of matches, not the page size.
 // @Description Each instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
 // @Tags        stack-instances
 // @Produce     json
 // @Param       owner         query    string false "Filter by owner: 'me', a username, or a user ID"
+// @Param       following     query    string false "Only the instances that the authenticated user follows" Enums(me)
 // @Param       name          query    string false "Filter by exact instance name"
 // @Param       status        query    string false "Filter by status" Enums(draft, queued, deploying, stabilizing, running, stopping, stopped, cleaning, partial, error)
 // @Param       cluster_id    query    string false "Filter by cluster ID"
@@ -486,8 +487,8 @@ const listPageSizeMax = 100
 // @Param       limit         query    int    false "Legacy: maximum number of results"
 // @Param       offset        query    int    false "Legacy: number of results to skip"
 // @Success     200   {object} map[string]interface{} "data: []StackInstance, total: int, page: int, pageSize: int"
-// @Failure     400   {object} map[string]string "Unknown status, or a filter value that is too long"
-// @Failure     401   {object} map[string]string "owner=me without an authenticated user"
+// @Failure     400   {object} map[string]string "Unknown status, a following value other than me, or a filter value that is too long"
+// @Failure     401   {object} map[string]string "owner=me or following=me without an authenticated user"
 // @Failure     500   {object} map[string]string
 // @Router      /api/v1/stack-instances [get]
 func (h *InstanceHandler) ListInstances(c *gin.Context) {
@@ -509,6 +510,18 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 		return
 	}
 	filter.OwnerID = ownerID
+	if following := c.Query("following"); following != "" {
+		// Only "me": another user's follows are not public (#703).
+		if following != ownerFilterMe {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid following filter"})
+			return
+		}
+		filter.FollowerID = middleware.GetUserIDFromContext(c)
+		if filter.FollowerID == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+			return
+		}
+	}
 
 	page, pageSize, offset := listPagination(c)
 

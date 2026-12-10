@@ -26,6 +26,13 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 		seed[i].Branch = "main"
 		require.NoError(t, repo.Create(context.Background(), &seed[i]))
 	}
+	for _, f := range []models.InstanceFollower{
+		{UserID: "u1", InstanceID: seed[0].ID},
+		{UserID: "u1", InstanceID: seed[2].ID},
+		{UserID: "u2", InstanceID: seed[2].ID},
+	} {
+		require.NoError(t, repo.db.Create(&f).Error)
+	}
 
 	tests := []struct {
 		name      string
@@ -43,6 +50,9 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 		{name: "name", filter: models.StackInstanceFilter{Name: "a4"}, limit: 10, wantNames: []string{"a4"}, wantTotal: 1},
 		{name: "combined", filter: models.StackInstanceFilter{Status: models.StackStatusRunning, ClusterID: "c1", DefinitionID: "d1", OwnerID: "o2"}, limit: 10, wantNames: []string{"a5"}, wantTotal: 1},
 		{name: "no match", filter: models.StackInstanceFilter{OwnerID: "nobody"}, limit: 10, wantNames: []string{}, wantTotal: 0},
+		{name: "follower", filter: models.StackInstanceFilter{FollowerID: "u1"}, limit: 10, wantNames: []string{"a1", "a3"}, wantTotal: 2},
+		{name: "follower and owner", filter: models.StackInstanceFilter{FollowerID: "u1", OwnerID: "o2"}, limit: 10, wantNames: []string{"a3"}, wantTotal: 1},
+		{name: "follower without follows", filter: models.StackInstanceFilter{FollowerID: "u3"}, limit: 10, wantNames: []string{}, wantTotal: 0},
 	}
 	for _, tt := range tests {
 		tt := tt
