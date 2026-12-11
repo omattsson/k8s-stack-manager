@@ -371,8 +371,11 @@ const Dashboard = () => {
     const seq = ++loadSeqRef.current;
     void Promise.all([
       instanceService.listAll(scopeFilter(next)),
-      // A star set in another scope must count.
-      next === 'favorites' ? favoriteService.list() : Promise.resolve(null),
+      // Cards remount on a scope change, so stars set since the last load must count.
+      favoriteService.list().catch((err) => {
+        if (next === 'favorites') throw err;
+        return null;
+      }),
     ]).then(([data, favData]) => {
       if (seq !== loadSeqRef.current) return;
       if (favData) setFavorites(favData);

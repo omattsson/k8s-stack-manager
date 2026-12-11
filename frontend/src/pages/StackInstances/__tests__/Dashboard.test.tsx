@@ -1897,8 +1897,41 @@ describe('Dashboard', () => {
       await user.click(await scopeChip('Favorites'));
       expect(await screen.findByText('Other Stack')).toBeInTheDocument();
       expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
-      expect(favoriteService.list).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(favoriteService.list).toHaveBeenCalledTimes(2));
       expect(lastParams()).toBeUndefined();
+    });
+
+    it('a star set in All stays set after a switch to Mine', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      (favoriteService.add as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (favoriteService.list as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([{ id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'm1', created_at: '' }]);
+      renderAt('/?scope=all');
+      await screen.findByText('Other Stack');
+      const card = (await screen.findByText('My Stack')).closest('.MuiCard-root') as HTMLElement;
+      await user.click(within(card).getByRole('button', { name: 'Add to favorites' }));
+      await user.click(await scopeChip('Mine'));
+      await expectPressed('Mine');
+      await waitFor(() => expect(screen.queryByText('Other Stack')).not.toBeInTheDocument());
+      const mineCard = (await screen.findByText('My Stack')).closest('.MuiCard-root') as HTMLElement;
+      expect(within(mineCard).getByRole('button', { name: 'Remove from favorites' })).toBeInTheDocument();
+    });
+
+    it('a failed favorites load fails only the Favorites scope', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      (favoriteService.list as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([])
+        .mockRejectedValue(new Error('boom'));
+      renderAt('/?scope=mine');
+      await screen.findByText('My Stack');
+      await user.click(await scopeChip('All'));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Failed to load stacks')).not.toBeInTheDocument();
+      await user.click(await scopeChip('Favorites'));
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
     });
 
     it('scope change clears the selection, including Mine to Favorites', async () => {
