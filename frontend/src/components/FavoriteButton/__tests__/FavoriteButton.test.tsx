@@ -81,6 +81,28 @@ describe('FavoriteButton', () => {
     expect(screen.getByRole('button')).toBeDisabled();
   });
 
+  it('calls onChange with the new state after a toggle succeeds', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    (favoriteService.add as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (favoriteService.remove as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    render(<FavoriteButton entityType="instance" entityId="1" initialFavorited={false} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Add to favorites' }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(true));
+    await user.click(screen.getByRole('button', { name: 'Remove from favorites' }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('does not call onChange when the toggle fails', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    (favoriteService.add as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Network error'));
+    render(<FavoriteButton entityType="instance" entityId="1" initialFavorited={false} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Add to favorites' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to favorites' })).not.toBeDisabled());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('keeps current state on add error', async () => {
     const user = userEvent.setup();
     (favoriteService.check as ReturnType<typeof vi.fn>).mockResolvedValue(false);

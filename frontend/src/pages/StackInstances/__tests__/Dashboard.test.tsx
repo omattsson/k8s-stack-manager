@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import Dashboard from '../Dashboard';
 import { NotificationProvider } from '../../../context/NotificationContext';
 import type { WsMessage } from '../../../hooks/useWebSocket';
@@ -1944,6 +1944,109 @@ describe('Dashboard', () => {
       // The deferred reload runs after the chip load and keeps the rows when it fails.
       await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(3));
       expect(screen.getByText('Other Stack')).toBeInTheDocument();
+    });
+
+    it('a stack unstarred in Favorites leaves the list at once', async () => {
+      const user = userEvent.setup();
+      serve({ all: [myStack, otherStack] });
+      (favoriteService.remove as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'o1', created_at: '' },
+      ]);
+      renderAt('/?scope=favorites');
+      const card = (await screen.findByText('Other Stack')).closest('.MuiCard-root') as HTMLElement;
+      await user.click(within(card).getByRole('button', { name: 'Remove from favorites' }));
+      await waitFor(() => expect(screen.queryByText('Other Stack')).not.toBeInTheDocument());
+    });
+
+    it('a failed favorites load on the first Favorites load shows the scope error', async () => {
+      const user = userEvent.setup();
+      serve({ all: [myStack, otherStack] });
+      (favoriteService.list as ReturnType<typeof vi.fn>)
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValue([{ id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'o1', created_at: '' }]);
+      renderAt('/?scope=favorites');
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      await expectPressed('Favorites');
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+    });
+
+    it('a URL scope change after the first load loads that scope', async () => {
+      const NavTo = () => {
+        const navigate = useNavigate();
+        return <button onClick={() => navigate('/?scope=all')}>go-all</button>;
+      };
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      render(
+        <MemoryRouter initialEntries={['/?scope=mine']}>
+          <NotificationProvider>
+            <Dashboard />
+            <NavTo />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('My Stack');
+      await user.click(screen.getByRole('button', { name: 'go-all' }));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+    });
+
+    it('instance.created during the first load reloads after it', async () => {
+      let resolveFirst: (rows: unknown[]) => void = () => {};
+      listAll()
+        .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+        .mockResolvedValue([myStack, mockInstance({ id: 'm2', name: 'My Clone', owner_id: '1' })]);
+      renderAt('/?scope=mine');
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'm2' } });
+      });
+      await new Promise((r) => setTimeout(r, 700));
+      await act(async () => { resolveFirst([myStack]); });
+      expect(await screen.findByText('My Clone', {}, { timeout: 3000 })).toBeInTheDocument();
+    });
+
+    it('another chip after a failed load stays selected', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack], following: [followedStack] });
+      renderAt();
+      await expectPressed('Mine');
+      listAll().mockRejectedValueOnce(new Error('boom'));
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      await user.click(await scopeChip('All'));
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+      expect(screen.getByTestId('location')).toHaveTextContent('scope=all');
+      expect(listParams().filter((p) => p?.following)).toHaveLength(1);
+    });
+
+    it('a live reload in Favorites keeps the error while favorites still fail', async () => {
+      serve({ all: [myStack, otherStack] });
+      (favoriteService.list as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      renderAt('/?scope=favorites');
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'new-1' } });
+      });
+      await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(2), { timeout: 3000 });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByText('Failed to load stacks')).toBeInTheDocument();
+    });
+
+    it('unstarring in Favorites moves focus to the Favorites chip', async () => {
+      const user = userEvent.setup();
+      serve({ all: [myStack, otherStack] });
+      (favoriteService.remove as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'o1', created_at: '' },
+      ]);
+      renderAt('/?scope=favorites');
+      const card = (await screen.findByText('Other Stack')).closest('.MuiCard-root') as HTMLElement;
+      await user.click(within(card).getByRole('button', { name: 'Remove from favorites' }));
+      await waitFor(() => expect(screen.queryByText('Other Stack')).not.toBeInTheDocument());
+      expect(await scopeChip('Favorites')).toHaveFocus();
     });
 
     it('Favorites shows only starred stacks and loads favorites again', async () => {

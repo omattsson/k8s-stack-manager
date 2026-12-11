@@ -166,9 +166,10 @@ interface InstanceCardProps {
   k8sHealth?: K8sHealthStatus;
   onToggleSelect: (id: string) => void;
   onNavigate: (path: string) => void;
+  onFavoriteChange: (id: string, favorited: boolean) => void;
 }
 
-const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onNavigate }: InstanceCardProps) => (
+const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onNavigate, onFavoriteChange }: InstanceCardProps) => (
   <Card
     sx={{
       height: '100%',
@@ -191,7 +192,13 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
               size="small"
             />
           )}
-          <FavoriteButton entityType="instance" entityId={instance.id} size="small" initialFavorited={isFavorite} />
+          <FavoriteButton
+            entityType="instance"
+            entityId={instance.id}
+            size="small"
+            initialFavorited={isFavorite}
+            onChange={(favorited) => onFavoriteChange(instance.id, favorited)}
+          />
           <Typography variant="h6" component="h2" noWrap>
             {instance.name}
           </Typography>
@@ -262,9 +269,11 @@ const Dashboard = () => {
   const scopeRef = useRef<Scope | null>(null);
   // Every load takes a number; an answer with an old number is dropped.
   const loadSeqRef = useRef(0);
-  // A live reload waits for a chip load, so it cannot cancel it.
-  const chipLoadPendingRef = useRef(false);
-  const reloadAfterChipLoadRef = useRef(false);
+  // A live reload waits for a scope load (the first load or a chip load), so
+  // it cannot cancel it or be lost before the scope is known.
+  const scopeLoadPendingRef = useRef(true);
+  const scopeGroupRef = useRef<HTMLDivElement>(null);
+  const reloadAfterScopeLoadRef = useRef(false);
   const [scopeLoading, setScopeLoading] = useState(false);
   const [scopeError, setScopeError] = useState<string | null>(null);
   // Whether any stack exists, for the setup wizard; null is unknown.
@@ -312,21 +321,34 @@ const Dashboard = () => {
   // The page searches and filters in the browser, so it loads all instances
   // of the scope (all pages), not only the first page of the API.
   const refreshInstances = useCallback(async () => {
-    const target = scopeRef.current;
-    if (!target) return;
-    if (chipLoadPendingRef.current) {
-      reloadAfterChipLoadRef.current = true;
+    if (scopeLoadPendingRef.current) {
+      reloadAfterScopeLoadRef.current = true;
       return;
     }
+    const target = scopeRef.current;
+    if (!target) return;
     const seq = ++loadSeqRef.current;
     try {
-      const data = await instanceService.listAll(scopeFilter(target));
-      if (seq === loadSeqRef.current) applyInstances(target, data || []);
+      // Favorites filters by the favorites list, so it must be current too.
+      const [data, favData] = await Promise.all([
+        instanceService.listAll(scopeFilter(target)),
+        target === 'favorites' ? favoriteService.list() : Promise.resolve(null),
+      ]);
+      if (seq !== loadSeqRef.current) return;
+      if (favData) setFavorites(favData);
+      applyInstances(target, data || []);
     } catch {
       // Keep the rows that are already loaded.
       if (seq === loadSeqRef.current) setScopeLoading(false);
     }
   }, [applyInstances]);
+
+  const endScopeLoad = useCallback(() => {
+    scopeLoadPendingRef.current = false;
+    if (!reloadAfterScopeLoadRef.current) return;
+    reloadAfterScopeLoadRef.current = false;
+    void refreshInstances();
+  }, [refreshInstances]);
 
   useEffect(() => {
     const resolveScope = async (): Promise<[Scope, StackInstance[]]> => {
@@ -345,11 +367,16 @@ const Dashboard = () => {
           resolveScope(),
           clusterService.list().catch(() => [] as Cluster[]),
           templateService.list().catch(() => [] as StackTemplate[]),
-          favoriteService.list().catch(() => [] as UserFavorite[]),
+          favoriteService.list().catch(() => null),
         ]);
         scopeRef.current = resolved;
         setScope(resolved);
-        applyInstances(resolved, instData || []);
+        if (resolved === 'favorites' && !favData) {
+          setInstances([]);
+          setScopeError('Failed to load stacks');
+        } else {
+          applyInstances(resolved, instData || []);
+        }
         setClusters(clsData || []);
         setTemplates(tmplData || []);
         setFavorites(favData || []);
@@ -357,10 +384,11 @@ const Dashboard = () => {
         setError('Failed to load stack instances');
       } finally {
         setLoading(false);
+        endScopeLoad();
       }
     };
     fetchData();
-  }, [initialScope, applyInstances]);
+  }, [initialScope, applyInstances, endScopeLoad]);
 
   const handleScopeChange = useCallback((next: Scope) => {
     if (next === scopeRef.current && !scopeError) return;
@@ -375,14 +403,8 @@ const Dashboard = () => {
     setSelectedIds(new Set());
     setScopeError(null);
     setScopeLoading(true);
-    chipLoadPendingRef.current = true;
+    scopeLoadPendingRef.current = true;
     const seq = ++loadSeqRef.current;
-    const settle = () => {
-      chipLoadPendingRef.current = false;
-      if (!reloadAfterChipLoadRef.current) return;
-      reloadAfterChipLoadRef.current = false;
-      void refreshInstances();
-    };
     void Promise.all([
       instanceService.listAll(scopeFilter(next)),
       // Cards remount on a scope change, so stars set since the last load must count.
@@ -394,15 +416,39 @@ const Dashboard = () => {
       if (seq !== loadSeqRef.current) return;
       if (favData) setFavorites(favData);
       applyInstances(next, data || []);
-      settle();
+      endScopeLoad();
     }).catch(() => {
       if (seq !== loadSeqRef.current) return;
       setInstances([]);
       setScopeLoading(false);
       setScopeError('Failed to load stacks');
-      settle();
+      endScopeLoad();
     });
-  }, [setSearchParams, applyInstances, refreshInstances, scopeError]);
+  }, [setSearchParams, applyInstances, endScopeLoad, scopeError]);
+
+  // Back, Forward or a link can change ?scope= while the page stays mounted.
+  // React only to a URL change: a chip click sets scopeRef before the router
+  // applies its own URL update, so the two differ for a moment.
+  // shortcut: a URL change during the first load is ignored; the chips are not shown then.
+  const urlScope = searchParams.get('scope');
+  const lastUrlScopeRef = useRef(urlScope);
+  useEffect(() => {
+    if (urlScope === lastUrlScopeRef.current) return;
+    lastUrlScopeRef.current = urlScope;
+    if (isScope(urlScope) && scopeRef.current && urlScope !== scopeRef.current) handleScopeChange(urlScope);
+  }, [urlScope, handleScopeChange]);
+
+  const handleFavoriteChange = useCallback((id: string, favorited: boolean) => {
+    setFavorites((prev) => {
+      const rest = prev.filter((fav) => !(fav.entity_type === 'instance' && fav.entity_id === id));
+      if (!favorited) return rest;
+      return [...rest, { id: `local-${id}`, user_id: '', entity_type: 'instance', entity_id: id, created_at: new Date().toISOString() }];
+    });
+    // The card and its focused star leave Favorites; keep focus on the page.
+    if (!favorited && scopeRef.current === 'favorites') {
+      scopeGroupRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    }
+  }, []);
 
   // IDs in the list, for the WebSocket handler: an event for an unknown
   // instance (created by another user or in another tab after the page
@@ -853,7 +899,7 @@ const Dashboard = () => {
 
       <DashboardWidgets />
 
-      <Box role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+      <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
         {SCOPES.map((s) => (
           <Chip
             key={s.value}
@@ -1051,6 +1097,7 @@ const Dashboard = () => {
                   k8sHealth={instanceHealth[instance.id]}
                   onToggleSelect={toggleSelect}
                   onNavigate={navigate}
+                  onFavoriteChange={handleFavoriteChange}
                 />
               </Grid>
             ))}
