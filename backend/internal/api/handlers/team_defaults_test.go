@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -737,4 +738,46 @@ func TestTeamName_ListAndDetail(t *testing.T) {
 		_, name = teamIDOf(t, teamDo(r, http.MethodGet, "/api/v1/templates/t4", "").Body.Bytes())
 		assert.Empty(t, name)
 	})
+}
+
+// caseFoldTeamRepo finds a team without case, as MySQL compares IDs.
+type caseFoldTeamRepo struct{ *MockTeamRepository }
+
+func (r caseFoldTeamRepo) FindByID(ctx context.Context, id string) (*models.Team, error) {
+	teams, err := r.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range teams {
+		if strings.EqualFold(teams[i].ID, id) {
+			return &teams[i], nil
+		}
+	}
+	return r.MockTeamRepository.FindByID(ctx, id)
+}
+
+func TestExplicitTeamID_StoresTheStoredSpelling(t *testing.T) {
+	t.Parallel()
+	repo := caseFoldTeamRepo{NewMockTeamRepository()}
+	team := &models.Team{Name: "team-a"}
+	require.NoError(t, repo.Create(context.Background(), team))
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	got, ok := explicitTeamID(c, repo, strings.ToUpper(team.ID))
+	require.True(t, ok)
+	require.NotNil(t, got)
+	assert.Equal(t, team.ID, *got, "team_name lookups key on the stored ID")
+}
+
+func TestUpdatedTeamID_UnchangedInAnotherCaseKeepsTheStoredValue(t *testing.T) {
+	t.Parallel()
+	repo := caseFoldTeamRepo{NewMockTeamRepository()} // the stored team was deleted: the repo is empty
+	stored, sent := "9e796495-02f9-4b28-81ad-19818080ef50", "9E796495-02F9-4B28-81AD-19818080EF50"
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPut, "/", nil)
+	got, ok := updatedTeamID(c, repo, &stored, &sent)
+	require.True(t, ok, "an echoed stored value is kept without a check")
+	assert.Equal(t, &stored, got)
 }

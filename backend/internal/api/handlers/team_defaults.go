@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"backend/internal/api/middleware"
 	"backend/internal/models"
@@ -40,36 +41,37 @@ func (h *QuickDeployHandler) WithTeams(repo models.TeamRepository) *QuickDeployH
 	return h
 }
 
-// teamExists reports whether the team exists. err is a lookup error other
-// than "not found".
-func teamExists(ctx context.Context, repo models.TeamRepository, id string) (bool, error) {
+// storedTeamID returns the ID of the team as stored, or "" when no such team
+// exists. MySQL finds an ID in any case, so callers keep the stored spelling.
+func storedTeamID(ctx context.Context, repo models.TeamRepository, id string) (string, error) {
 	if repo == nil {
-		return false, nil
+		return "", nil
 	}
-	if _, err := repo.FindByID(ctx, id); err != nil {
+	t, err := repo.FindByID(ctx, id)
+	if err != nil {
 		if isNotFoundError(err) {
-			return false, nil
+			return "", nil
 		}
-		return false, err
+		return "", err
 	}
-	return true, nil
+	return t.ID, nil
 }
 
-// liveTeamID returns id when that team exists, else nil. A lookup error is
+// liveTeamID returns the stored ID of the team when it exists, else nil. A lookup error is
 // logged and gives nil: a default never fails the request.
 func liveTeamID(ctx context.Context, repo models.TeamRepository, id *string) *string {
 	if id == nil || *id == "" {
 		return nil
 	}
-	ok, err := teamExists(ctx, repo, *id)
+	stored, err := storedTeamID(ctx, repo, *id)
 	if err != nil {
 		logLookupError(ctx, "failed to look up the default team", err)
 		return nil
 	}
-	if !ok {
+	if stored == "" {
 		return nil
 	}
-	return id
+	return &stored
 }
 
 // creatorTeamID returns the only team of the user, or nil when the user is in
@@ -96,17 +98,17 @@ func explicitTeamID(c *gin.Context, repo models.TeamRepository, sent string) (*s
 	if sent == "" {
 		return nil, true
 	}
-	exists, err := teamExists(c.Request.Context(), repo, sent)
+	stored, err := storedTeamID(c.Request.Context(), repo, sent)
 	if err != nil {
 		status, message := mapError(err, "Team")
 		c.JSON(status, gin.H{"error": message})
 		return nil, false
 	}
-	if !exists {
+	if stored == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msgUnknownTeamID})
 		return nil, false
 	}
-	return &sent, true
+	return &stored, true
 }
 
 // resolveTeamID returns the team of a new entity (#120). A sent team_id wins
@@ -135,7 +137,7 @@ func updatedTeamID(c *gin.Context, repo models.TeamRepository, stored, sent *str
 	switch {
 	case sent == nil:
 		return stored, true
-	case stored != nil && *stored == *sent:
+	case stored != nil && strings.EqualFold(*stored, *sent): // MySQL compares IDs without case
 		return stored, true
 	}
 	return explicitTeamID(c, repo, *sent)

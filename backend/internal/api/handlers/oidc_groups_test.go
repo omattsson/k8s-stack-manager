@@ -89,6 +89,21 @@ func TestOIDCCallback_GroupsSync(t *testing.T) {
 	}
 }
 
+// Not parallel: it shortens the package-level teamSyncTimeout.
+func TestOIDCCallback_GroupsSync_StalledSyncKeepsTheLoginBudget(t *testing.T) {
+	saved := teamSyncTimeout
+	teamSyncTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { teamSyncTimeout = saved })
+
+	h, store, _ := newOIDCHandlerSetupClaims(t, false, map[string]any{"groups": []string{"group-a"}}, withGroupsClaim("groups"))
+	teams := NewMockTeamRepository()
+	teams.SyncBlock = true
+	h.SetTeamRepository(teams)
+
+	loc := oidcGroupsLogin(t, h, store)
+	assert.Contains(t, loc, "token=", "a stalled sync must not use up the budget of the later login steps")
+}
+
 func TestOIDCCallback_GroupsSync_ExistingUser(t *testing.T) {
 	t.Parallel()
 

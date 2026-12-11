@@ -376,7 +376,7 @@ func (h *TeamHandler) AddTeamMember(c *gin.Context) {
 	}
 	wctx, cancel := detachedCtx(c)
 	defer cancel()
-	changed, err := h.teams.AddMember(wctx, t.ID, userID)
+	changed, err := h.teams.AddMember(wctx, t.ID, u.ID)
 	if err != nil {
 		respondTeamError(c, err)
 		return

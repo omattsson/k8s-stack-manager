@@ -597,6 +597,10 @@ func (h *OIDCHandler) CLIToken(c *gin.Context) {
 	})
 }
 
+// teamSyncTimeout bounds the OIDC team sync, so a stalled sync cannot use up
+// the budget of the later login steps (#120).
+var teamSyncTimeout = 5 * time.Second
+
 // syncTeamMemberships applies the groups claim to the team rows of the user
 // (#120). A nil list means the claim was missing: no change. A failure does not
 // block the login, because teams give no rights.
@@ -604,6 +608,8 @@ func (h *OIDCHandler) syncTeamMemberships(ctx context.Context, userID string, gr
 	if h.teams == nil || h.cfg.GroupsClaim == "" || groups == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, teamSyncTimeout)
+	defer cancel()
 	if err := h.teams.SyncOIDCMemberships(ctx, userID, groups); err != nil {
 		slog.Error("OIDC team sync failed", "user_id", userID, "error", err)
 		return

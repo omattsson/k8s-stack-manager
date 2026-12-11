@@ -2882,6 +2882,9 @@ type MockTeamRepository struct {
 	err     error
 	// NamesCalls counts NamesByIDs calls (batch lookup checks).
 	NamesCalls atomic.Int32
+	// SyncBlock makes SyncOIDCMemberships wait for its context to end, as a
+	// stalled database would.
+	SyncBlock bool
 	// SyncCalls records the SyncOIDCMemberships calls: user ID -> groups.
 	SyncCalls []struct {
 		UserID string
@@ -3064,7 +3067,11 @@ func (m *MockTeamRepository) NamesByIDs(_ context.Context, ids []string) (map[st
 	return out, nil
 }
 
-func (m *MockTeamRepository) SyncOIDCMemberships(_ context.Context, userID string, groups []string) error {
+func (m *MockTeamRepository) SyncOIDCMemberships(ctx context.Context, userID string, groups []string) error {
+	if m.SyncBlock {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.SyncCalls = append(m.SyncCalls, struct {

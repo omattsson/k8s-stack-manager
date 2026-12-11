@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"backend/internal/api/middleware"
@@ -492,4 +493,32 @@ func TestTeamHandler_Audit(t *testing.T) {
 		assert.Nil(t, byField["oidc_group"].Old)
 		assert.Nil(t, byField["oidc_group"].New)
 	})
+}
+
+// caseFoldUserRepo finds a user without case, as MySQL compares IDs.
+type caseFoldUserRepo struct{ *MockUserRepository }
+
+func (r caseFoldUserRepo) FindByID(ctx context.Context, id string) (*models.User, error) {
+	if u, err := r.MockUserRepository.FindByID(ctx, strings.ToLower(id)); err == nil {
+		return u, nil
+	}
+	return r.MockUserRepository.FindByID(ctx, id)
+}
+
+func TestTeamHandler_AddMemberStoresTheStoredUserID(t *testing.T) {
+	t.Parallel()
+	teams, users := NewMockTeamRepository(), NewMockUserRepository()
+	id := seedTeam(t, teams, "a", nil)
+	seedTeamUser(t, users, "user-abc", "alice", "local")
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(injectAuthContext("admin-1", "admin"))
+	r.PUT("/api/v1/teams/:id/members/:userId", NewTeamHandler(teams, caseFoldUserRepo{users}).AddTeamMember)
+
+	w := teamDo(r, "PUT", "/api/v1/teams/"+id+"/members/USER-ABC", "")
+	require.Equal(t, 204, w.Code)
+	members, err := teams.ListMemberIDs(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"user-abc"}, members, "the member list joins on the stored user ID")
 }
