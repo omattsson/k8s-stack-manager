@@ -651,3 +651,140 @@ func TestResolveOwnerFilter(t *testing.T) {
 		})
 	}
 }
+
+// newTeamFilterTeams returns a team repository with the teams t1 and t2:
+// uid-alice is in both, uid-bob in t2, anyone else in none.
+func newTeamFilterTeams(t *testing.T) (teams *MockTeamRepository, t1, t2 string) {
+	t.Helper()
+	ctx := context.Background()
+	teams = NewMockTeamRepository()
+	a, b := &models.Team{Name: "t-1"}, &models.Team{Name: "t-2"}
+	require.NoError(t, teams.Create(ctx, a))
+	require.NoError(t, teams.Create(ctx, b))
+	for _, m := range [][2]string{{a.ID, "uid-alice"}, {b.ID, "uid-alice"}, {b.ID, "uid-bob"}} {
+		_, err := teams.AddMember(ctx, m[0], m[1])
+		require.NoError(t, err)
+	}
+	return teams, a.ID, b.ID
+}
+
+func TestListInstances_TeamFilter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		query     string
+		caller    string
+		wantCode  int
+		wantIDs   []string
+		wantTotal int
+	}{
+		{name: "team id", query: "team=<t1>", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"i1", "i2"}, wantTotal: 2},
+		{name: "unknown team id", query: "team=unknown", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{}, wantTotal: 0},
+		{name: "mine, in two teams", query: "team=mine", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"i1", "i2", "i3"}, wantTotal: 3},
+		{name: "mine, in one team", query: "team=mine", caller: "uid-bob", wantCode: http.StatusOK, wantIDs: []string{"i3"}, wantTotal: 1},
+		{name: "mine, in no team", query: "team=mine", caller: "uid-nobody", wantCode: http.StatusOK, wantIDs: []string{}, wantTotal: 0},
+		{name: "mine and owner", query: "team=mine&owner=bob", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"i3"}, wantTotal: 1},
+		{name: "mine with page 2", query: "team=mine&page=2&pageSize=2", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"i3"}, wantTotal: 3},
+		{name: "mine without a user", query: "team=mine", caller: "", wantCode: http.StatusUnauthorized},
+		{name: "id of 37 characters", query: "team=" + strings.Repeat("t", 37), caller: "uid-alice", wantCode: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repos := newNameTestRepos(t)
+			teams, t1, t2 := newTeamFilterTeams(t)
+			repos.inst.teams = teams
+			seedFilterSet(t, repos.inst)
+			for id, team := range map[string]string{"i1": t1, "i2": t1, "i3": t2} {
+				team := team
+				repos.inst.items[id].TeamID = &team
+			}
+			router := setupNameRouter(repos, tt.caller, "user")
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/api/v1/stack-instances?"+strings.ReplaceAll(tt.query, "<t1>", t1), nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, tt.wantCode, w.Code, w.Body.String())
+			if tt.wantCode != http.StatusOK {
+				var body map[string]string
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+				assert.NotEmpty(t, body["error"])
+				return
+			}
+			var resp pagedResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, tt.wantIDs, instanceIDs(resp.Data))
+			assert.Equal(t, tt.wantTotal, resp.Total)
+			for _, inst := range resp.Data {
+				assert.NotNil(t, inst.TeamID, "list rows carry team_id")
+			}
+		})
+	}
+}
+
+func TestListDefinitions_TeamFilter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		query     string
+		caller    string
+		wantCode  int
+		wantIDs   []string
+		wantTotal int
+	}{
+		{name: "team id", query: "team=<t2>", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"d2", "d3"}, wantTotal: 2},
+		{name: "mine, in two teams", query: "team=mine", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"d1", "d2", "d3"}, wantTotal: 3},
+		{name: "mine, in one team", query: "team=mine", caller: "uid-bob", wantCode: http.StatusOK, wantIDs: []string{"d2", "d3"}, wantTotal: 2},
+		{name: "mine, in no team", query: "team=mine", caller: "uid-nobody", wantCode: http.StatusOK, wantIDs: []string{}, wantTotal: 0},
+		{name: "mine and owner", query: "team=mine&owner=me", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"d1", "d3"}, wantTotal: 2},
+		{name: "mine with page 2", query: "team=mine&page=2&pageSize=2", caller: "uid-alice", wantCode: http.StatusOK, wantIDs: []string{"d3"}, wantTotal: 3},
+		{name: "mine without a user", query: "team=mine", caller: "", wantCode: http.StatusUnauthorized},
+		{name: "id of 37 characters", query: "team=" + strings.Repeat("t", 37), caller: "uid-alice", wantCode: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			defRepo := NewMockStackDefinitionRepository()
+			userRepo := NewMockUserRepository()
+			require.NoError(t, userRepo.Create(context.Background(), &models.User{ID: "uid-alice", Username: "alice"}))
+			require.NoError(t, userRepo.Create(context.Background(), &models.User{ID: "uid-bob", Username: "bob"}))
+			teams, t1, t2 := newTeamFilterTeams(t)
+			defRepo.teams = teams
+			base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			for i, d := range []models.StackDefinition{
+				{ID: "d1", Name: "first", OwnerID: "uid-alice", TeamID: &t1},
+				{ID: "d2", Name: "shared", OwnerID: "uid-bob", TeamID: &t2},
+				{ID: "d3", Name: "shared", OwnerID: "uid-alice", TeamID: &t2},
+				{ID: "d4", Name: "no team", OwnerID: "uid-alice"},
+			} {
+				d := d
+				d.CreatedAt = base.Add(-time.Duration(i) * time.Minute)
+				require.NoError(t, defRepo.Create(context.Background(), &d))
+			}
+			router := setupDefinitionNameRouter(defRepo, userRepo, tt.caller)
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/api/v1/stack-definitions?"+strings.ReplaceAll(tt.query, "<t2>", t2), nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, tt.wantCode, w.Code, w.Body.String())
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var resp definitionPage
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			ids := []string{}
+			for _, d := range resp.Data {
+				ids = append(ids, d.ID)
+				assert.NotNil(t, d.TeamID, "list rows carry team_id")
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+			assert.Equal(t, tt.wantTotal, resp.Total)
+		})
+	}
+}

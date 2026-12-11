@@ -792,13 +792,13 @@ func (s *stubStackTemplateRepo) Delete(ctx context.Context, _ string) error { re
 func (s *stubStackTemplateRepo) List(ctx context.Context) ([]models.StackTemplate, error) {
 	return nil, ctx.Err()
 }
-func (s *stubStackTemplateRepo) ListPaged(ctx context.Context, _, _ int, _ string) ([]models.StackTemplate, int64, error) {
+func (s *stubStackTemplateRepo) ListPaged(ctx context.Context, _, _ int, _ models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	return nil, 0, ctx.Err()
 }
 func (s *stubStackTemplateRepo) ListPublished(ctx context.Context) ([]models.StackTemplate, error) {
 	return nil, ctx.Err()
 }
-func (s *stubStackTemplateRepo) ListPublishedPaged(ctx context.Context, _, _ int, _ string) ([]models.StackTemplate, int64, error) {
+func (s *stubStackTemplateRepo) ListPublishedPaged(ctx context.Context, _, _ int, _ models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	return nil, 0, ctx.Err()
 }
 func (s *stubStackTemplateRepo) ListByOwner(ctx context.Context, _ string) ([]models.StackTemplate, error) {

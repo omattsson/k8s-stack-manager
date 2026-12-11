@@ -17,7 +17,7 @@ import (
 var valueFields = map[string]bool{
 	"role": true, "disabled": true, "allow_exec": true, "allow_port_forward": true,
 	"ttl_minutes": true, "branch": true, "default_branch": true, "chart_version": true,
-	"name": true, "is_default": true,
+	"name": true, "is_default": true, "team_id": true,
 }
 
 // skippedFields change on every write and say nothing.

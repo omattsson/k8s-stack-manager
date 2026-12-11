@@ -412,12 +412,12 @@ func (r liveTemplateReads) List(ctx context.Context) ([]models.StackTemplate, er
 	return r.MockStackTemplateRepository.List(context.WithoutCancel(ctx))
 }
 
-func (r liveTemplateReads) ListPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
-	return r.MockStackTemplateRepository.ListPaged(context.WithoutCancel(ctx), limit, offset, name)
+func (r liveTemplateReads) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
+	return r.MockStackTemplateRepository.ListPaged(context.WithoutCancel(ctx), limit, offset, filter)
 }
 
-func (r liveTemplateReads) ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
-	return r.MockStackTemplateRepository.ListPublishedPaged(context.WithoutCancel(ctx), limit, offset, name)
+func (r liveTemplateReads) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
+	return r.MockStackTemplateRepository.ListPublishedPaged(context.WithoutCancel(ctx), limit, offset, filter)
 }
 
 // TestDefinitionCountReads_UseRequestContext checks the definition counts of

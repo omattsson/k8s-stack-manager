@@ -40,7 +40,7 @@ const ENTITY_TYPES = [
   'value_override', 'branch_override', 'quota_override', 'user', 'api_key',
   'cluster', 'quota', 'shared_values', 'cleanup_policy',
   'notification_channel', 'notification_subscription', 'notification_preference',
-  'favorite', 'namespace',
+  'favorite', 'namespace', 'team',
 ];
 const ACTIONS = [
   'All',
@@ -48,7 +48,7 @@ const ACTIONS = [
   'deploy', 'stop', 'clean', 'rollback', 'extend_ttl', 'clone', 'invoke_action',
   'publish', 'unpublish', 'instantiate', 'quick_deploy', 'import', 'upgrade', 'link_template',
   'test', 'test_connection', 'set_default', 'run',
-  'disable', 'enable', 'reset_password', 'change_role', 'follow', 'unfollow',
+  'disable', 'enable', 'reset_password', 'change_role', 'follow', 'unfollow', 'add_member', 'remove_member',
   'expired', 'cleanup_policy_executed', 'interrupted',
   'port_forward', 'port_forward_end', 'exec', 'exec_end',
   'login', 'login_failed', 'oidc_login', 'logout', 'logout_all', 'refresh_reuse_revoked',

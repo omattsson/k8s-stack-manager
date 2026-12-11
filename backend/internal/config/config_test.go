@@ -658,6 +658,30 @@ func TestOIDCConfigLoad(t *testing.T) {
 		assert.Equal(t, []string{"openid", "profile", "email"}, cfg.OIDC.Scopes)
 	})
 
+	t.Run("groups claim is empty by default", func(t *testing.T) {
+		t.Setenv("OIDC_ENABLED", "")
+		t.Setenv("OIDC_GROUPS_CLAIM", "")
+		cfg, err := config.LoadConfig()
+		require.NoError(t, err)
+		assert.Empty(t, cfg.OIDC.GroupsClaim)
+	})
+
+	t.Run("groups claim is read from OIDC_GROUPS_CLAIM", func(t *testing.T) {
+		t.Setenv("OIDC_ENABLED", "")
+		t.Setenv("OIDC_GROUPS_CLAIM", "groups")
+		cfg, err := config.LoadConfig()
+		require.NoError(t, err)
+		assert.Equal(t, "groups", cfg.OIDC.GroupsClaim)
+	})
+
+	t.Run("groups claim is trimmed", func(t *testing.T) {
+		t.Setenv("OIDC_ENABLED", "")
+		t.Setenv("OIDC_GROUPS_CLAIM", "  ")
+		cfg, err := config.LoadConfig()
+		require.NoError(t, err)
+		assert.Empty(t, cfg.OIDC.GroupsClaim)
+	})
+
 	t.Run("OIDC enabled with required fields is valid", func(t *testing.T) {
 		t.Setenv("OIDC_ENABLED", "true")
 		t.Setenv("OIDC_PROVIDER_URL", "https://login.microsoftonline.com/tenant/v2.0")

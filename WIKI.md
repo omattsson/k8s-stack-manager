@@ -144,12 +144,13 @@ The instance **status** is one of `draft`, `queued`, `deploying`, `stabilizing`,
 - `owner`: `me` (you), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown owner gives an empty list.
 - `name`: the exact instance name.
 - `following`: only `me`. It gives the instances that you follow. Another value gives 400.
+- `team`: a team ID, or `mine` (the stacks of your teams). A user in no team gets an empty list. See [Teams](#teams).
 
-`GET /stack-definitions` accepts `owner` and `name` in the same way.
+`GET /stack-definitions` accepts `owner`, `name` and `team` in the same way. `GET /templates` accepts `team`.
 
-Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). With `owner=me`, `following=me` or `name`, `total` is the real number of matches, not the page size.
+Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). With `owner=me`, `following=me`, `name` or `team`, `total` is the real number of matches, not the page size.
 
-**Names in responses.** Instance responses include `owner_username`, `definition_name`, and `cluster_name`. Definition and template responses include `owner_username`. The API omits a field when the owner, definition, or cluster no longer exists (for example after a delete). It also omits `cluster_name` when `cluster_id` is empty (older instances).
+**Names in responses.** Instance responses include `owner_username`, `definition_name`, and `cluster_name`. Definition and template responses include `owner_username`. All three include `team_name`. The API omits a field when the owner, definition, or cluster no longer exists (for example after a delete). It also omits `cluster_name` when `cluster_id` is empty (older instances).
 
 **Access URLs.** The instance status (`GET /stack-instances/:id/status`) lists the URLs of all Ingresses in the namespace. A chart marks the main entry point of the stack (for example the web application, not a database or mail tool) with the Ingress annotation `k8s-stack-manager.io/primary-url: "true"`. Primary Ingresses come first in `ingresses` (field `primary: true`), and the stack list shows the first URL. Without the annotation, the order is the Ingress name order. The web UI also lists a `kubectl port-forward` command for each ClusterIP service, only for the roles `devops` and `admin`. With `?exec_hints=true` the status and `/pods` also list, for a caller who may exec, the containers that `stackctl stack exec` accepts for each chart and the pod it picks for each one (`exec_containers`, `exec_default_container`, `exec_pods`; `exec_hints: true` marks that the server checked).
 
@@ -447,6 +448,7 @@ The application records every mutating API call (POST, PUT, DELETE) with the use
   - Cleanup policy `run`.
   - User `disable`, `enable`, `reset_password`, and `change_role` (the old and the new role are in the details).
   - Instance `follow` and `unfollow`.
+  - Team `add_member` and `remove_member` (the user ID is in the details).
   - Instance `exec` (a command starts) and `exec_end` (it ends). The handler writes both. The start details hold the chart, container, pod, the command (shell-quoted, cut at 1000 characters) and the auth method; the end details hold the exit code (or null), the result (`zero`, `nonzero`, `error`, `timeout`, `revoked`, `client_closed`, `shutdown`), the duration, the bytes of stdout and stderr and the close code and reason. A session that ends before a command ran writes no entry.
   - Instance `port_forward` (a tunnel starts) and `port_forward_end` (a tunnel ends). The handler writes both, because the audit log ignores GET. The details hold the service, port and pod (the end entry also the bytes in and out, the duration and the close code and reason), never the data.
 - Deploy, stop, clean, and rollback store the ID of the deployment log in the details.
@@ -633,6 +635,40 @@ Edit role (local users only) opens a dialog with a role select (`user`, `devops`
 - A change signs the user out (see [Revoking a user](#revoking-a-user)): it revokes the access tokens and refresh tokens of the user and closes the open WebSockets (1008). The next request needs a new login, which gives a token with the new role. API keys stay valid and use the new role at once, because the API-key auth reads the role from the database on each request.
 - The change writes an audit entry `change_role | user | <user id>` with `old_role` and `new_role` in the details.
 
+### Teams
+
+A team groups users and stacks. A team gives no rights. It scopes the lists (the `team` filter) and sets defaults.
+
+- All signed-in users can read teams (`GET /teams`, `GET /teams/:id`). `GET /teams?member=me` lists your teams. Only an `admin` sees `oidc_group`.
+- Only an `admin` can create, change and delete teams, and list, add and remove members (`/teams/:id/members`, `PUT` and `DELETE /teams/:id/members/:userId`). Add and remove are idempotent (204).
+- A team name is unique (409). An `oidc_group` maps to one team only (409).
+- A team delete removes its members and clears `team_id` on stacks, definitions and templates.
+
+**Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (template instantiate, template clone and definition import accept none):
+
+- New stack: the team of its definition (quick deploy: of the template), else the creator's team.
+- Clone of a stack: the team of the source.
+- New definition and definition import: the creator's team.
+- Template instantiate and template clone: the team of the source template.
+- New template: no team.
+
+The creator's team is the only team of the user. A user in no team or in more than one team gets no team. A deleted team counts as no team.
+
+**Group sync.** With OIDC on and `OIDC_GROUPS_CLAIM` set, each SSO login sets the memberships of the user in the teams that have an `oidc_group`:
+
+- The user joins each mapped team whose `oidc_group` is in the claim (case is ignored), and leaves the other mapped teams. Teams without `oidc_group` do not change.
+- A missing claim, or a claim with no text values, changes nothing. An empty claim list removes the user from all mapped teams.
+- A sync error goes to the log. The login continues.
+- A manual add of an SSO user to a mapped team gives 409 "Team membership is managed by the identity provider". The member list marks these rows with `managed_by_idp`. An `admin` can always remove a member. The next login adds the row again while the user is still in the group.
+- Local users stay manual. A local user that becomes an SSO user (same username at the first SSO login) loses the manual rows in mapped teams that the claim does not list.
+- With the sync off, all teams are manual.
+
+Identity provider notes:
+
+- Set `oidc_group` to the value that the token holds. Some providers send group IDs, not names.
+- Some providers need a scope or a claim mapping before they send groups. Add the scope with `OIDC_SCOPES`.
+- Some providers leave out the claim when a user is in many groups (Microsoft Entra ID: more than 200). The memberships of that user then do not change. An `admin` removes stale rows.
+
 ## Architecture
 
 ### Data flow
@@ -668,6 +704,7 @@ Template -> (instantiate) -> Definition + ChartConfigs -> (create instance) -> I
 | `OIDC_REDIRECT_URL` | empty | Callback URL (`.../api/v1/auth/oidc/callback`). Required when OIDC is on. |
 | `OIDC_SCOPES` | `openid,profile,email` | Scopes that the backend requests. |
 | `OIDC_ROLE_CLAIM` | `roles` | Claim in the token that has the roles of the user. |
+| `OIDC_GROUPS_CLAIM` | empty | Claim in the token that has the groups of the user. Empty turns the team group sync off. See [Teams](#teams). |
 | `OIDC_ADMIN_ROLES`, `OIDC_DEVOPS_ROLES` | empty | Comma-separated role values. A match gives the role `admin` (checked first) or `devops`. All other users get `user`. |
 | `OIDC_AUTO_PROVISION` | `true` | Create a user at the first SSO login. |
 | `OIDC_LOCAL_AUTH` | `false` (Helm chart and Docker Compose: `true`) | Allow password login for all users. With `false`, only service accounts can use a password. The initial admin user is a service account. |

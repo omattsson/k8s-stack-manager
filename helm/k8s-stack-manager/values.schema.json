@@ -509,6 +509,15 @@
               ],
               "default": "roles"
             },
+            "OIDC_GROUPS_CLAIM": {
+              "description": "empty: team group sync off",
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ],
+              "default": ""
+            },
             "OIDC_AUTO_PROVISION": {
               "type": [
                 "string",

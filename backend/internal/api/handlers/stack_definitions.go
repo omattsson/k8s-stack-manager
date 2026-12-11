@@ -87,6 +87,7 @@ type DefinitionHandler struct {
 	templateChartRepo models.TemplateChartConfigRepository
 	versionRepo       models.TemplateVersionRepository
 	userRepo          models.UserRepository
+	teamRepo          models.TeamRepository
 	txRunner          database.TxRunner
 }
 
@@ -155,20 +156,21 @@ func NewDefinitionHandlerWithVersions(
 
 // ListDefinitions godoc
 // @Summary     List stack definitions
-// @Description List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.
-// @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).
-// @Description The list is paged (default pageSize 25); with owner=me or name the total is the real number of matches, not the page size.
+// @Description List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.
+// @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).
+// @Description The list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.
 // @Tags        stack-definitions
 // @Produce     json
 // @Param       name     query    string false "Filter by exact name"
 // @Param       owner    query    string false "Filter by owner: 'me', a username, or a user ID"
+// @Param       team     query    string false "Filter by team ID, or 'mine' for the teams of the authenticated user"
 // @Param       page     query    int false "Page number (default 1)"     minimum(1)
 // @Param       pageSize query    int false "Items per page (default 25, max 100)" minimum(1) maximum(100)
 // @Param       limit    query    int false "Max items to return (default 25, max 100)" minimum(1) maximum(100)
 // @Param       offset   query    int false "Number of items to skip (default 0)" minimum(0)
 // @Success     200 {object} map[string]interface{} "Paginated list with data, total, page, pageSize"
-// @Failure     400 {object} map[string]string "Owner filter is too long"
-// @Failure     401 {object} map[string]string "owner=me without an authenticated user"
+// @Failure     400 {object} map[string]string "Owner or team filter is too long"
+// @Failure     401 {object} map[string]string "owner=me or team=mine without an authenticated user"
 // @Failure     500 {object} map[string]string
 // @Router      /api/v1/stack-definitions [get]
 func (h *DefinitionHandler) ListDefinitions(c *gin.Context) {
@@ -177,6 +179,10 @@ func (h *DefinitionHandler) ListDefinitions(c *gin.Context) {
 		return
 	}
 	filter := models.StackDefinitionFilter{Name: c.Query("name"), OwnerID: ownerID}
+	filter.TeamID, filter.TeamMemberID, ok = resolveTeamFilter(c)
+	if !ok {
+		return
+	}
 
 	page, pageSize, offset := listPagination(c)
 
@@ -194,6 +200,7 @@ func (h *DefinitionHandler) ListDefinitions(c *gin.Context) {
 		ptrs[i] = &defs[i]
 	}
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, ptrs...)
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, ptrs...)
 	h.setDefinitionChartCounts(c.Request.Context(), defs)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -228,6 +235,7 @@ func (h *DefinitionHandler) setDefinitionChartCounts(ctx context.Context, defs [
 // CreateDefinition godoc
 // @Summary     Create a stack definition
 // @Description Create a new stack definition. Definition names are unique per owner. Requires the devops or admin role.
+// @Description team_id sets the team. Omitted: the only team of the caller (no team when the caller is in none or in several). "" means no team. An unknown team_id gives 400.
 // @Tags        stack-definitions
 // @Accept      json
 // @Produce     json
@@ -264,6 +272,11 @@ func (h *DefinitionHandler) CreateDefinition(c *gin.Context) {
 	// Quick deploy sets the owner instance; a user-created definition has none.
 	def.OwnerInstanceID = ""
 
+	var teamOK bool
+	if def.TeamID, teamOK = resolveTeamID(c, h.teamRepo, def.TeamID, nil, true); !teamOK {
+		return
+	}
+
 	if respondDefinitionNameTaken(c, h.definitionRepo, def.OwnerID, def.Name, "") {
 		return
 	}
@@ -278,12 +291,13 @@ func (h *DefinitionHandler) CreateDefinition(c *gin.Context) {
 	}
 
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, &def)
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, &def)
 	c.JSON(http.StatusCreated, def)
 }
 
 // GetDefinition godoc
 // @Summary     Get a stack definition
-// @Description Get a stack definition by ID, including its chart configurations and owner_username (omitted when the owner no longer exists)
+// @Description Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists)
 // @Tags        stack-definitions
 // @Produce     json
 // @Param       id  path     string true "Definition ID"
@@ -312,6 +326,7 @@ func (h *DefinitionHandler) GetDefinition(c *gin.Context) {
 	}
 
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, def)
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, def)
 	c.JSON(http.StatusOK, DefinitionWithChartsResponse{
 		StackDefinition: *def,
 		Charts:          charts,
@@ -321,6 +336,7 @@ func (h *DefinitionHandler) GetDefinition(c *gin.Context) {
 // UpdateDefinition godoc
 // @Summary     Update a stack definition
 // @Description Update an existing stack definition. A changed name must be unique for the owner of the definition.
+// @Description team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
 // @Tags        stack-definitions
 // @Accept      json
 // @Produce     json
@@ -364,9 +380,14 @@ func (h *DefinitionHandler) UpdateDefinition(c *gin.Context) {
 		}
 	}
 
+	teamID, teamOK := updatedTeamID(c, h.teamRepo, existing.TeamID, update.TeamID)
+	if !teamOK {
+		return
+	}
 	existing.Name = update.Name
 	existing.Description = update.Description
 	existing.DefaultBranch = update.DefaultBranch
+	existing.TeamID = teamID
 	existing.UpdatedAt = time.Now().UTC()
 
 	if err := existing.Validate(); err != nil {
@@ -384,6 +405,7 @@ func (h *DefinitionHandler) UpdateDefinition(c *gin.Context) {
 	middleware.SetAuditChanges(c, auditlog.Fields(before, *existing))
 
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, existing)
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, existing)
 	c.JSON(http.StatusOK, existing)
 }
 
@@ -524,6 +546,7 @@ func (h *DefinitionHandler) ExportDefinition(c *gin.Context) {
 // ImportDefinition godoc
 // @Summary     Import a stack definition
 // @Description Import a stack definition from a portable JSON bundle, creating a new definition with fresh IDs. Definition names are unique per owner: when the caller already has a definition with the bundle name, the import uses "<name> (imported)", then "<name> (imported 2)", ... The response holds the final name (409 when no free name is found).
+// @Description The new definition gets the only team of the caller (no team when the caller is in none or in several). The bundle has no team.
 // @Description definition.source_template (optional: id or name, and version) links the new definition to a template, as PUT /stack-definitions/{id}/template-link does. The import looks up the template by ID, else by name among the published templates (not case-sensitive on MySQL). When the template does not exist, is not published, the name matches more than one published template, or the version is not a published version, the import creates the definition without a link and adds a message to warnings; it does not fail.
 // @Tags        stack-definitions
 // @Accept      json
@@ -589,6 +612,9 @@ func (h *DefinitionHandler) ImportDefinition(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+
+	// The bundle has no team: team IDs do not carry over (#120).
+	def.TeamID = creatorTeamID(c.Request.Context(), h.teamRepo, def.OwnerID)
 
 	// The template link never stops the import: a link that cannot be set
 	// gives a warning.
@@ -660,6 +686,7 @@ func (h *DefinitionHandler) ImportDefinition(c *gin.Context) {
 		return
 	}
 
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, &def)
 	c.JSON(http.StatusCreated, definitionImportResponse{
 		DefinitionWithChartsResponse: DefinitionWithChartsResponse{
 			StackDefinition: def,

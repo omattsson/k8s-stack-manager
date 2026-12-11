@@ -93,6 +93,7 @@ type handlerSet struct {
 	APIKey                *handlers.APIKeyHandler
 	Admin                 *handlers.AdminHandler
 	Cluster               *handlers.ClusterHandler
+	Team                  *handlers.TeamHandler
 	BranchOverride        *handlers.BranchOverrideHandler
 	InstanceQuotaOverride *handlers.InstanceQuotaOverrideHandler
 	SharedValues          *handlers.SharedValuesHandler
@@ -551,6 +552,7 @@ func buildHandlers(
 		}
 		oidcHandler = handlers.NewOIDCHandler(oidcProvider, sessStore, repos.User, &cfg.OIDC, &cfg.Auth)
 		oidcHandler.SetAuditLogger(repos.AuditLog)
+		oidcHandler.SetTeamRepository(repos.Team)
 		if repos.RefreshToken != nil {
 			oidcHandler.SetRefreshTokenRepo(repos.RefreshToken)
 		}
@@ -565,6 +567,7 @@ func buildHandlers(
 	if err != nil {
 		return nil, fmt.Errorf("create template handler: %w", err)
 	}
+	templateHandler.WithTeams(repos.Team)
 
 	// Definition handler.
 	definitionHandler, err := handlers.NewDefinitionHandlerWithVersions(
@@ -574,7 +577,7 @@ func buildHandlers(
 	if err != nil {
 		return nil, fmt.Errorf("create definition handler: %w", err)
 	}
-	definitionHandler.WithUserRepo(repos.User)
+	definitionHandler.WithUserRepo(repos.User).WithTeams(repos.Team)
 
 	// Template version handler.
 	templateVersionHandler := handlers.NewTemplateVersionHandler(repos.TemplateVersion, repos.StackTemplate).
@@ -611,7 +614,7 @@ func buildHandlers(
 		WithTemplateVersions(repos.TemplateVersion).WithClusterQuotas(repos.ResourceQuota).
 		WithFollowers(repos.InstanceFollower).WithUniqueInstanceNames(cfg.App.UniqueInstanceNames).
 		WithMaxTTLDays(cfg.App.MaxInstanceTTLDays).WithActionRuns(repos.ActionRun).
-		WithImageDigests(svc.ImageDigests)
+		WithImageDigests(svc.ImageDigests).WithTeams(repos.Team)
 	if hub != nil {
 		// Delete, stop and clean close the open tunnels of the instance.
 		instanceHandler.WithStreamRevoker(hub)
@@ -682,6 +685,8 @@ func buildHandlers(
 	clusterHandler := handlers.NewClusterHandlerWithQuotas(repos.Cluster, svc.ClusterRegistry, repos.StackInstance, repos.ResourceQuota).
 		WithInstanceQuotaOverrides(repos.InstanceQuotaOverride)
 
+	teamHandler := handlers.NewTeamHandler(repos.Team, repos.User).WithOIDCGroupSync(cfg.OIDC.Enabled && cfg.OIDC.GroupsClaim != "")
+
 	// Branch override handler.
 	branchOverrideHandler := handlers.NewBranchOverrideHandler(repos.ChartBranchOverride, repos.StackInstance, repos.ChartConfig)
 
@@ -712,7 +717,8 @@ func buildHandlers(
 	}
 	quickDeployHandler.WithSharedValues(repos.SharedValues).WithTemplateVersions(repos.TemplateVersion).
 		WithUniqueInstanceNames(cfg.App.UniqueInstanceNames).WithMaxTTLDays(cfg.App.MaxInstanceTTLDays).
-		WithNotifier(svc.LifecycleNotifier).WithClusterRepo(repos.Cluster).WithImageDigests(svc.ImageDigests)
+		WithNotifier(svc.LifecycleNotifier).WithClusterRepo(repos.Cluster).WithImageDigests(svc.ImageDigests).
+		WithTeams(repos.Team)
 
 	// Cluster shared values are the lowest values layer of every deploy.
 	// Warn loudly if they are not wired: deploys would silently skip them.
@@ -767,6 +773,7 @@ func buildHandlers(
 		Analytics:             analyticsHandler,
 		Dashboard:             dashboardHandler,
 		CleanupPolicy:         cleanupPolicyHandler,
+		Team:                  teamHandler,
 		NotificationChannel:   notificationChannelHandler,
 		Stream:                streamHandler,
 		Streams:               streams,
@@ -817,6 +824,7 @@ func buildRouter(cfg *config.Config, hs *handlerSet, deps routerDeps) (*gin.Engi
 		StreamHandler:                hs.Stream,
 		CleanupScheduler:             deps.Svc.CleanupScheduler,
 		ClusterHandler:               hs.Cluster,
+		TeamHandler:                  hs.Team,
 		SharedValuesHandler:          hs.SharedValues,
 		UserRepo:                     deps.Repos.User,
 		APIKeyRepo:                   deps.Repos.APIKey,

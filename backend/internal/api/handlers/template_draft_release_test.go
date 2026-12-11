@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -1216,6 +1217,72 @@ func TestListTemplates_NameFilter(t *testing.T) {
 				ids = append(ids, item.ID)
 			}
 			assert.ElementsMatch(t, tt.wantIDs, ids)
+		})
+	}
+}
+
+func TestListTemplates_TeamFilter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		role      string
+		caller    string
+		query     string
+		wantCode  int
+		wantIDs   []string
+		wantTotal int
+	}{
+		{"team id for devops", "devops", "uid-x", "?team=<t1>", http.StatusOK, []string{"ta", "tb"}, 2},
+		{"team id for a user sees published only", "user", "uid-x", "?team=<t1>", http.StatusOK, []string{"ta"}, 1},
+		{"unknown team id", "devops", "uid-x", "?team=unknown", http.StatusOK, nil, 0},
+		{"mine for a member of two teams", "devops", "uid-alice", "?team=mine", http.StatusOK, []string{"ta", "tb", "tc"}, 3},
+		{"mine for a user sees published only", "user", "uid-alice", "?team=mine", http.StatusOK, []string{"ta", "tc"}, 2},
+		{"mine for a member of one team", "devops", "uid-bob", "?team=mine", http.StatusOK, []string{"tc"}, 1},
+		{"mine in no team", "devops", "uid-x", "?team=mine", http.StatusOK, nil, 0},
+		{"mine and name", "devops", "uid-alice", "?team=mine&name=b", http.StatusOK, []string{"tb"}, 1},
+		{"mine with a small page", "devops", "uid-alice", "?team=mine&pageSize=1", http.StatusOK, []string{"ta"}, 3},
+		{"mine without a user", "devops", "", "?team=mine", http.StatusUnauthorized, nil, 0},
+		{"id of 37 characters", "devops", "uid-x", "?team=" + strings.Repeat("t", 37), http.StatusBadRequest, nil, 0},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newDraftReleaseEnv(t)
+			teams, t1, t2 := newTeamFilterTeams(t)
+			e.templates.teams = teams
+			base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			for i, tpl := range []models.StackTemplate{
+				{ID: "ta", Name: "a", OwnerID: "o", IsPublished: true, TeamID: &t1},
+				{ID: "tb", Name: "b", OwnerID: "o", TeamID: &t1},
+				{ID: "tc", Name: "c", OwnerID: "o", IsPublished: true, TeamID: &t2},
+				{ID: "td", Name: "d", OwnerID: "o", IsPublished: true},
+			} {
+				tpl := tpl
+				tpl.CreatedAt = base.Add(-time.Duration(i) * time.Minute)
+				require.NoError(t, e.templates.Create(context.Background(), &tpl))
+			}
+			r := e.routerAs(tt.caller, tt.role)
+			r.GET("/api/v1/templates", e.th.ListTemplates)
+
+			w := serve(r, http.MethodGet, "/api/v1/templates"+strings.ReplaceAll(tt.query, "<t1>", t1), "")
+			require.Equal(t, tt.wantCode, w.Code, w.Body.String())
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var resp struct {
+				Data  []TemplateListItem `json:"data"`
+				Total int                `json:"total"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, tt.wantTotal, resp.Total)
+			ids := []string{}
+			for _, item := range resp.Data {
+				ids = append(ids, item.ID)
+				assert.NotNil(t, item.TeamID, "list rows carry team_id")
+			}
+			assert.Equal(t, append([]string{}, tt.wantIDs...), ids)
 		})
 	}
 }

@@ -7,13 +7,14 @@ import (
 
 // StackDefinition represents a user's stack configuration.
 type StackDefinition struct {
-	ID                    string `json:"id" gorm:"primaryKey;size:36"`
-	Name                  string `json:"name" gorm:"size:255"`
-	Description           string `json:"description" gorm:"type:text"`
-	OwnerID               string `json:"owner_id" gorm:"size:36"`
-	SourceTemplateID      string `json:"source_template_id,omitempty" gorm:"size:36"`
-	SourceTemplateVersion string `json:"source_template_version,omitempty" gorm:"size:50"`
-	DefaultBranch         string `json:"default_branch" gorm:"size:255"`
+	ID                    string  `json:"id" gorm:"primaryKey;size:36"`
+	Name                  string  `json:"name" gorm:"size:255"`
+	Description           string  `json:"description" gorm:"type:text"`
+	OwnerID               string  `json:"owner_id" gorm:"size:36"`
+	SourceTemplateID      string  `json:"source_template_id,omitempty" gorm:"size:36"`
+	SourceTemplateVersion string  `json:"source_template_version,omitempty" gorm:"size:50"`
+	DefaultBranch         string  `json:"default_branch" gorm:"size:255"`
+	TeamID                *string `json:"team_id,omitempty" gorm:"size:36;index"`
 	// OwnerInstanceID is set when quick deploy created the definition for one
 	// instance. Deleting that instance also deletes the definition when no
 	// other instance uses it. Empty for definitions that users create.
@@ -24,6 +25,9 @@ type StackDefinition struct {
 	// stored; the API sets it in list and detail responses. Omitted when
 	// the owner no longer exists (for example, after a delete).
 	OwnerUsername string `json:"owner_username,omitempty" gorm:"-" readonly:"true"`
+	// TeamName is computed, not stored. Omitted when team_id is empty or the
+	// team no longer exists.
+	TeamName string `json:"team_name,omitempty" gorm:"-" readonly:"true"`
 	// ChartCount is the number of charts. It is computed, not stored; the
 	// paged list sets it (the list does not load the charts).
 	ChartCount *int `json:"chart_count,omitempty" gorm:"-" readonly:"true"`
@@ -34,6 +38,10 @@ type StackDefinition struct {
 type StackDefinitionFilter struct {
 	Name    string
 	OwnerID string
+	// TeamID keeps the definitions of this team. TeamMemberID keeps the
+	// definitions of the teams that this user belongs to (team=mine).
+	TeamID       string
+	TeamMemberID string
 }
 
 // DefinitionTemplateRef is the template of a stack definition

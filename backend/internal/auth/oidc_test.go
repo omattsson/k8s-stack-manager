@@ -48,6 +48,8 @@ type oidcTestServer struct {
 	clientID  string
 	kid       string
 	failToken bool // when true the /token endpoint returns HTTP 500
+	// extraClaims are added to the ID token. Set them before the first request.
+	extraClaims map[string]any
 }
 
 // newOIDCTestServer starts a mock OIDC server and registers t.Cleanup to close it.
@@ -112,6 +114,9 @@ func newOIDCTestServer(t *testing.T, clientID string, failToken bool) *oidcTestS
 			"roles":              []string{"k8s-stack-admin"},
 			"exp":                jwtlib.NewNumericDate(time.Now().Add(time.Hour)),
 			"iat":                jwtlib.NewNumericDate(time.Now()),
+		}
+		for k, v := range ts.extraClaims {
+			claims[k] = v
 		}
 		tok := jwtlib.NewWithClaims(jwtlib.SigningMethodRS256, claims)
 		tok.Header["kid"] = ts.kid
@@ -293,9 +298,9 @@ func TestMapRole(t *testing.T) {
 	}
 }
 
-// ---- extractRoles ----
+// ---- extractClaimList ----
 
-func TestExtractRoles(t *testing.T) {
+func TestExtractClaimList(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -346,17 +351,78 @@ func TestExtractRoles(t *testing.T) {
 			claims:    map[string]any{"roles": []any{}},
 			wantRoles: []string{},
 		},
+		{
+			name:      "typed string slice uses the JSON fallback",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": []string{"group-a", "group-b"}},
+			wantRoles: []string{"group-a", "group-b"},
+		},
+		{
+			name:      "array with no string items returns nil (malformed claim, no change)",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": []any{1, 2}},
+			wantRoles: nil,
+		},
+		{
+			name:      "blank string returns nil (malformed claim, no change)",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": " "},
+			wantRoles: nil,
+		},
+		{
+			name:      "array of blank strings returns nil (malformed claim, no change)",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": []any{"", " "}},
+			wantRoles: nil,
+		},
+		{
+			name:      "unsupported type returns nil",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": map[string]any{"a": 1}},
+			wantRoles: nil,
+		},
 	}
 
 	for _, tt := range tests {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			p := &Provider{
-				config: &config.OIDCConfig{RoleClaim: tt.claimKey},
-			}
-			got := p.extractRoles(tt.claims)
+			got := extractClaimList(tt.claims, tt.claimKey)
 			assert.Equal(t, tt.wantRoles, got)
+		})
+	}
+}
+
+func TestExchange_Groups(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		groupsCfg  string
+		claims     map[string]any
+		wantGroups []string
+	}{
+		{"claim not configured leaves nil", "", map[string]any{"groups": []string{"group-a"}}, nil},
+		{"configured and present", "groups", map[string]any{"groups": []string{"group-a", "group-b"}}, []string{"group-a", "group-b"}},
+		{"configured and missing is nil", "groups", nil, nil},
+		{"configured and empty is empty, not nil", "groups", map[string]any{"groups": []string{}}, []string{}},
+		{"custom claim name", "teams", map[string]any{"teams": []string{"group-a"}, "groups": []string{"x"}}, []string{"group-a"}},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			oidcSvr := newOIDCTestServer(t, "test-client", false)
+			oidcSvr.extraClaims = tt.claims
+			provider := newTestProvider(t, oidcSvr, func(c *config.OIDCConfig) { c.GroupsClaim = tt.groupsCfg })
+
+			verifier, _, err := GenerateCodeVerifier()
+			require.NoError(t, err)
+			user, err := provider.Exchange(context.Background(), "mock-code", verifier)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantGroups, user.Groups)
+			assert.Equal(t, []string{"k8s-stack-admin"}, user.Roles, "roles keep working")
 		})
 	}
 }

@@ -105,28 +105,34 @@ func (r *GORMStackTemplateRepository) List(ctx context.Context) ([]models.StackT
 // to reduce allocation pressure and network overhead.
 var templateListColumns = []string{
 	"id", "name", "category", "version", "owner_id",
-	"default_branch", "is_published", "created_at", "updated_at",
+	"default_branch", "team_id", "is_published", "created_at", "updated_at",
 }
 
-// nameScope filters by exact name when name is not empty.
-func nameScope(name string) func(*gorm.DB) *gorm.DB {
+// templateFilterScope applies the name and team conditions of f.
+func templateFilterScope(f models.StackTemplateFilter) func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
-		if name == "" {
-			return db
+		if f.Name != "" {
+			db = db.Where("name = ?", f.Name)
 		}
-		return db.Where("name = ?", name)
+		if f.TeamID != "" {
+			db = db.Where("team_id = ?", f.TeamID)
+		}
+		if f.TeamMemberID != "" {
+			db = db.Where("team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)", f.TeamMemberID)
+		}
+		return db
 	}
 }
 
-// ListPaged returns a page of stack templates ordered by created_at DESC. A
-// non-empty name filters by exact name.
-func (r *GORMStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+// ListPaged returns a page of stack templates ordered by created_at DESC.
+// Each non-empty field of filter (name, team) narrows the result (AND).
+func (r *GORMStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	var total int64
-	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Scopes(nameScope(name)).Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Scopes(templateFilterScope(filter)).Count(&total).Error; err != nil {
 		return nil, 0, dberrors.NewDatabaseError("count", err)
 	}
 	var templates []models.StackTemplate
-	if err := r.db.WithContext(ctx).Select(templateListColumns).Scopes(nameScope(name)).
+	if err := r.db.WithContext(ctx).Select(templateListColumns).Scopes(templateFilterScope(filter)).
 		Order("created_at DESC").Limit(limit).Offset(offset).Find(&templates).Error; err != nil {
 		return nil, 0, dberrors.NewDatabaseError("list_paged", err)
 	}
@@ -134,14 +140,14 @@ func (r *GORMStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 }
 
 // ListPublishedPaged returns a page of published stack templates ordered by
-// created_at DESC. A non-empty name filters by exact name.
-func (r *GORMStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+// created_at DESC. Each non-empty field of filter (name, team) narrows the result (AND).
+func (r *GORMStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	var total int64
-	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Where("is_published = ?", true).Scopes(nameScope(name)).Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Where("is_published = ?", true).Scopes(templateFilterScope(filter)).Count(&total).Error; err != nil {
 		return nil, 0, dberrors.NewDatabaseError("count_published", err)
 	}
 	var templates []models.StackTemplate
-	if err := r.db.WithContext(ctx).Select(templateListColumns).Where("is_published = ?", true).Scopes(nameScope(name)).
+	if err := r.db.WithContext(ctx).Select(templateListColumns).Where("is_published = ?", true).Scopes(templateFilterScope(filter)).
 		Order("created_at DESC").Limit(limit).Offset(offset).Find(&templates).Error; err != nil {
 		return nil, 0, dberrors.NewDatabaseError("list_published_paged", err)
 	}

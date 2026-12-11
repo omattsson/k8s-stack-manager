@@ -181,6 +181,7 @@ type InstanceHandler struct {
 	sharedValuesRepo   models.SharedValuesRepository
 	clusterQuotaRepo   models.ResourceQuotaRepository
 	followerRepo       models.InstanceFollowerRepository
+	teamRepo           models.TeamRepository
 	actionRuns         models.ActionRunRepository
 	// streamRevoker closes the open port-forward sessions of an instance when
 	// it is deleted, stopped or cleaned (nil: no sessions).
@@ -470,10 +471,10 @@ const listPageSizeMax = 100
 // ListInstances godoc
 // @Summary     List stack instances
 // @Description List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.
-// @Description The filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.
+// @Description The filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.
 // @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.
-// @Description The list is paged (default pageSize 25); with owner=me, following=me or name the total is the real number of matches, not the page size.
-// @Description Each instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
+// @Description The list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.
+// @Description Each instance includes owner_username, definition_name, cluster_name and team_name. A field is omitted when the owner, definition, cluster or team no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
 // @Tags        stack-instances
 // @Produce     json
 // @Param       owner         query    string false "Filter by owner: 'me', a username, or a user ID"
@@ -482,13 +483,14 @@ const listPageSizeMax = 100
 // @Param       status        query    string false "Filter by status" Enums(draft, queued, deploying, stabilizing, running, stopping, stopped, cleaning, partial, error)
 // @Param       cluster_id    query    string false "Filter by cluster ID"
 // @Param       definition_id query    string false "Filter by stack definition ID"
+// @Param       team          query    string false "Filter by team ID, or 'mine' for the teams of the authenticated user"
 // @Param       page          query    int    false "Page number (1-based, default: 1)"
 // @Param       pageSize      query    int    false "Results per page (default: 25, max: 100)"
 // @Param       limit         query    int    false "Legacy: maximum number of results"
 // @Param       offset        query    int    false "Legacy: number of results to skip"
 // @Success     200   {object} map[string]interface{} "data: []StackInstance, total: int, page: int, pageSize: int"
-// @Failure     400   {object} map[string]string "Unknown status, a following value other than me, or a filter value that is too long"
-// @Failure     401   {object} map[string]string "owner=me or following=me without an authenticated user"
+// @Failure     400   {object} map[string]string "Unknown status, a following value other than me, or a filter value that is too long (team: more than 36 characters)"
+// @Failure     401   {object} map[string]string "owner=me, following=me or team=mine without an authenticated user"
 // @Failure     500   {object} map[string]string
 // @Router      /api/v1/stack-instances [get]
 func (h *InstanceHandler) ListInstances(c *gin.Context) {
@@ -510,6 +512,10 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 		return
 	}
 	filter.OwnerID = ownerID
+	filter.TeamID, filter.TeamMemberID, ok = resolveTeamFilter(c)
+	if !ok {
+		return
+	}
 	if following := c.Query("following"); following != "" {
 		// Only "me": another user's follows are not public (#703).
 		if following != ownerFilterMe {
@@ -589,19 +595,23 @@ type createInstanceRequest struct {
 	Branch            string     `json:"branch"`
 	ClusterID         string     `json:"cluster_id"`
 	TTLMinutes        *int       `json:"ttl_minutes"`
+	// TeamID is the team of the instance. Omitted: the team of the
+	// definition, else the only team of the caller. Empty: no team.
+	TeamID *string `json:"team_id"`
 }
 
 // CreateInstance godoc
 // @Summary     Create a stack instance
 // @Description Create a new stack instance from a definition.
 // @Description The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
+// @Description team_id sets the team. Omitted: the team of the definition when it still exists, else the only team of the caller (no team when the caller is in none or in several). "" means no team. An unknown team_id gives 400.
 // @Description Expiry: ttl_minutes counts from the deploy (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry). expires_at (RFC 3339 with a time zone) is a fixed stop time instead: ttl_minutes becomes 0, and a deploy keeps the stop time. expires_at must be in the future and not later than now + MAX_INSTANCE_TTL_DAYS (default 30). A TTL above that limit, or expires_at together with ttl_minutes, gives 400.
 // @Tags        stack-instances
 // @Accept      json
 // @Produce     json
 // @Param       instance body     createInstanceRequest true "Instance object"
 // @Success     201      {object} models.StackInstance
-// @Failure     400      {object} map[string]string "Invalid body, or name is not a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters)"
+// @Failure     400      {object} map[string]string "Invalid body, unknown team_id, or name is not a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters)"
 // @Failure     401      {object} map[string]string
 // @Failure     403      {object} map[string]string "A pre-instance-create hook rejected the request"
 // @Failure     404      {object} map[string]string "Stack definition not found"
@@ -695,9 +705,14 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 	}
 
 	// Verify definition exists.
-	if _, err := h.definitionRepo.FindByID(c.Request.Context(), inst.StackDefinitionID); err != nil {
+	def, err := h.definitionRepo.FindByID(c.Request.Context(), inst.StackDefinitionID)
+	if err != nil {
 		status, message := mapError(err, entityStackDefinition)
 		c.JSON(status, gin.H{"error": message})
+		return
+	}
+	var teamOK bool
+	if inst.TeamID, teamOK = resolveTeamID(c, h.teamRepo, req.TeamID, def.TeamID, true); !teamOK {
 		return
 	}
 
@@ -755,7 +770,7 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 
 // GetInstance godoc
 // @Summary     Get a stack instance
-// @Description Get a stack instance by ID. values_drift is true when the running values come from a successful rollback and the stored overrides produce different values: the next deploy undoes the rollback. Only this endpoint computes values_drift, following (the caller follows the instance) and follower_count; list responses omit them. owner_username, definition_name and cluster_name are omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
+// @Description Get a stack instance by ID. values_drift is true when the running values come from a successful rollback and the stored overrides produce different values: the next deploy undoes the rollback. Only this endpoint computes values_drift, following (the caller follows the instance) and follower_count; list responses omit them. owner_username, definition_name, cluster_name and team_name are omitted when the owner, definition, cluster or team no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
 // @Tags        stack-instances
 // @Produce     json
 // @Param       id  path     string true "Instance ID"
@@ -788,6 +803,7 @@ func (h *InstanceHandler) GetInstance(c *gin.Context) {
 // @Summary     Update a stack instance
 // @Description Update a stack instance (branch, name, etc.). A changed name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters); an unchanged name is not checked, so older instances with other names stay editable. A rename does not change the namespace. The namespace is set at create and cannot be changed: a namespace that differs from the stored one gives 400 (an unchanged value is accepted).
 // @Description ttl_minutes sets a new TTL from now (0 clears the expiry). expires_at (RFC 3339 with a time zone) sets a fixed stop time and ttl_minutes 0. Do not send both (400). The limits are the same as for create (MAX_INSTANCE_TTL_DAYS).
+// @Description team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
 // @Tags        stack-instances
 // @Accept      json
 // @Produce     json
@@ -827,11 +843,17 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		Branch     *string    `json:"branch"`
 		Namespace  *string    `json:"namespace"`
 		TTLMinutes *int       `json:"ttl_minutes"`
+		TeamID     *string    `json:"team_id"`
 	}
 	if err := c.ShouldBindJSON(&update); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msgInvalidRequestFormat})
 		return
 	}
+	teamID, teamOK := updatedTeamID(c, h.teamRepo, existing.TeamID, update.TeamID)
+	if !teamOK {
+		return
+	}
+	existing.TeamID = teamID
 
 	if update.Name != nil && *update.Name != existing.Name {
 		// Only a changed name must follow the name rule, so instances created
@@ -1316,6 +1338,9 @@ type cloneInstanceRequest struct {
 	// zone). Do not send it with ttl_minutes. Default: a future fixed stop
 	// time of the source.
 	ExpiresAt *time.Time `json:"expires_at"`
+	// TeamID is the team of the clone. Omitted: the team of the source when
+	// it still exists. Empty: no team.
+	TeamID *string `json:"team_id"`
 }
 
 // maxCloneNameAttempts limits the generated clone names that are tried.
@@ -1343,6 +1368,7 @@ func cloneNameCandidate(base string, n int) string {
 // @Summary     Clone a stack instance
 // @Description Create a new draft stack instance as a copy of an existing one. The clone belongs to the caller and uses the cluster and definition of the source.
 // @Description It copies the TTL (unless ttl_minutes or expires_at is given; a future fixed stop time of the source is copied too), the value overrides and the branch overrides. It copies the instance quota override only when the caller owns the source or is admin or devops; for an owner without the admin or devops role only when the override stays within the cluster quota. When it is not copied for that reason (or the cluster quota lookup fails), the response has a warning and the clone uses the cluster quota.
+// @Description team_id sets the team of the clone. Omitted: the team of the source when it still exists. "" means no team. An unknown team_id gives 400.
 // @Description The body is optional. Without a name, the server picks the first free name of <source>-copy, <source>-copy-2, ... (the namespace stack-<name>-<owner> must be free). A given name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).
 // @Description The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
 // @Tags        stack-instances
@@ -1351,7 +1377,7 @@ func cloneNameCandidate(base string, n int) string {
 // @Param       id   path     string               true  "Source instance ID"
 // @Param       body body     cloneInstanceRequest false "Optional clone name, branch and TTL"
 // @Success     201  {object} CloneInstanceResponse
-// @Failure     400  {object} map[string]string "Invalid body, name or TTL"
+// @Failure     400  {object} map[string]string "Invalid body, name, TTL or team_id"
 // @Failure     401  {object} map[string]string
 // @Failure     403  {object} map[string]string
 // @Failure     404  {object} map[string]string
@@ -1481,6 +1507,10 @@ func (h *InstanceHandler) CloneInstance(c *gin.Context) {
 
 	if err := clone.Validate(); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var teamOK bool
+	if clone.TeamID, teamOK = resolveTeamID(c, h.teamRepo, req.TeamID, source.TeamID, false); !teamOK {
 		return
 	}
 

@@ -50,6 +50,7 @@ type QuickDeployHandler struct {
 	versionRepo        models.TemplateVersionRepository
 	notifier           deployer.LifecycleNotifier
 	clusterRepo        models.ClusterRepository
+	teamRepo           models.TeamRepository
 	// imageDigests resolves the imageDigest values template function (nil:
 	// it renders "").
 	imageDigests *imagedigest.Service
@@ -168,6 +169,9 @@ type quickDeployRequest struct {
 	ClusterID           string            `json:"cluster_id"`
 	TTLMinutes          *int              `json:"ttl_minutes"`
 	BranchOverrides     map[string]string `json:"branch_overrides"`
+	// TeamID is the team of the instance and its definition. Omitted: the
+	// team of the template, else the only team of the caller. Empty: no team.
+	TeamID *string `json:"team_id"`
 }
 
 // quickDeployResponse is the response for a successful Quick Deploy.
@@ -185,6 +189,7 @@ type quickDeployResponse struct {
 // @Description The template content comes from the latest published snapshot, not the working copy. A template that is not published, or has no snapshot, gives 409 "Template has no published version".
 // @Description The new stack definition is owned by the instance (owner_instance_id): deleting the instance deletes the definition when no other instance uses it. The definition is named after the instance; when the caller already has a definition with that name, the name gets the suffix " (2)", " (3)", ...
 // @Description The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
+// @Description team_id sets the team of the instance and its definition. Omitted: the team of the template (read from the template, not the snapshot) when it still exists, else the only team of the caller. "" means no team. An unknown team_id gives 400.
 // @Tags        templates
 // @Accept      json
 // @Produce     json
@@ -258,6 +263,12 @@ func (h *QuickDeployHandler) QuickDeploy(c *gin.Context) {
 	username := middleware.GetUsernameFromContext(c)
 	now := time.Now().UTC()
 
+	// The team comes from the live template row: a snapshot has no team.
+	teamID, teamOK := resolveTeamID(c, h.teamRepo, req.TeamID, tmpl.TeamID, true)
+	if !teamOK {
+		return
+	}
+
 	// 2. Build definition and instance models up front for validation before persistence.
 	def := &models.StackDefinition{
 		ID:                    uuid.New().String(),
@@ -267,6 +278,7 @@ func (h *QuickDeployHandler) QuickDeploy(c *gin.Context) {
 		SourceTemplateID:      tmpl.ID,
 		SourceTemplateVersion: release.Version.Version,
 		DefaultBranch:         releasedDefaultBranch,
+		TeamID:                teamID,
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -301,6 +313,7 @@ func (h *QuickDeployHandler) QuickDeploy(c *gin.Context) {
 		Branch:            branch,
 		ClusterID:         req.ClusterID,
 		Status:            models.StackStatusDeploying,
+		TeamID:            teamID,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
@@ -492,6 +505,8 @@ func (h *QuickDeployHandler) QuickDeploy(c *gin.Context) {
 		}
 	}
 
+	setInstanceTeamNames(c.Request.Context(), h.teamRepo, inst)
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, def)
 	c.JSON(http.StatusAccepted, quickDeployResponse{
 		Instance:   inst,
 		Definition: def,

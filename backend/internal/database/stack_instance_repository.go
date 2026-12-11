@@ -274,7 +274,7 @@ func (r *GORMStackInstanceRepository) List(ctx context.Context) ([]models.StackI
 // error_message and last_deployed_values are omitted because they are only needed in the detail view.
 var listColumns = []string{
 	"id", "name", "namespace", "owner_id", "stack_definition_id",
-	"branch", "cluster_id", "status", "ttl_minutes",
+	"branch", "cluster_id", "team_id", "status", "ttl_minutes",
 	"created_at", "updated_at", "last_deployed_at", "expires_at", "stopped_at", "cleaned_at",
 }
 
@@ -299,6 +299,12 @@ func applyInstanceFilter(q *gorm.DB, f models.StackInstanceFilter) *gorm.DB {
 	}
 	if f.FollowerID != "" {
 		q = q.Where("id IN (SELECT instance_id FROM instance_followers WHERE user_id = ?)", f.FollowerID)
+	}
+	if f.TeamID != "" {
+		q = q.Where("team_id = ?", f.TeamID)
+	}
+	if f.TeamMemberID != "" {
+		q = q.Where("team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)", f.TeamMemberID)
 	}
 	return q
 }

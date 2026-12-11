@@ -33,6 +33,7 @@ type StackInstance struct {
 	OwnerID            string     `json:"owner_id" gorm:"size:36"`
 	Branch             string     `json:"branch" gorm:"size:255"`
 	ClusterID          string     `json:"cluster_id,omitempty" gorm:"size:36"`
+	TeamID             *string    `json:"team_id,omitempty" gorm:"size:36;index"`
 	Status             string     `json:"status" gorm:"size:50"`
 	ErrorMessage       string     `json:"error_message,omitempty" gorm:"type:text"`
 	LastDeployedValues string     `json:"-" gorm:"type:longtext"`
@@ -71,6 +72,9 @@ type StackInstance struct {
 	// ClusterName is the name of the target cluster. Omitted when the
 	// cluster no longer exists or cluster_id is empty (older instances).
 	ClusterName string `json:"cluster_name,omitempty" gorm:"-" readonly:"true"`
+	// TeamName is the name of the team. Omitted when team_id is empty or the
+	// team no longer exists.
+	TeamName string `json:"team_name,omitempty" gorm:"-" readonly:"true"`
 	// Following and FollowerCount are computed, not stored. GET, PUT and
 	// POST .../extend on /stack-instances/{id} set them: following is true
 	// when the caller follows the instance, follower_count is the number of
@@ -166,6 +170,10 @@ type StackInstanceFilter struct {
 	OwnerID      string
 	// FollowerID keeps the instances that this user follows.
 	FollowerID string
+	// TeamID keeps the instances of this team. TeamMemberID keeps the
+	// instances of the teams that this user belongs to (team=mine).
+	TeamID       string
+	TeamMemberID string
 }
 
 // IsValidStackStatus reports whether status is a known stack instance status.

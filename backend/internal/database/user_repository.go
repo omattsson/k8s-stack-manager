@@ -113,6 +113,9 @@ func (r *GORMUserRepository) Delete(ctx context.Context, id string) error {
 		if err := tx.Where("user_id = ?", id).Delete(&models.InstanceFollower{}).Error; err != nil {
 			return dberrors.NewDatabaseError("delete_followers", err)
 		}
+		if err := tx.Where("user_id = ?", id).Delete(&models.TeamMember{}).Error; err != nil {
+			return dberrors.NewDatabaseError("delete_team_members", err)
+		}
 		return nil
 	})
 	return withContextErr(ctx, "delete", err)
@@ -277,6 +280,9 @@ func (r *GORMUserRepository) DeleteGuarded(ctx context.Context, callerID, id str
 		// The user follows no instance any more.
 		if err := tx.Where("user_id = ?", g.user.ID).Delete(&models.InstanceFollower{}).Error; err != nil {
 			return dberrors.NewDatabaseError("delete_followers", err)
+		}
+		if err := tx.Where("user_id = ?", g.user.ID).Delete(&models.TeamMember{}).Error; err != nil {
+			return dberrors.NewDatabaseError("delete_team_members", err)
 		}
 		return nil
 	})

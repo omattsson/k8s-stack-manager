@@ -184,7 +184,7 @@ func (h *DefinitionHandler) importTemplateLink(ctx context.Context, src *SourceT
 	if templateID == "" && name != "" {
 		// Only a published template can be linked, so drafts with the
 		// same name do not make the name ambiguous.
-		matches, _, err := h.templateRepo.ListPublishedPaged(ctx, 2, 0, name)
+		matches, _, err := h.templateRepo.ListPublishedPaged(ctx, 2, 0, models.StackTemplateFilter{Name: name})
 		if err != nil {
 			logLookupError(ctx, "import: template lookup by name failed", err, "template_name", name)
 			return "", "", fmt.Sprintf("The source template %q could not be checked; the definition is not linked", label)

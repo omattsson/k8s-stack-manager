@@ -114,6 +114,7 @@ type OIDCHandler struct {
 	cfg              *config.OIDCConfig
 	authCfg          *config.AuthConfig
 	audit            models.AuditLogRepository // sign-in audit entries; nil writes none
+	teams            models.TeamRepository     // group sync (#120); nil writes none
 }
 
 // NewOIDCHandler creates a new OIDCHandler.
@@ -130,6 +131,11 @@ func NewOIDCHandler(provider *auth.Provider, sessionStore sessionstore.SessionSt
 // SetAuditLogger sets the repository of the sign-in audit entries (#784).
 func (h *OIDCHandler) SetAuditLogger(repo models.AuditLogRepository) {
 	h.audit = repo
+}
+
+// SetTeamRepository sets the repository that the OIDC group sync writes to (#120).
+func (h *OIDCHandler) SetTeamRepository(repo models.TeamRepository) {
+	h.teams = repo
 }
 
 // SetRefreshTokenRepo sets the refresh token repository for the OIDC handler.
@@ -279,6 +285,8 @@ func (h *OIDCHandler) Callback(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/login?error="+err.Error())
 		return
 	}
+
+	h.syncTeamMemberships(ctx, user.ID, oidcUser.Groups)
 
 	// The login is not complete until a token is generated and, for CLI flows,
 	// the CLI session is updated. Default the outcome to "failure" and mark
@@ -587,6 +595,26 @@ func (h *OIDCHandler) CLIToken(c *gin.Context) {
 		"username": consumed.Username,
 		"user_id":  consumed.UserID,
 	})
+}
+
+// teamSyncTimeout bounds the OIDC team sync, so a stalled sync cannot use up
+// the budget of the later login steps (#120).
+var teamSyncTimeout = 5 * time.Second
+
+// syncTeamMemberships applies the groups claim to the team rows of the user
+// (#120). A nil list means the claim was missing: no change. A failure does not
+// block the login, because teams give no rights.
+func (h *OIDCHandler) syncTeamMemberships(ctx context.Context, userID string, groups []string) {
+	if h.teams == nil || h.cfg.GroupsClaim == "" || groups == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, teamSyncTimeout)
+	defer cancel()
+	if err := h.teams.SyncOIDCMemberships(ctx, userID, groups); err != nil {
+		slog.Error("OIDC team sync failed", "user_id", userID, "error", err)
+		return
+	}
+	slog.Info("OIDC team sync done", "user_id", userID, "groups", len(groups))
 }
 
 func (h *OIDCHandler) provisionUser(ctx context.Context, oidcUser *auth.OIDCUser) (*models.User, error) {

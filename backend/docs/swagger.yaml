@@ -230,6 +230,14 @@ definitions:
           when the instance is not stopped. A deploy or a clean clears it.
           Cleanup policies use it for the stopped_days condition.
         type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is the name of the team. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       ttl_minutes:
         type: integer
       updated_at:
@@ -536,6 +544,14 @@ definitions:
         type: string
       source_template_version:
         type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       updated_at:
         type: string
     type: object
@@ -830,6 +846,14 @@ definitions:
       published_version:
         type: string
       published_version_id:
+        type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
         type: string
       updated_at:
         type: string
@@ -1267,6 +1291,11 @@ definitions:
           and end alphanumeric, at most 50 characters). When empty, the server
           picks the first free name of <source>-copy, <source>-copy-2, ...
         type: string
+      team_id:
+        description: |-
+          TeamID is the team of the clone. Omitted: the team of the source when
+          it still exists. Empty: no team.
+        type: string
       ttl_minutes:
         description: 'TTLMinutes of the clone (0 = no expiry). Default: the TTL of
           the source.'
@@ -1323,8 +1352,22 @@ definitions:
         type: string
       stack_definition_id:
         type: string
+      team_id:
+        description: |-
+          TeamID is the team of the instance. Omitted: the team of the
+          definition, else the only team of the caller. Empty: no team.
+        type: string
       ttl_minutes:
         type: integer
+    type: object
+  handlers.createTeamRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      oidc_group:
+        type: string
     type: object
   handlers.createTemplateRequest:
     properties:
@@ -1341,6 +1384,9 @@ definitions:
       is_published:
         type: boolean
       name:
+        type: string
+      team_id:
+        description: 'TeamID is the team of the template. Omitted or empty: no team.'
         type: string
       version:
         type: string
@@ -1387,6 +1433,14 @@ definitions:
       source_template_id:
         type: string
       source_template_version:
+        type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
         type: string
       updated_at:
         type: string
@@ -1590,6 +1644,14 @@ definitions:
         type: string
       snapshot_created:
         type: boolean
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       updated_at:
         type: string
       version:
@@ -1614,6 +1676,11 @@ definitions:
       instance_description:
         type: string
       instance_name:
+        type: string
+      team_id:
+        description: |-
+          TeamID is the team of the instance and its definition. Omitted: the
+          team of the template, else the only team of the caller. Empty: no team.
         type: string
       ttl_minutes:
         type: integer
@@ -1687,6 +1754,19 @@ definitions:
         type: integer
       storage_limit:
         example: 10Gi
+        type: string
+    type: object
+  handlers.teamMember:
+    properties:
+      display_name:
+        type: string
+      managed_by_idp:
+        description: ManagedByIdP is true when the next SSO login can change this
+          row.
+        type: boolean
+      user_id:
+        type: string
+      username:
         type: string
     type: object
   handlers.templateFieldDiff:
@@ -1786,6 +1866,15 @@ definitions:
           type: string
         type: array
     type: object
+  handlers.updateTeamRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      oidc_group:
+        type: string
+    type: object
   handlers.updateTemplateRequest:
     properties:
       category:
@@ -1795,6 +1884,9 @@ definitions:
       description:
         type: string
       name:
+        type: string
+      team_id:
+        description: 'TeamID: missing or null keeps the team, "" clears it.'
         type: string
       version:
         type: string
@@ -2765,6 +2857,14 @@ definitions:
         type: string
       source_template_version:
         type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       updated_at:
         type: string
     type: object
@@ -2836,6 +2936,14 @@ definitions:
           when the instance is not stopped. A deploy or a clean clears it.
           Cleanup policies use it for the stopped_days condition.
         type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is the name of the team. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       ttl_minutes:
         type: integer
       updated_at:
@@ -2873,9 +2981,36 @@ definitions:
           the owner no longer exists (for example, after a delete).
         readOnly: true
         type: string
+      team_id:
+        type: string
+      team_name:
+        description: |-
+          TeamName is computed, not stored. Omitted when team_id is empty or the
+          team no longer exists.
+        readOnly: true
+        type: string
       updated_at:
         type: string
       version:
+        type: string
+    type: object
+  models.Team:
+    properties:
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      oidc_group:
+        description: |-
+          OIDCGroup is the identity-provider group that maps to the team. NULL
+          means no mapping. The unique index lets one group map to one team;
+          MySQL allows many NULLs in it.
+        type: string
+      updated_at:
         type: string
     type: object
   models.TemplateChartConfig:
@@ -5779,9 +5914,9 @@ paths:
   /api/v1/stack-definitions:
     get:
       description: |-
-        List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.
-        owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).
-        The list is paged (default pageSize 25); with owner=me or name the total is the real number of matches, not the page size.
+        List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.
+        owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).
+        The list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.
       parameters:
       - description: Filter by exact name
         in: query
@@ -5790,6 +5925,11 @@ paths:
       - description: 'Filter by owner: ''me'', a username, or a user ID'
         in: query
         name: owner
+        type: string
+      - description: Filter by team ID, or 'mine' for the teams of the authenticated
+          user
+        in: query
+        name: team
         type: string
       - description: Page number (default 1)
         in: query
@@ -5822,13 +5962,13 @@ paths:
             additionalProperties: true
             type: object
         "400":
-          description: Owner filter is too long
+          description: Owner or team filter is too long
           schema:
             additionalProperties:
               type: string
             type: object
         "401":
-          description: owner=me without an authenticated user
+          description: owner=me or team=mine without an authenticated user
           schema:
             additionalProperties:
               type: string
@@ -5845,8 +5985,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Create a new stack definition. Definition names are unique per
-        owner. Requires the devops or admin role.
+      description: |-
+        Create a new stack definition. Definition names are unique per owner. Requires the devops or admin role.
+        team_id sets the team. Omitted: the only team of the caller (no team when the caller is in none or in several). "" means no team. An unknown team_id gives 400.
       parameters:
       - description: Definition object
         in: body
@@ -5930,8 +6071,9 @@ paths:
       tags:
       - stack-definitions
     get:
-      description: Get a stack definition by ID, including its chart configurations
-        and owner_username (omitted when the owner no longer exists)
+      description: Get a stack definition by ID, including its chart configurations,
+        owner_username (omitted when the owner no longer exists) and team_name (omitted
+        when the team no longer exists)
       parameters:
       - description: Definition ID
         in: path
@@ -5957,8 +6099,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update an existing stack definition. A changed name must be unique
-        for the owner of the definition.
+      description: |-
+        Update an existing stack definition. A changed name must be unique for the owner of the definition.
+        team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
       parameters:
       - description: Definition ID
         in: path
@@ -6405,6 +6548,7 @@ paths:
       - application/json
       description: |-
         Import a stack definition from a portable JSON bundle, creating a new definition with fresh IDs. Definition names are unique per owner: when the caller already has a definition with the bundle name, the import uses "<name> (imported)", then "<name> (imported 2)", ... The response holds the final name (409 when no free name is found).
+        The new definition gets the only team of the caller (no team when the caller is in none or in several). The bundle has no team.
         definition.source_template (optional: id or name, and version) links the new definition to a template, as PUT /stack-definitions/{id}/template-link does. The import looks up the template by ID, else by name among the published templates (not case-sensitive on MySQL). When the template does not exist, is not published, the name matches more than one published template, or the version is not a published version, the import creates the definition without a link and adds a message to warnings; it does not fail.
       parameters:
       - description: Export bundle
@@ -6439,10 +6583,10 @@ paths:
     get:
       description: |-
         List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.
-        The filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.
+        The filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.
         owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.
-        The list is paged (default pageSize 25); with owner=me, following=me or name the total is the real number of matches, not the page size.
-        Each instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
+        The list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.
+        Each instance includes owner_username, definition_name, cluster_name and team_name. A field is omitted when the owner, definition, cluster or team no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
       parameters:
       - description: 'Filter by owner: ''me'', a username, or a user ID'
         in: query
@@ -6481,6 +6625,11 @@ paths:
         in: query
         name: definition_id
         type: string
+      - description: Filter by team ID, or 'mine' for the teams of the authenticated
+          user
+        in: query
+        name: team
+        type: string
       - description: 'Page number (1-based, default: 1)'
         in: query
         name: page
@@ -6506,14 +6655,15 @@ paths:
             additionalProperties: true
             type: object
         "400":
-          description: Unknown status, a following value other than me, or a filter
-            value that is too long
+          description: 'Unknown status, a following value other than me, or a filter
+            value that is too long (team: more than 36 characters)'
           schema:
             additionalProperties:
               type: string
             type: object
         "401":
-          description: owner=me or following=me without an authenticated user
+          description: owner=me, following=me or team=mine without an authenticated
+            user
           schema:
             additionalProperties:
               type: string
@@ -6533,6 +6683,7 @@ paths:
       description: |-
         Create a new stack instance from a definition.
         The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
+        team_id sets the team. Omitted: the team of the definition when it still exists, else the only team of the caller (no team when the caller is in none or in several). "" means no team. An unknown team_id gives 400.
         Expiry: ttl_minutes counts from the deploy (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry). expires_at (RFC 3339 with a time zone) is a fixed stop time instead: ttl_minutes becomes 0, and a deploy keeps the stop time. expires_at must be in the future and not later than now + MAX_INSTANCE_TTL_DAYS (default 30). A TTL above that limit, or expires_at together with ttl_minutes, gives 400.
       parameters:
       - description: Instance object
@@ -6549,8 +6700,8 @@ paths:
           schema:
             $ref: '#/definitions/models.StackInstance'
         "400":
-          description: Invalid body, or name is not a DNS label (lowercase a-z, 0-9,
-            '-', start and end alphanumeric, at most 50 characters)
+          description: Invalid body, unknown team_id, or name is not a DNS label (lowercase
+            a-z, 0-9, '-', start and end alphanumeric, at most 50 characters)
           schema:
             additionalProperties:
               type: string
@@ -6662,9 +6813,9 @@ paths:
         values come from a successful rollback and the stored overrides produce different
         values: the next deploy undoes the rollback. Only this endpoint computes values_drift,
         following (the caller follows the instance) and follower_count; list responses
-        omit them. owner_username, definition_name and cluster_name are omitted when
-        the owner, definition or cluster no longer exists; cluster_name is also omitted
-        when cluster_id is empty (older instances).'
+        omit them. owner_username, definition_name, cluster_name and team_name are
+        omitted when the owner, definition, cluster or team no longer exists; cluster_name
+        is also omitted when cluster_id is empty (older instances).'
       parameters:
       - description: Instance ID
         in: path
@@ -6711,6 +6862,7 @@ paths:
       description: |-
         Update a stack instance (branch, name, etc.). A changed name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters); an unchanged name is not checked, so older instances with other names stay editable. A rename does not change the namespace. The namespace is set at create and cannot be changed: a namespace that differs from the stored one gives 400 (an unchanged value is accepted).
         ttl_minutes sets a new TTL from now (0 clears the expiry). expires_at (RFC 3339 with a time zone) sets a fixed stop time and ttl_minutes 0. Do not send both (400). The limits are the same as for create (MAX_INSTANCE_TTL_DAYS).
+        team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
       parameters:
       - description: Instance ID
         in: path
@@ -7348,6 +7500,7 @@ paths:
       description: |-
         Create a new draft stack instance as a copy of an existing one. The clone belongs to the caller and uses the cluster and definition of the source.
         It copies the TTL (unless ttl_minutes or expires_at is given; a future fixed stop time of the source is copied too), the value overrides and the branch overrides. It copies the instance quota override only when the caller owns the source or is admin or devops; for an owner without the admin or devops role only when the override stays within the cluster quota. When it is not copied for that reason (or the cluster quota lookup fails), the response has a warning and the clone uses the cluster quota.
+        team_id sets the team of the clone. Omitted: the team of the source when it still exists. "" means no team. An unknown team_id gives 400.
         The body is optional. Without a name, the server picks the first free name of <source>-copy, <source>-copy-2, ... (the namespace stack-<name>-<owner> must be free). A given name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).
         The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
       parameters:
@@ -7369,7 +7522,7 @@ paths:
           schema:
             $ref: '#/definitions/handlers.CloneInstanceResponse'
         "400":
-          description: Invalid body, name or TTL
+          description: Invalid body, name, TTL or team_id
           schema:
             additionalProperties:
               type: string
@@ -9096,17 +9249,448 @@ paths:
       summary: Get recent stack instances for the authenticated user
       tags:
       - stack-instances
+  /api/v1/teams:
+    get:
+      description: Returns all teams sorted by name. member=me returns only the teams
+        of the caller. oidc_group is returned to admins only.
+      parameters:
+      - description: Only \
+        in: query
+        name: member
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.Team'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List teams
+      tags:
+      - teams
+    post:
+      consumes:
+      - application/json
+      description: Creates a team (admin). A blank oidc_group means no mapping. Names
+        and groups are unique without case.
+      parameters:
+      - description: Team
+        in: body
+        name: team
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.createTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/models.Team'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create a team
+      tags:
+      - teams
+  /api/v1/teams/{id}:
+    delete:
+      description: Deletes a team (admin), removes its members, and clears the team
+        of the stacks, definitions and templates that use it.
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete a team
+      tags:
+      - teams
+    get:
+      description: Returns one team. oidc_group is returned to admins only.
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.Team'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get a team
+      tags:
+      - teams
+    put:
+      consumes:
+      - application/json
+      description: 'Updates a team (admin). Partial update: only the fields in the
+        body change. A blank oidc_group removes the mapping.'
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to change
+        in: body
+        name: team
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.updateTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.Team'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update a team
+      tags:
+      - teams
+  /api/v1/teams/{id}/members:
+    get:
+      description: 'Returns the members of a team (admin). managed_by_idp is true
+        when the OIDC group sync is on, the team has an oidc_group and the user signs
+        in with SSO: the next login can change that row.'
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.teamMember'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List the members of a team
+      tags:
+      - teams
+  /api/v1/teams/{id}/members/{userId}:
+    delete:
+      description: 'Removes a user from a team (admin). Idempotent: 204 when the user
+        is not a member. An admin can always remove a member; the OIDC group sync
+        adds the row again at the next login of a user who is still in the group.'
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User ID
+        in: path
+        name: userId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove a member from a team
+      tags:
+      - teams
+    put:
+      description: 'Adds a user to a team (admin). Idempotent: 204 when the user is
+        already a member. Returns 409 for an SSO user and a team with an oidc_group
+        while the OIDC group sync is on: the sync owns that membership.'
+      parameters:
+      - description: Team ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User ID
+        in: path
+        name: userId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add a member to a team
+      tags:
+      - teams
   /api/v1/templates:
     get:
       consumes:
       - application/json
       description: |-
-        List published templates for regular users, all templates for devops/admin. Includes definition_count and owner_username (omitted when the owner no longer exists). Supports server-side pagination.
+        List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
         name filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.
       parameters:
       - description: Filter by exact name
         in: query
         name: name
+        type: string
+      - description: Filter by team ID, or 'mine' for the teams of the authenticated
+          user
+        in: query
+        name: team
         type: string
       - description: Page number (default 1)
         in: query
@@ -9127,6 +9711,18 @@ paths:
           schema:
             additionalProperties: true
             type: object
+        "400":
+          description: Team filter is too long
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: team=mine without an authenticated user
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
@@ -9141,6 +9737,7 @@ paths:
       - application/json
       description: |-
         Create a new stack template (devops/admin only). May include a `charts` array to register the initial chart set in the same transaction.
+        team_id sets the team. Omitted or "": no team (a template has no default team). An unknown team_id gives 400.
         With is_published=true the template is published in the same transaction (first version snapshot; version is then required). A failed publish rolls the create back.
       parameters:
       - description: Template object (may include charts[])
@@ -9287,6 +9884,7 @@ paths:
       description: |-
         Update the working copy (draft) of a stack template (template owner or admin). Allowed while the template is published: users keep getting the latest published snapshot until the next publish.
         Partial update: only the fields in the body change. version is trimmed.
+        team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
       parameters:
       - description: Template ID
         in: path
@@ -9514,7 +10112,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Create a new draft template that is a copy of the source (devops/admin only).
+        Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.
         The body is optional. name sets the name of the clone (trimmed, same rules as create); the default is "<source name> (Copy)".
       parameters:
       - description: Template ID
@@ -9572,7 +10170,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner.
+        Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.
         A template that is not published, or has no snapshot, gives 409 "Template has no published version".
         chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
       parameters:
@@ -9707,6 +10305,7 @@ paths:
         The template content comes from the latest published snapshot, not the working copy. A template that is not published, or has no snapshot, gives 409 "Template has no published version".
         The new stack definition is owned by the instance (owner_instance_id): deleting the instance deletes the definition when no other instance uses it. The definition is named after the instance; when the caller already has a definition with that name, the name gets the suffix " (2)", " (3)", ...
         The owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.
+        team_id sets the team of the instance and its definition. Omitted: the team of the template (read from the template, not the snapshot) when it still exists, else the only team of the caller. "" means no team. An unknown team_id gives 400.
       parameters:
       - description: Template ID
         in: path

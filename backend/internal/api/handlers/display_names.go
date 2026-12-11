@@ -116,6 +116,7 @@ func (h *InstanceHandler) setInstanceNames(ctx context.Context, instances ...*mo
 		inst.DefinitionName = defNames[inst.StackDefinitionID]
 		inst.ClusterName = clusterNames[inst.ClusterID]
 	}
+	setInstanceTeamNames(ctx, h.teamRepo, instances...)
 }
 
 // setInstanceListNames is setInstanceNames for a slice of instances.
@@ -215,6 +216,30 @@ func validIDFilter(c *gin.Context, param, value string) bool {
 	}
 	c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid " + param + " filter"})
 	return false
+}
+
+// teamFilterMine selects the teams of the authenticated user in the team
+// filter.
+const teamFilterMine = "mine"
+
+// resolveTeamFilter reads the team query parameter: "mine" gives memberID
+// (the caller), another value gives teamID. A value of more than
+// maxIDFilterLength characters gives 400, "mine" without a user gives 401;
+// both write the response and return ok=false (#120).
+func resolveTeamFilter(c *gin.Context) (teamID, memberID string, ok bool) {
+	team := c.Query("team")
+	if team == teamFilterMine {
+		memberID = middleware.GetUserIDFromContext(c)
+		if memberID == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+			return "", "", false
+		}
+		return "", memberID, true
+	}
+	if !validIDFilter(c, "team", team) {
+		return "", "", false
+	}
+	return team, "", true
 }
 
 // listPagination reads page/pageSize (preferred) or the legacy limit/offset

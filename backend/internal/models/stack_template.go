@@ -14,6 +14,7 @@ type StackTemplate struct {
 	Version       string    `json:"version" gorm:"size:50"`
 	OwnerID       string    `json:"owner_id" gorm:"size:36"`
 	DefaultBranch string    `json:"default_branch" gorm:"size:255"`
+	TeamID        *string   `json:"team_id,omitempty" gorm:"size:36;index"`
 	IsPublished   bool      `json:"is_published"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -21,6 +22,19 @@ type StackTemplate struct {
 	// stored; the API sets it in list and detail responses. Omitted when
 	// the owner no longer exists (for example, after a delete).
 	OwnerUsername string `json:"owner_username,omitempty" gorm:"-" readonly:"true"`
+	// TeamName is computed, not stored. Omitted when team_id is empty or the
+	// team no longer exists.
+	TeamName string `json:"team_name,omitempty" gorm:"-" readonly:"true"`
+}
+
+// StackTemplateFilter selects the templates that ListPaged and
+// ListPublishedPaged return. An empty field does not filter.
+type StackTemplateFilter struct {
+	Name string
+	// TeamID keeps the templates of this team. TeamMemberID keeps the
+	// templates of the teams that this user belongs to (team=mine).
+	TeamID       string
+	TeamMemberID string
 }
 
 // StackTemplateRepository defines data access operations for stack templates.
@@ -33,12 +47,12 @@ type StackTemplateRepository interface {
 	Update(ctx context.Context, template *StackTemplate) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context) ([]StackTemplate, error)
-	// ListPaged returns a page of templates; a non-empty name filters by
+	// ListPaged returns a page of templates; a non-empty filter.Name filters by
 	// exact name.
-	ListPaged(ctx context.Context, limit, offset int, name string) ([]StackTemplate, int64, error)
+	ListPaged(ctx context.Context, limit, offset int, filter StackTemplateFilter) ([]StackTemplate, int64, error)
 	ListPublished(ctx context.Context) ([]StackTemplate, error)
 	// ListPublishedPaged is ListPaged for published templates only.
-	ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]StackTemplate, int64, error)
+	ListPublishedPaged(ctx context.Context, limit, offset int, filter StackTemplateFilter) ([]StackTemplate, int64, error)
 	ListByOwner(ctx context.Context, ownerID string) ([]StackTemplate, error)
 	Count(ctx context.Context) (int64, error)
 }

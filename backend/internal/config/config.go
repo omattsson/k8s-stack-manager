@@ -230,6 +230,7 @@ type OIDCConfig struct {
 	ClientSecret  string
 	RedirectURL   string
 	RoleClaim     string
+	GroupsClaim   string // empty turns the team group sync off (#120)
 	Scopes        []string
 	AdminRoles    []string
 	DevOpsRoles   []string
@@ -1068,6 +1069,7 @@ func loadOIDCConfig() OIDCConfig {
 		RedirectURL:   getEnv("OIDC_REDIRECT_URL", ""),
 		Scopes:        parseCSV(getEnv("OIDC_SCOPES", "openid,profile,email")),
 		RoleClaim:     getEnv("OIDC_ROLE_CLAIM", "roles"),
+		GroupsClaim:   strings.TrimSpace(getEnv("OIDC_GROUPS_CLAIM", "")),
 		AdminRoles:    parseCSV(getEnv("OIDC_ADMIN_ROLES", "")),
 		DevOpsRoles:   parseCSV(getEnv("OIDC_DEVOPS_ROLES", "")),
 		AutoProvision: getEnvBool("OIDC_AUTO_PROVISION", true),

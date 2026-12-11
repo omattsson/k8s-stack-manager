@@ -17,6 +17,8 @@ import (
 
 	"backend/internal/models"
 	"backend/pkg/dberrors"
+
+	"github.com/google/uuid"
 )
 
 // ---- UserRepository mock ----
@@ -382,6 +384,8 @@ type MockStackTemplateRepository struct {
 	items    map[string]*models.StackTemplate
 	err      error
 	fetchErr error
+	// teams answers the TeamMemberID filter of the paged lists.
+	teams *MockTeamRepository
 }
 
 func NewMockStackTemplateRepository() *MockStackTemplateRepository {
@@ -473,7 +477,7 @@ func (m *MockStackTemplateRepository) List(ctx context.Context) ([]models.StackT
 	return out, nil
 }
 
-func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	if err := ctxDone(ctx, "list_paged"); err != nil {
 		return nil, 0, err
 	}
@@ -484,10 +488,16 @@ func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 	}
 	all := make([]models.StackTemplate, 0, len(m.items))
 	for _, t := range m.items {
-		if name == "" || t.Name == name {
+		if (filter.Name == "" || t.Name == filter.Name) && teamMatches(m.teams, t.TeamID, filter.TeamID, filter.TeamMemberID) {
 			all = append(all, *t)
 		}
 	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID < all[j].ID
+	})
 	total := int64(len(all))
 	if offset >= len(all) {
 		return []models.StackTemplate{}, total, nil
@@ -499,7 +509,7 @@ func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 	return all, total, nil
 }
 
-func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	if err := ctxDone(ctx, "list_published_paged"); err != nil {
 		return nil, 0, err
 	}
@@ -510,10 +520,16 @@ func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, li
 	}
 	var all []models.StackTemplate
 	for _, t := range m.items {
-		if t.IsPublished && (name == "" || t.Name == name) {
+		if t.IsPublished && (filter.Name == "" || t.Name == filter.Name) && teamMatches(m.teams, t.TeamID, filter.TeamID, filter.TeamMemberID) {
 			all = append(all, *t)
 		}
 	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID < all[j].ID
+	})
 	total := int64(len(all))
 	if offset >= len(all) {
 		return []models.StackTemplate{}, total, nil
@@ -683,6 +699,8 @@ type MockStackDefinitionRepository struct {
 	fetchErr error
 	// namesCalls counts NamesByIDs calls (batch lookup checks).
 	namesCalls atomic.Int32
+	// teams answers the TeamMemberID filter of ListPaged.
+	teams *MockTeamRepository
 }
 
 func NewMockStackDefinitionRepository() *MockStackDefinitionRepository {
@@ -827,6 +845,9 @@ func (m *MockStackDefinitionRepository) ListPaged(ctx context.Context, filter mo
 			continue
 		}
 		if filter.OwnerID != "" && d.OwnerID != filter.OwnerID {
+			continue
+		}
+		if !teamMatches(m.teams, d.TeamID, filter.TeamID, filter.TeamMemberID) {
 			continue
 		}
 		all = append(all, *d)
@@ -1134,6 +1155,8 @@ type MockStackInstanceRepository struct {
 	findByIDsCalls atomic.Int32
 	// followers answers the FollowerID filter of ListPaged.
 	followers *MockInstanceFollowerRepository
+	// teams answers the TeamMemberID filter of ListPaged.
+	teams *MockTeamRepository
 }
 
 func NewMockStackInstanceRepository() *MockStackInstanceRepository {
@@ -1463,7 +1486,8 @@ func (m *MockStackInstanceRepository) ListPaged(ctx context.Context, filter mode
 	}
 	all := make([]models.StackInstance, 0, len(m.items))
 	for _, i := range m.items {
-		if !instanceMatchesFilter(i, filter) || !m.followedBy(filter.FollowerID, i.ID) {
+		if !instanceMatchesFilter(i, filter) || !m.followedBy(filter.FollowerID, i.ID) ||
+			!teamMatches(m.teams, i.TeamID, filter.TeamID, filter.TeamMemberID) {
 			continue
 		}
 		all = append(all, *i)
@@ -2851,6 +2875,255 @@ func (m *MockInstanceFollowerRepository) DeleteByUser(_ context.Context, userID 
 		delete(users, userID)
 	}
 	return nil
+}
+
+// ---- TeamRepository mock ----
+
+// MockTeamRepository is an in-memory TeamRepository. It does not check that
+// users exist.
+type MockTeamRepository struct {
+	mu      sync.RWMutex
+	teams   map[string]models.Team
+	members map[string]map[string]bool // team ID -> user IDs
+	err     error
+	// NamesCalls counts NamesByIDs calls (batch lookup checks).
+	NamesCalls atomic.Int32
+	// SyncBlock makes SyncOIDCMemberships wait for its context to end, as a
+	// stalled database would.
+	SyncBlock bool
+	// SyncCalls records the SyncOIDCMemberships calls: user ID -> groups.
+	SyncCalls []struct {
+		UserID string
+		Groups []string
+	}
+}
+
+func NewMockTeamRepository() *MockTeamRepository {
+	return &MockTeamRepository{teams: map[string]models.Team{}, members: map[string]map[string]bool{}}
+}
+
+func (m *MockTeamRepository) SetError(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
+func (m *MockTeamRepository) Create(_ context.Context, team *models.Team) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if err := m.checkTeam(team); err != nil {
+		return err
+	}
+	team.ID = uuid.New().String()
+	m.teams[team.ID] = *team
+	return nil
+}
+
+// checkTeam validates the team and rejects a name or group that another team
+// has (without case), as the GORM repository does. The caller holds m.mu.
+func (m *MockTeamRepository) checkTeam(team *models.Team) error {
+	if err := team.Validate(); err != nil {
+		return dberrors.NewDatabaseError("team", fmt.Errorf("%w: %s", dberrors.ErrValidation, err))
+	}
+	for id, t := range m.teams {
+		if id == team.ID {
+			continue
+		}
+		if strings.EqualFold(t.Name, team.Name) {
+			return models.ErrTeamNameExists
+		}
+		if team.OIDCGroup != nil && t.OIDCGroup != nil && strings.EqualFold(*t.OIDCGroup, *team.OIDCGroup) {
+			return models.ErrTeamGroupExists
+		}
+	}
+	return nil
+}
+
+func (m *MockTeamRepository) FindByID(_ context.Context, id string) (*models.Team, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	t, ok := m.teams[id]
+	if !ok {
+		return nil, dberrors.NewDatabaseError("find_team", dberrors.ErrNotFound)
+	}
+	return &t, nil
+}
+
+func (m *MockTeamRepository) Update(_ context.Context, team *models.Team) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if _, ok := m.teams[team.ID]; !ok {
+		return dberrors.NewDatabaseError("update_team", dberrors.ErrNotFound)
+	}
+	if err := m.checkTeam(team); err != nil {
+		return err
+	}
+	m.teams[team.ID] = *team
+	return nil
+}
+
+func (m *MockTeamRepository) Delete(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if _, ok := m.teams[id]; !ok {
+		return dberrors.NewDatabaseError("delete_team", dberrors.ErrNotFound)
+	}
+	delete(m.teams, id)
+	delete(m.members, id)
+	return nil
+}
+
+func (m *MockTeamRepository) List(_ context.Context) ([]models.Team, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	out := make([]models.Team, 0, len(m.teams))
+	for _, t := range m.teams {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (m *MockTeamRepository) AddMember(_ context.Context, teamID, userID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return false, m.err
+	}
+	if _, ok := m.teams[teamID]; !ok {
+		return false, dberrors.NewDatabaseError("add_team_member", dberrors.ErrNotFound)
+	}
+	if m.members[teamID] == nil {
+		m.members[teamID] = map[string]bool{}
+	}
+	changed := !m.members[teamID][userID]
+	m.members[teamID][userID] = true
+	return changed, nil
+}
+
+func (m *MockTeamRepository) RemoveMember(_ context.Context, teamID, userID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return false, m.err
+	}
+	changed := m.members[teamID][userID]
+	delete(m.members[teamID], userID)
+	return changed, nil
+}
+
+func (m *MockTeamRepository) ListMemberIDs(_ context.Context, teamID string) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	ids := []string{}
+	for id := range m.members[teamID] {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func (m *MockTeamRepository) ListTeamIDsByUser(_ context.Context, userID string) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	ids := []string{}
+	for teamID, users := range m.members {
+		if users[userID] {
+			ids = append(ids, teamID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func (m *MockTeamRepository) NamesByIDs(_ context.Context, ids []string) (map[string]string, error) {
+	m.NamesCalls.Add(1)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	out := map[string]string{}
+	for _, id := range ids {
+		if t, ok := m.teams[id]; ok {
+			out[id] = t.Name
+		}
+	}
+	return out, nil
+}
+
+func (m *MockTeamRepository) SyncOIDCMemberships(ctx context.Context, userID string, groups []string) error {
+	if m.SyncBlock {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.SyncCalls = append(m.SyncCalls, struct {
+		UserID string
+		Groups []string
+	}{userID, groups})
+	if m.err != nil {
+		return m.err
+	}
+	for id, t := range m.teams {
+		if t.OIDCGroup == nil {
+			continue
+		}
+		wanted := false
+		for _, g := range groups {
+			wanted = wanted || strings.EqualFold(g, *t.OIDCGroup)
+		}
+		if m.members[id] == nil {
+			m.members[id] = map[string]bool{}
+		}
+		if wanted {
+			m.members[id][userID] = true
+		} else {
+			delete(m.members[id], userID)
+		}
+	}
+	return nil
+}
+
+var _ models.TeamRepository = (*MockTeamRepository)(nil)
+
+// teamMatches applies the team and team-member filters of a list like the
+// GORM repositories. Empty filters match every row.
+func teamMatches(teams *MockTeamRepository, teamID *string, filterTeam, memberID string) bool {
+	if filterTeam != "" && (teamID == nil || *teamID != filterTeam) {
+		return false
+	}
+	if memberID == "" {
+		return true
+	}
+	if teamID == nil || teams == nil {
+		return false
+	}
+	teams.mu.RLock()
+	defer teams.mu.RUnlock()
+	return teams.members[*teamID][memberID]
 }
 
 // ---- ActionRunRepository mock ----
