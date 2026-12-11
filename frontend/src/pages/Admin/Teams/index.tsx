@@ -23,11 +23,13 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import PeopleIcon from '@mui/icons-material/People';
 import { teamService } from '../../../api/client';
 import type { Team } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
 import EmptyState from '../../../components/EmptyState';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import MembersDialog from './MembersDialog';
 import { useNotification } from '../../../context/NotificationContext';
 import { describeApiError } from '../../../utils/apiError';
 
@@ -58,6 +60,8 @@ const Teams = () => {
   // The target outlives the open flag, so the confirm text keeps the name while it fades out.
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [membersTeam, setMembersTeam] = useState<Team | null>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
   const { showSuccess, showError } = useNotification();
 
   const fetchTeams = useCallback(async () => {
@@ -159,6 +163,18 @@ const Teams = () => {
                   <TableCell>{team.description}</TableCell>
                   <TableCell>{team.oidc_group}</TableCell>
                   <TableCell align="right">
+                    <Tooltip title="Members">
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setMembersTeam(team);
+                          setMembersOpen(true);
+                        }}
+                        aria-label={`Manage members of ${team.name}`}
+                      >
+                        <PeopleIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                     <Tooltip title="Edit">
                       <IconButton size="small" onClick={() => openDialog(team)} aria-label={`Edit ${team.name}`}>
                         <EditIcon fontSize="small" />
@@ -222,6 +238,8 @@ const Teams = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <MembersDialog key={membersTeam?.id} open={membersOpen} team={membersTeam} onClose={() => setMembersOpen(false)} />
 
       <ConfirmDialog
         open={deleteOpen}

@@ -11,10 +11,14 @@ vi.mock('../../../../api/client', () => ({
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    listMembers: vi.fn(),
+  },
+  userService: {
+    list: vi.fn(),
   },
 }));
 
-import { teamService } from '../../../../api/client';
+import { teamService, userService } from '../../../../api/client';
 
 const mocked = teamService as unknown as Record<string, ReturnType<typeof vi.fn>>;
 
@@ -46,6 +50,8 @@ describe('Teams admin page', () => {
     mocked.create.mockResolvedValue(teams[0]);
     mocked.update.mockResolvedValue(teams[0]);
     mocked.delete.mockResolvedValue(undefined);
+    mocked.listMembers.mockResolvedValue([]);
+    (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -246,5 +252,31 @@ describe('Teams admin page', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(mocked.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('opens the members of a team', async () => {
+    renderPage();
+    await screen.findByText('Payments');
+    await userEvent.click(screen.getByRole('button', { name: 'Manage members of Payments' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Members of Payments' })).toBeInTheDocument();
+    await waitFor(() => expect(mocked.listMembers).toHaveBeenCalledWith('t1'));
+  });
+
+  it('does not show the members of the last team for another team', async () => {
+    mocked.listMembers.mockResolvedValueOnce([
+      { user_id: 'u1', username: 'alice', display_name: 'Alice A', managed_by_idp: false },
+    ]);
+    renderPage();
+    await screen.findByText('Payments');
+    await userEvent.click(screen.getByRole('button', { name: 'Manage members of Payments' }));
+    expect(await screen.findByText('Alice A')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    mocked.listMembers.mockRejectedValueOnce(httpError(500, 'boom'));
+    await userEvent.click(screen.getByRole('button', { name: 'Manage members of Search' }));
+    expect(await screen.findByText(/Failed to load the members/)).toBeInTheDocument();
+    expect(screen.queryByText('Alice A')).not.toBeInTheDocument();
   });
 });
