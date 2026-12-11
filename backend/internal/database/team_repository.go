@@ -62,8 +62,8 @@ func teamWriteError(op string, err error) error {
 	case errors.Is(err, models.ErrTeamNameExists) || errors.Is(err, models.ErrTeamGroupExists):
 		return err
 	case isDuplicateKeyError(err):
-		// MySQL names the index, SQLite the column; the message also echoes the value.
-		if msg := err.Error(); strings.Contains(msg, "idx_teams_oidc_group") || strings.Contains(msg, "teams.oidc_group") {
+		// The message ends with the MySQL index or the SQLite column; it also echoes the value.
+		if msg := strings.TrimSuffix(err.Error(), "'"); strings.HasSuffix(msg, "idx_teams_oidc_group") || strings.HasSuffix(msg, "teams.oidc_group") {
 			return models.ErrTeamGroupExists
 		}
 		return models.ErrTeamNameExists
@@ -104,8 +104,11 @@ func (r *GORMTeamRepository) Update(ctx context.Context, team *models.Team) erro
 		return dberrors.NewDatabaseError("update_team", fmt.Errorf("%w: %s", dberrors.ErrValidation, err))
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// FOR UPDATE: a delete that commits after this read would leave the
+		// UPDATE with 0 rows, which a plain re-read cannot see (repeatable read).
 		var ids []string
-		if err := tx.Model(&models.Team{}).Where("id = ?", team.ID).Pluck("id", &ids).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Model(&models.Team{}).Where("id = ?", team.ID).Pluck("id", &ids).Error; err != nil {
 			return err
 		}
 		if len(ids) == 0 {
@@ -115,23 +118,12 @@ func (r *GORMTeamRepository) Update(ctx context.Context, team *models.Team) erro
 			return err
 		}
 		team.UpdatedAt = time.Now().UTC()
-		res := tx.Model(&models.Team{}).Where("id = ?", team.ID).Updates(map[string]interface{}{
+		return tx.Model(&models.Team{}).Where("id = ?", team.ID).Updates(map[string]interface{}{
 			"name":        team.Name,
 			"description": team.Description,
 			"oidc_group":  team.OIDCGroup,
 			"updated_at":  team.UpdatedAt,
-		})
-		if res.Error != nil || res.RowsAffected > 0 {
-			return res.Error
-		}
-		// MySQL counts changed rows, not matched rows: 0 can also mean "no change".
-		if err := tx.Model(&models.Team{}).Where("id = ?", team.ID).Pluck("id", &ids).Error; err != nil {
-			return err
-		}
-		if len(ids) == 0 {
-			return dberrors.NewDatabaseError("update_team", dberrors.ErrNotFound)
-		}
-		return nil
+		}).Error
 	})
 	if errors.Is(err, dberrors.ErrNotFound) {
 		return err

@@ -324,6 +324,7 @@ func TestTeamWriteError_ClassifiesByIndex(t *testing.T) {
 		want error
 	}{
 		{"mysql name index, value contains oidc_group", &mysql.MySQLError{Number: mysqlErrDuplicateEntry, Message: "Duplicate entry 'my oidc_group' for key 'teams.idx_teams_name'"}, models.ErrTeamNameExists},
+		{"mysql name index, value contains the group index name", &mysql.MySQLError{Number: mysqlErrDuplicateEntry, Message: "Duplicate entry 'idx_teams_oidc_group' for key 'teams.idx_teams_name'"}, models.ErrTeamNameExists},
 		{"mysql group index", &mysql.MySQLError{Number: mysqlErrDuplicateEntry, Message: "Duplicate entry 'group-a' for key 'teams.idx_teams_oidc_group'"}, models.ErrTeamGroupExists},
 		{"sqlite name", errors.New("UNIQUE constraint failed: teams.name"), models.ErrTeamNameExists},
 		{"sqlite group", errors.New("UNIQUE constraint failed: teams.oidc_group"), models.ErrTeamGroupExists},
@@ -334,18 +335,4 @@ func TestTeamWriteError_ClassifiesByIndex(t *testing.T) {
 			assert.ErrorIs(t, teamWriteError("op", tt.err), tt.want)
 		})
 	}
-}
-
-func TestGORMTeamRepository_UpdateOfDeletedTeamIsNotFound(t *testing.T) {
-	t.Parallel()
-	db := setupTestDBWithAllTables(t)
-	r := NewGORMTeamRepository(db)
-	team := newTeam(t, r, "gone", "")
-	// A delete that commits after the existence check leaves the UPDATE with 0 rows.
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:delete_team_first", func(tx *gorm.DB) {
-		tx.Exec("DELETE FROM teams WHERE id = ?", team.ID)
-	}))
-	team.Name = "renamed"
-	err := r.Update(context.Background(), team)
-	assert.ErrorIs(t, err, dberrors.ErrNotFound)
 }

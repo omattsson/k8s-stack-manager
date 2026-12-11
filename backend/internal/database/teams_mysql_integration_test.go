@@ -178,3 +178,32 @@ func TestDatabaseMySQL_TeamFilter(t *testing.T) {
 	require.Len(t, gotT, 1)
 	require.NotNil(t, gotT[0].TeamID)
 }
+
+// TestDatabaseMySQL_TeamUpdateDuringDelete checks that Update reports not
+// found when a delete of the team commits while Update runs.
+func TestDatabaseMySQL_TeamUpdateDuringDelete(t *testing.T) {
+	db := setupMySQLTestDB(t)
+	r := NewGORMTeamRepository(db)
+	team := newTeam(t, r, "Doomed", "")
+
+	del := db.Begin()
+	require.NoError(t, del.Exec("DELETE FROM teams WHERE id = ?", team.ID).Error)
+	done := make(chan error, 1)
+	go func() {
+		team.Name = "Renamed"
+		done <- r.Update(context.Background(), team)
+	}()
+	require.Eventually(t, func() bool { // commit only once Update waits on the row lock
+		var waiting int64
+		db.Raw("SELECT COUNT(*) FROM performance_schema.data_lock_waits").Scan(&waiting)
+		return waiting > 0
+	}, 10*time.Second, 20*time.Millisecond)
+	require.NoError(t, del.Commit().Error)
+
+	select {
+	case err := <-done:
+		assert.ErrorIs(t, err, dberrors.ErrNotFound)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Update did not return")
+	}
+}

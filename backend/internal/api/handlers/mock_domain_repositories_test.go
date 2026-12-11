@@ -2915,7 +2915,7 @@ func (m *MockTeamRepository) Create(_ context.Context, team *models.Team) error 
 // has (without case), as the GORM repository does. The caller holds m.mu.
 func (m *MockTeamRepository) checkTeam(team *models.Team) error {
 	if err := team.Validate(); err != nil {
-		return err
+		return dberrors.NewDatabaseError("team", fmt.Errorf("%w: %s", dberrors.ErrValidation, err))
 	}
 	for id, t := range m.teams {
 		if id == team.ID {
