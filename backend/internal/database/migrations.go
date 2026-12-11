@@ -1143,6 +1143,11 @@ func (d *Database) AutoMigrate() error {
 	// imageDigest template function rendered in a deploy (#811).
 	migrator.AddMigration(deployLogImageDigestsMigration())
 
+	// Migrations 70 and 71: teams, team_members and the nullable team_id of
+	// stack instances, definitions and templates (#120).
+	migrator.AddMigration(createTeamsMigration())
+	migrator.AddMigration(addTeamIDMigration())
+
 	// Run migrations
 	if err := migrator.MigrateUp(); err != nil {
 		return err
@@ -2213,6 +2218,81 @@ func deployLogImageDigestsMigration() schema.Migration {
 			m := tx.Migrator()
 			if m.HasTable(&models.DeploymentLog{}) && m.HasColumn(&models.DeploymentLog{}, "ImageDigests") {
 				return m.DropColumn(&models.DeploymentLog{}, "ImageDigests")
+			}
+			return nil
+		},
+	}
+}
+
+// createTeamsMigration is migration 70. It creates teams (unique name and
+// unique oidc_group) and team_members (primary key (team_id, user_id), index
+// on user_id). Up and Down are idempotent (#120).
+func createTeamsMigration() schema.Migration {
+	return schema.Migration{
+		Version:     "20261211000070",
+		Name:        "create_teams",
+		Description: "Create teams and team_members",
+		Up: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&models.Team{}, &models.TeamMember{})
+		},
+		Down: func(tx *gorm.DB) error {
+			m := tx.Migrator()
+			for _, model := range []interface{}{&models.TeamMember{}, &models.Team{}} {
+				if m.HasTable(model) {
+					if err := m.DropTable(model); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		},
+	}
+}
+
+// addTeamIDMigration is migration 71. It adds the nullable team_id column and
+// its index to stack_instances, stack_definitions and stack_templates.
+// Existing rows get NULL. Up and Down are idempotent (#120).
+func addTeamIDMigration() schema.Migration {
+	stacks := []interface{}{&models.StackInstance{}, &models.StackDefinition{}, &models.StackTemplate{}}
+	return schema.Migration{
+		Version:     "20261211000071",
+		Name:        "add_team_id",
+		Description: "Add team_id and an index to stack_instances, stack_definitions and stack_templates",
+		Up: func(tx *gorm.DB) error {
+			m := tx.Migrator()
+			for _, model := range stacks {
+				if !m.HasTable(model) {
+					continue
+				}
+				if !m.HasColumn(model, "TeamID") {
+					if err := m.AddColumn(model, "TeamID"); err != nil {
+						return err
+					}
+				}
+				if !m.HasIndex(model, "TeamID") {
+					if err := m.CreateIndex(model, "TeamID"); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		},
+		Down: func(tx *gorm.DB) error {
+			m := tx.Migrator()
+			for _, model := range stacks {
+				if !m.HasTable(model) {
+					continue
+				}
+				if m.HasIndex(model, "TeamID") {
+					if err := m.DropIndex(model, "TeamID"); err != nil {
+						return err
+					}
+				}
+				if m.HasColumn(model, "TeamID") {
+					if err := m.DropColumn(model, "TeamID"); err != nil {
+						return err
+					}
+				}
 			}
 			return nil
 		},

@@ -14,6 +14,7 @@ type StackTemplate struct {
 	Version       string    `json:"version" gorm:"size:50"`
 	OwnerID       string    `json:"owner_id" gorm:"size:36"`
 	DefaultBranch string    `json:"default_branch" gorm:"size:255"`
+	TeamID        *string   `json:"team_id,omitempty" gorm:"size:36;index"`
 	IsPublished   bool      `json:"is_published"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -21,6 +22,9 @@ type StackTemplate struct {
 	// stored; the API sets it in list and detail responses. Omitted when
 	// the owner no longer exists (for example, after a delete).
 	OwnerUsername string `json:"owner_username,omitempty" gorm:"-" readonly:"true"`
+	// TeamName is computed, not stored. Omitted when team_id is empty or the
+	// team no longer exists.
+	TeamName string `json:"team_name,omitempty" gorm:"-" readonly:"true"`
 }
 
 // StackTemplateRepository defines data access operations for stack templates.
