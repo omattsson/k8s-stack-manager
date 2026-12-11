@@ -483,7 +483,7 @@ func (h *QuickDeployHandler) QuickDeploy(c *gin.Context) {
 		if errors.As(deployErr, &nsErr) {
 			inst.ErrorMessage = "Deployment failed: " + nsErr.Error()
 		}
-		_ = h.instanceRepo.Update(finalCtx, inst)
+		_ = h.instanceRepo.UpdateColumns(finalCtx, inst, models.InstanceLifecycleColumns...)
 	}
 
 	// 6. Audit log.

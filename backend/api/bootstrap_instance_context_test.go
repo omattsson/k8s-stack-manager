@@ -115,7 +115,7 @@ users:
 	assert.NotEmpty(t, got.ClusterID, "the instance got the default cluster")
 	listCtx := instances.ctx("List")
 	assertStartupContext(t, listCtx, start, instanceBackfillTimeout)
-	assert.Same(t, listCtx, instances.ctx("Update"), "list and update share the startup context")
+	assert.Same(t, listCtx, instances.ctx("UpdateColumns"), "list and update share the startup context")
 	assert.Same(t, listCtx, clusters.ctx("List"), "the cluster check uses the startup context")
 	assert.Same(t, listCtx, clusters.ctx("Create"), "the cluster create uses the startup context")
 }

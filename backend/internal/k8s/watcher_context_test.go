@@ -87,7 +87,7 @@ func TestWatcherPoll_UsesPollContext(t *testing.T) {
 		write string
 		repo  func() (models.StackInstanceRepository, *ctxMarks, func() string)
 	}{
-		{name: "plain update", write: "Update", repo: func() (models.StackInstanceRepository, *ctxMarks, func() string) {
+		{name: "plain update", write: "UpdateColumns", repo: func() (models.StackInstanceRepository, *ctxMarks, func() string) {
 			r := &recordingRepo{mockInstanceRepo: newMockInstanceRepo()}
 			return r, &r.marks, func() string { return r.getStatus("inst-poll") }
 		}},

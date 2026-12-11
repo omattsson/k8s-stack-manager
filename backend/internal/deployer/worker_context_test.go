@@ -215,7 +215,7 @@ func TestExpiryStopper_UsesWorkerContext(t *testing.T) {
 
 	require.NoError(t, NewExpiryStopper(mgr, defRepo, ccRepo).StopInstance(markedCtx(), inst))
 
-	v, ok := instances.get("Update")
+	v, ok := instances.get("UpdateColumns")
 	require.True(t, ok)
 	assert.Equal(t, "caller", v, "the stop start writes with the worker context")
 }

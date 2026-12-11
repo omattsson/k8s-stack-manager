@@ -154,7 +154,7 @@ func TestReaper_UsesWorkerContext(t *testing.T) {
 					_, ok := stopper.marker()
 					return ok
 				}
-				_, ok := repo.marker("Update")
+				_, ok := repo.marker("UpdateColumns")
 				return ok
 			})
 
@@ -166,8 +166,8 @@ func TestReaper_UsesWorkerContext(t *testing.T) {
 				assert.Equal(t, "worker", v, "StopInstance gets the worker context")
 				return
 			}
-			v, _ = repo.marker("Update")
-			assert.Equal(t, "worker", v, "Update runs with the worker context")
+			v, _ = repo.marker("UpdateColumns")
+			assert.Equal(t, "worker", v, "UpdateColumns runs with the worker context")
 		})
 	}
 }

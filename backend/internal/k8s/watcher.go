@@ -383,7 +383,7 @@ func (w *Watcher) handleStatusTransition(ctx context.Context, inst *models.Stack
 			}
 			inst.Status = models.StackStatusError
 			inst.ErrorMessage = msg
-			if err := w.instanceRepo.Update(ctx, inst); err != nil {
+			if err := w.instanceRepo.UpdateColumns(ctx, inst, "status", "error_message"); err != nil {
 				slog.Error("Failed to update instance status",
 					"instance_id", inst.ID,
 					"error", err,

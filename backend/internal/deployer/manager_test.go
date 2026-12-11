@@ -29,6 +29,8 @@ type mockInstanceRepo struct {
 	mu    sync.RWMutex
 	items map[string]*models.StackInstance
 	err   error
+	// afterFind, when set, runs after each FindByID (outside the lock).
+	afterFind func()
 }
 
 func newMockInstanceRepo() *mockInstanceRepo {
@@ -54,15 +56,21 @@ func (m *mockInstanceRepo) FindByID(ctx context.Context, id string) (*models.Sta
 		return nil, err
 	}
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	if m.err != nil {
+		m.mu.RUnlock()
 		return nil, m.err
 	}
 	inst, ok := m.items[id]
 	if !ok {
+		m.mu.RUnlock()
 		return nil, errors.New("not found")
 	}
 	cp := *inst
+	hook := m.afterFind
+	m.mu.RUnlock()
+	if hook != nil {
+		hook()
+	}
 	return &cp, nil
 }
 
