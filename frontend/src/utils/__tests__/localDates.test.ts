@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { localDateString, localDayBoundary } from '../localDates';
+import { localDateString, localDayBoundary, localDaysAgo } from '../localDates';
 
 const RFC3339_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -29,6 +29,21 @@ describe('localDayBoundary', () => {
     for (const d of ['2026-03-29', '2026-10-25']) {
       const [y, m, day] = d.split('-').map(Number);
       expect(new Date(localDayBoundary(d, false)).getTime()).toBe(new Date(y, m - 1, day).getTime());
+    }
+  });
+});
+
+describe('localDaysAgo', () => {
+  it('steps back calendar days, also across a DST change', () => {
+    // Pinned zone (DST change on 2026-03-29), so a UTC runner still checks it: 7 x 24h lands on the 22nd.
+    const tz = process.env.TZ;
+    process.env.TZ = 'Europe/Stockholm';
+    try {
+      expect(localDateString(localDaysAgo(7, new Date(2026, 2, 30, 0, 30)))).toBe('2026-03-23');
+      expect(localDateString(localDaysAgo(1, new Date(2026, 0, 1, 12)))).toBe('2025-12-31');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
     }
   });
 });

@@ -26,7 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import LoadingState from '../../components/LoadingState';
 import { scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
 import { describeApiError } from '../../utils/apiError';
-import { localDateString, localDayBoundary } from '../../utils/localDates';
+import { localDateString, localDayBoundary, localDaysAgo } from '../../utils/localDates';
 
 /**
  * Filter options. They mirror KnownAuditEntityTypes and KnownAuditActions in
@@ -219,7 +219,7 @@ const AuditLog = () => {
             { label: 'Last 30 days', days: 30 },
           ].map(({ label, days }) => {
             const now = new Date();
-            const expectedStart = localDateString(new Date(now.getTime() - days * 24 * 60 * 60 * 1000));
+            const expectedStart = localDateString(localDaysAgo(days, now));
             const expectedEnd = localDateString(now);
             const isActive = startDate === expectedStart && endDate === expectedEnd;
             return (
@@ -229,7 +229,7 @@ const AuditLog = () => {
                 size="small"
                 onClick={() => {
                   const n = new Date();
-                  const s = new Date(n.getTime() - days * 24 * 60 * 60 * 1000);
+                  const s = localDaysAgo(days, n);
                   setStartDate(localDateString(s));
                   setEndDate(localDateString(n));
                   setPage(0);

@@ -5,11 +5,8 @@ export function localDateString(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/**
- * A local calendar day (YYYY-MM-DD, as a date input gives it) as RFC 3339
- * with the local offset of that moment: midnight, or the last microsecond of
- * the day when `end` is true (#865).
- */
+/** A local day (YYYY-MM-DD) as RFC 3339 with its local offset: midnight, or
+ * the last microsecond of the day when `end` is true (#865). */
 export function localDayBoundary(date: string, end: boolean): string {
   const [y, m, d] = date.split('-').map(Number);
   const at = end ? new Date(y, m - 1, d, 23, 59, 59) : new Date(y, m - 1, d);
@@ -18,4 +15,11 @@ export function localDayBoundary(date: string, end: boolean): string {
   const offset = `${sign}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
   const time = end ? '23:59:59.999999' : `${pad(at.getHours())}:00:00`;
   return `${date}T${time}${offset}`;
+}
+
+/** The same local time `days` calendar days before `from` (DST-safe). */
+export function localDaysAgo(days: number, from: Date = new Date()): Date {
+  const d = new Date(from);
+  d.setDate(d.getDate() - days);
+  return d;
 }

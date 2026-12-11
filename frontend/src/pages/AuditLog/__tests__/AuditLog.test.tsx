@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AuditLog from '../index';
-import { localDateString, localDayBoundary } from '../../../utils/localDates';
+import { localDayBoundary } from '../../../utils/localDates';
 
 vi.mock('../../../api/client', () => ({
   auditService: {
@@ -37,6 +37,7 @@ const mockAuditData = {
 describe('Audit Log Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('shows loading spinner initially', () => {
@@ -151,6 +152,9 @@ describe('Audit Log Page', () => {
   });
 
   it('applies quick date chip filter', async () => {
+    // Only Date is faked, so the chip and the test read the same clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 11, 0, 30));
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
     const user = userEvent.setup();
 
@@ -166,13 +170,11 @@ describe('Audit Log Page', () => {
 
     await user.click(screen.getByText('Last 7 days'));
 
-    const today = localDateString(new Date());
-    const weekAgo = localDateString(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
     await waitFor(() => {
       expect(auditService.list).toHaveBeenCalledWith(
         expect.objectContaining({
-          start_date: localDayBoundary(weekAgo, false),
-          end_date: localDayBoundary(today, true),
+          start_date: localDayBoundary('2026-12-04', false),
+          end_date: localDayBoundary('2026-12-11', true),
         }),
       );
     });
