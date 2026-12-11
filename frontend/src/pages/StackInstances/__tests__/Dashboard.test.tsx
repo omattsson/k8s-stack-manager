@@ -1366,11 +1366,13 @@ describe('Dashboard', () => {
         </StrictMode>
       );
       await waitFor(() => expect(answers).toHaveLength(2));
-      // The first list starts the status request.
-      await act(async () => { answers[0](list()); });
-      await waitFor(() => expect(instanceService.getStatus).toHaveBeenCalledTimes(1));
-      // The second list arrives while that request runs.
+      // The StrictMode remount made answers[0] stale; answers[1] starts the status request.
       await act(async () => { answers[1](list()); });
+      await waitFor(() => expect(instanceService.getStatus).toHaveBeenCalledTimes(1));
+      // A reload changes the list while that request runs.
+      act(() => { broadcastWs({ type: 'instance.created', payload: { instance_id: 'inst-new' } }); });
+      await waitFor(() => expect(answers).toHaveLength(3), { timeout: 3000 });
+      await act(async () => { answers[2](list()); });
       await screen.findAllByText('Health App');
       await act(async () => {
         answerStatus({ namespace: 'stack-h', status: 'degraded', charts: [], last_checked: '2026-01-01T00:00:00Z' });
@@ -1873,6 +1875,33 @@ describe('Dashboard', () => {
       expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
       await act(async () => { resolveAll([otherStack]); });
       expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      await expectPressed('Following');
+    });
+
+    it('a late first load from a StrictMode remount does not replace a chip choice', async () => {
+      const user = userEvent.setup();
+      let resolveFirst: (rows: unknown[]) => void = () => {};
+      let calls = 0;
+      listAll().mockImplementation((p: ListParams) => {
+        calls += 1;
+        if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
+        return Promise.resolve(p?.owner ? [myStack] : p?.following ? [followedStack] : []);
+      });
+      render(
+        <StrictMode>
+          <MemoryRouter initialEntries={['/']}>
+            <NotificationProvider>
+              <Dashboard />
+              <LocationProbe />
+            </NotificationProvider>
+          </MemoryRouter>
+        </StrictMode>
+      );
+      await expectPressed('Mine');
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+      await act(async () => { resolveFirst([myStack]); });
+      expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
       await expectPressed('Following');
     });
 

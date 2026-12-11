@@ -368,6 +368,8 @@ const Dashboard = () => {
       }
       return ['all', await instanceService.listAll()];
     };
+    // A StrictMode remount bumps the sequence; drop the older answer then.
+    const seq = ++loadSeqRef.current;
     const fetchData = async () => {
       try {
         const [[resolved, instData], clsData, tmplData, favData] = await Promise.all([
@@ -376,6 +378,7 @@ const Dashboard = () => {
           templateService.list().catch(() => [] as StackTemplate[]),
           favoriteService.list().catch(() => null),
         ]);
+        if (seq !== loadSeqRef.current) return;
         scopeRef.current = resolved;
         setScope(resolved);
         if (!instData || (resolved === 'favorites' && !favData)) {
@@ -388,10 +391,12 @@ const Dashboard = () => {
         setTemplates(tmplData || []);
         setFavorites(favData || []);
       } catch {
-        setError('Failed to load stack instances');
+        if (seq === loadSeqRef.current) setError('Failed to load stack instances');
       } finally {
-        setLoading(false);
-        endScopeLoad();
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+          endScopeLoad();
+        }
       }
     };
     fetchData();
