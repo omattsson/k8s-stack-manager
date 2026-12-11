@@ -37,6 +37,7 @@ import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import MonitorHeartOutlined from '@mui/icons-material/MonitorHeartOutlined';
 import BarChartOutlined from '@mui/icons-material/BarChartOutlined';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
+import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import DeleteSweepOutlined from '@mui/icons-material/DeleteSweepOutlined';
 import CloudOutlined from '@mui/icons-material/CloudOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
@@ -76,6 +77,7 @@ const operationsNav: NavItem[] = [
 
 const adminNav: NavItem[] = [
   { label: 'Users', path: '/admin/users', icon: <PeopleOutlined /> },
+  { label: 'Teams', path: '/admin/teams', icon: <GroupsOutlined /> },
   { label: 'Orphaned NS', path: '/admin/orphaned-namespaces', icon: <DeleteSweepOutlined /> },
   { label: 'Clusters', path: '/admin/clusters', icon: <CloudOutlined /> },
   { label: 'Shared Values', path: '/admin/shared-values', icon: <TuneOutlined /> },

@@ -1714,6 +1714,68 @@ describe('teamService', () => {
     expect(api.get).toHaveBeenCalledWith('/api/v1/teams', { params: { member: 'me' } });
     expect(result).toEqual(teams);
   });
+
+  it('list sends GET /api/v1/teams', async () => {
+    const teams = [{ id: 't1', name: 'Team A', description: '', created_at: '', updated_at: '' }];
+    mockApi.get.mockResolvedValueOnce(mockResponse(teams));
+
+    const result = await teamService.list();
+
+    expect(mockApi.get).toHaveBeenCalledWith('/api/v1/teams');
+    expect(result).toEqual(teams);
+  });
+
+  it('create sends POST /api/v1/teams with the body', async () => {
+    const body = { name: 'Team A', description: 'd', oidc_group: 'grp' };
+    mockApi.post.mockResolvedValueOnce(mockResponse({ id: 't1', ...body }));
+
+    const result = await teamService.create(body);
+
+    expect(mockApi.post).toHaveBeenCalledWith('/api/v1/teams', body);
+    expect(result).toEqual({ id: 't1', ...body });
+  });
+
+  it('update sends PUT /api/v1/teams/:id with the body', async () => {
+    mockApi.put.mockResolvedValueOnce(mockResponse({ id: 't/1', name: 'B' }));
+
+    await teamService.update('t/1', { oidc_group: '' });
+
+    expect(mockApi.put).toHaveBeenCalledWith('/api/v1/teams/t%2F1', { oidc_group: '' });
+  });
+
+  it('delete sends DELETE /api/v1/teams/:id', async () => {
+    mockApi.delete.mockResolvedValueOnce(mockResponse(null));
+
+    await teamService.delete('t/1');
+
+    expect(mockApi.delete).toHaveBeenCalledWith('/api/v1/teams/t%2F1');
+  });
+
+  it('listMembers sends GET /api/v1/teams/:id/members', async () => {
+    const members = [{ user_id: 'u1', username: 'alice', display_name: 'Alice', managed_by_idp: false }];
+    mockApi.get.mockResolvedValueOnce(mockResponse(members));
+
+    const result = await teamService.listMembers('t/1');
+
+    expect(mockApi.get).toHaveBeenCalledWith('/api/v1/teams/t%2F1/members');
+    expect(result).toEqual(members);
+  });
+
+  it('addMember sends PUT /api/v1/teams/:id/members/:userId', async () => {
+    mockApi.put.mockResolvedValueOnce(mockResponse(null));
+
+    await teamService.addMember('t/1', 'u/1');
+
+    expect(mockApi.put).toHaveBeenCalledWith('/api/v1/teams/t%2F1/members/u%2F1');
+  });
+
+  it('removeMember sends DELETE /api/v1/teams/:id/members/:userId', async () => {
+    mockApi.delete.mockResolvedValueOnce(mockResponse(null));
+
+    await teamService.removeMember('t/1', 'u/1');
+
+    expect(mockApi.delete).toHaveBeenCalledWith('/api/v1/teams/t%2F1/members/u%2F1');
+  });
 });
 
 // ---------------------------------------------------------------------------

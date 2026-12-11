@@ -65,6 +65,7 @@ frontend/
 | `/admin/cluster-health` | Cluster health dashboard | `devops` |
 | `/admin/notification-channels` | Notification channels | `devops` |
 | `/admin/users` | User management | `admin` |
+| `/admin/teams` | Team management and members | `admin` |
 | `/admin/clusters` | Cluster management | `admin` |
 | `/admin/shared-values` | Per-cluster shared Helm values | `admin` |
 | `/admin/cleanup-policies` | Cleanup policy editor | `admin` |
@@ -94,7 +95,7 @@ All services are in `src/api/client.ts`. Each service and method has a TSDoc com
 | `notificationService` | list, countUnread, markAsRead, markAllAsRead, getPreferences, updatePreferences |
 | `notificationChannelService` | list, create, get, update, delete, getSubscriptions, updateSubscriptions, test, deliveryLogs, eventTypes |
 | `favoriteService` | list, add, remove, check |
-| `teamService` | listMine |
+| `teamService` | list, listMine, create, update, delete, listMembers, addMember, removeMember |
 | `analyticsService` | getOverview, getTemplateStats, getUserStats |
 | `dashboardService` | getOverview |
 
