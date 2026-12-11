@@ -143,10 +143,11 @@ The instance **status** is one of `draft`, `queued`, `deploying`, `stabilizing`,
 - `cluster_id`, `definition_id`: an ID.
 - `owner`: `me` (you), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown owner gives an empty list.
 - `name`: the exact instance name.
+- `following`: only `me`. It gives the instances that you follow. Another value gives 400.
 
 `GET /stack-definitions` accepts `owner` and `name` in the same way.
 
-Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). With `owner=me` or `name`, `total` is the real number of matches, not the page size.
+Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). With `owner=me`, `following=me` or `name`, `total` is the real number of matches, not the page size.
 
 **Names in responses.** Instance responses include `owner_username`, `definition_name`, and `cluster_name`. Definition and template responses include `owner_username`. The API omits a field when the owner, definition, or cluster no longer exists (for example after a delete). It also omits `cluster_name` when `cluster_id` is empty (older instances).
 

@@ -1132,6 +1132,8 @@ type MockStackInstanceRepository struct {
 	namespaceSharedErr error
 	// findByIDsCalls counts FindByIDs calls (batch lookup checks).
 	findByIDsCalls atomic.Int32
+	// followers answers the FollowerID filter of ListPaged.
+	followers *MockInstanceFollowerRepository
 }
 
 func NewMockStackInstanceRepository() *MockStackInstanceRepository {
@@ -1461,7 +1463,7 @@ func (m *MockStackInstanceRepository) ListPaged(ctx context.Context, filter mode
 	}
 	all := make([]models.StackInstance, 0, len(m.items))
 	for _, i := range m.items {
-		if !instanceMatchesFilter(i, filter) {
+		if !instanceMatchesFilter(i, filter) || !m.followedBy(filter.FollowerID, i.ID) {
 			continue
 		}
 		all = append(all, *i)
@@ -1483,6 +1485,20 @@ func (m *MockStackInstanceRepository) ListPaged(ctx context.Context, filter mode
 		all = all[:limit]
 	}
 	return all, total, nil
+}
+
+// followedBy reports whether userID follows the instance. An empty userID
+// does not filter.
+func (m *MockStackInstanceRepository) followedBy(userID, instanceID string) bool {
+	if userID == "" {
+		return true
+	}
+	if m.followers == nil {
+		return false
+	}
+	m.followers.mu.RLock()
+	defer m.followers.mu.RUnlock()
+	return m.followers.pairs[instanceID][userID]
 }
 
 // instanceMatchesFilter applies the ListPaged filter like the GORM repository.

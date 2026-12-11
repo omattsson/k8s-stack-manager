@@ -297,6 +297,9 @@ func applyInstanceFilter(q *gorm.DB, f models.StackInstanceFilter) *gorm.DB {
 	if f.OwnerID != "" {
 		q = q.Where("owner_id = ?", f.OwnerID)
 	}
+	if f.FollowerID != "" {
+		q = q.Where("id IN (SELECT instance_id FROM instance_followers WHERE user_id = ?)", f.FollowerID)
+	}
 	return q
 }
 

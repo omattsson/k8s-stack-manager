@@ -9,14 +9,20 @@ interface FavoriteButtonProps {
   entityId: string;
   size?: 'small' | 'medium';
   initialFavorited?: boolean;
+  /** Called after the server accepts a toggle, with the new state. */
+  onChange?: (favorited: boolean) => void;
 }
 
-const FavoriteButton = ({ entityType, entityId, size = 'small', initialFavorited }: FavoriteButtonProps) => {
+const FavoriteButton = ({ entityType, entityId, size = 'small', initialFavorited, onChange }: FavoriteButtonProps) => {
   const [isFavorite, setIsFavorite] = useState(initialFavorited ?? false);
   const [loading, setLoading] = useState(initialFavorited === undefined);
 
   useEffect(() => {
-    if (initialFavorited !== undefined) return;
+    if (initialFavorited !== undefined) {
+      setIsFavorite(initialFavorited);
+      setLoading(false);
+      return;
+    }
     // Reset state when entity changes to avoid showing stale values
     setLoading(true);
     setIsFavorite(false);
@@ -38,19 +44,20 @@ const FavoriteButton = ({ entityType, entityId, size = 'small', initialFavorited
   const handleToggle = async (e: MouseEvent) => {
     e.stopPropagation();
     setLoading(true);
+    const next = !isFavorite;
     try {
-      if (isFavorite) {
-        await favoriteService.remove(entityType, entityId);
-        setIsFavorite(false);
-      } else {
+      if (next) {
         await favoriteService.add(entityType, entityId);
-        setIsFavorite(true);
+      } else {
+        await favoriteService.remove(entityType, entityId);
       }
+      setIsFavorite(next);
     } catch {
-      // Ignore — keep current state
+      return; // Keep the current state.
     } finally {
       setLoading(false);
     }
+    onChange?.(next);
   };
 
   return (

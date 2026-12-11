@@ -164,6 +164,8 @@ type StackInstanceFilter struct {
 	ClusterID    string
 	DefinitionID string
 	OwnerID      string
+	// FollowerID keeps the instances that this user follows.
+	FollowerID string
 }
 
 // IsValidStackStatus reports whether status is a known stack instance status.

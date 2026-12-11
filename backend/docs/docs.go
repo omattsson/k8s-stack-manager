@@ -4933,7 +4933,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-instances": {
             "get": {
-                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id and owner combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
+                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me, following=me or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
                 "produces": [
                     "application/json"
                 ],
@@ -4946,6 +4946,15 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by owner: 'me', a username, or a user ID",
                         "name": "owner",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "me"
+                        ],
+                        "type": "string",
+                        "description": "Only the instances that the authenticated user follows",
+                        "name": "following",
                         "in": "query"
                     },
                     {
@@ -5018,7 +5027,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Unknown status, or a filter value that is too long",
+                        "description": "Unknown status, a following value other than me, or a filter value that is too long",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -5027,7 +5036,7 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "owner=me without an authenticated user",
+                        "description": "owner=me or following=me without an authenticated user",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {

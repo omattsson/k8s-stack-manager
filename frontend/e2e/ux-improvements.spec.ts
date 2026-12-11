@@ -77,14 +77,6 @@ const mockDefinitions = [
 async function mockDashboardAPIs(page: Page) {
   await mockListAPI(page, '/api/v1/stack-instances', mockInstances);
 
-  await page.route('**/api/v1/stack-instances/recent', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(mockInstances.slice(0, 2)),
-    }),
-  );
-
   await page.route('**/api/v1/favorites', (route) =>
     route.fulfill({
       status: 200,

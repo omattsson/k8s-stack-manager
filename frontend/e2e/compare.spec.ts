@@ -82,15 +82,6 @@ async function mockCompareAPIs(
 ) {
   await mockListAPI(page, '/api/v1/stack-instances', mockInstances);
 
-  // Also mock the recent endpoint so Dashboard doesn't interfere
-  await page.route('**/api/v1/stack-instances/recent', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([]),
-    }),
-  );
-
   await page.route('**/api/v1/stack-instances/compare*', (route) =>
     route.fulfill({
       status: 200,

@@ -119,7 +119,7 @@ test.describe('WebSocket real-time updates', () => {
     await expect(page.getByText('Stack created')).toBeVisible({ timeout: 10_000 });
   });
 
-  test('removes a deleted stack from Recent Stacks without a reload (#781)', async ({ page }) => {
+  test('removes a deleted stack from the stack list without a reload (#781)', async ({ page }) => {
     await loginAsDevops(page);
     await page.goto('/');
     const token = await tokenFromPage(page);
@@ -133,19 +133,20 @@ test.describe('WebSocket real-time updates', () => {
         predicate: (ws) => ws.url().includes('/ws'),
         timeout: 20_000,
       });
-      const recentUrl = /\/api\/v1\/stack-instances\/recent(\?|$)/;
-      const recentResponse = page.waitForResponse((r) => recentUrl.test(r.url()));
-      await page.goto('/');
-      const recent = page.getByRole('heading', { name: 'Recent Stacks' }).locator('..');
-      const card = recent.getByRole('link', { name: new RegExp(instName) });
+      const listUrl = /\/api\/v1\/stack-instances(\?|$)/;
+      const listResponse = page.waitForResponse((r) => listUrl.test(r.url()) && r.request().method() === 'GET');
+      await page.goto('/?scope=mine');
+      const card = page.getByRole('heading', { level: 2, name: instName });
       await expect(card).toBeVisible({ timeout: 10_000 });
       const ws = await wsPromise;
 
       // Other workers create stacks, and each create reloads the list. Serve the old
-      // recent list, so only the WebSocket handler can remove the card.
-      const staleRecent = await (await recentResponse).text();
-      await page.route(recentUrl, (route) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: staleRecent }),
+      // list, so only the WebSocket handler can remove the card.
+      const staleList = await (await listResponse).text();
+      await page.route(listUrl, (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({ status: 200, contentType: 'application/json', body: staleList })
+          : route.continue(),
       );
 
       const deletedFrame = ws.waitForEvent('framereceived', {

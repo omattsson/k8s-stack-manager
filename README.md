@@ -63,7 +63,8 @@ If you do not need the web UI, see [Headless / API-only deployment](docs/deploym
 Use the dashboard to view, search, and manage all your stack instances. You can:
 
 - Filter the list by status: `draft`, `deploying`, `stabilizing`, `running`, `partial`, `stopped`, or `error`.
-- Mark favorites with a star and see the recently used stacks.
+- Show all stacks, your own stacks (Mine), the stacks you follow, or your favorites. Mine is the default when you own a stack. The choice is kept in the URL (`?scope=`).
+- Mark favorites with a star.
 - Select instances and deploy, stop, clean, or delete up to 50 of them in one request. This needs the `devops` or `admin` role.
 
 ![Dashboard](docs/screenshots/dashboard.png)
