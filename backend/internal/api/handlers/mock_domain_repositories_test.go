@@ -2880,6 +2880,8 @@ type MockTeamRepository struct {
 	teams   map[string]models.Team
 	members map[string]map[string]bool // team ID -> user IDs
 	err     error
+	// NamesCalls counts NamesByIDs calls (batch lookup checks).
+	NamesCalls atomic.Int32
 	// SyncCalls records the SyncOIDCMemberships calls: user ID -> groups.
 	SyncCalls []struct {
 		UserID string
@@ -3047,6 +3049,7 @@ func (m *MockTeamRepository) ListTeamIDsByUser(_ context.Context, userID string)
 }
 
 func (m *MockTeamRepository) NamesByIDs(_ context.Context, ids []string) (map[string]string, error) {
+	m.NamesCalls.Add(1)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.err != nil {

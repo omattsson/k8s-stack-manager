@@ -3974,7 +3974,7 @@
         },
         "/api/v1/stack-definitions": {
             "get": {
-                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
+                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
                 "produces": [
                     "application/json"
                 ],
@@ -4070,7 +4070,7 @@
                 }
             },
             "post": {
-                "description": "Create a new stack definition. Definition names are unique per owner. Requires the devops or admin role.",
+                "description": "Create a new stack definition. Definition names are unique per owner. Requires the devops or admin role.\nteam_id sets the team. Omitted: the only team of the caller (no team when the caller is in none or in several). \"\" means no team. An unknown team_id gives 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4149,7 +4149,7 @@
         },
         "/api/v1/stack-definitions/import": {
             "post": {
-                "description": "Import a stack definition from a portable JSON bundle, creating a new definition with fresh IDs. Definition names are unique per owner: when the caller already has a definition with the bundle name, the import uses \"\u003cname\u003e (imported)\", then \"\u003cname\u003e (imported 2)\", ... The response holds the final name (409 when no free name is found).\ndefinition.source_template (optional: id or name, and version) links the new definition to a template, as PUT /stack-definitions/{id}/template-link does. The import looks up the template by ID, else by name among the published templates (not case-sensitive on MySQL). When the template does not exist, is not published, the name matches more than one published template, or the version is not a published version, the import creates the definition without a link and adds a message to warnings; it does not fail.",
+                "description": "Import a stack definition from a portable JSON bundle, creating a new definition with fresh IDs. Definition names are unique per owner: when the caller already has a definition with the bundle name, the import uses \"\u003cname\u003e (imported)\", then \"\u003cname\u003e (imported 2)\", ... The response holds the final name (409 when no free name is found).\nThe new definition gets the only team of the caller (no team when the caller is in none or in several). The bundle has no team.\ndefinition.source_template (optional: id or name, and version) links the new definition to a template, as PUT /stack-definitions/{id}/template-link does. The import looks up the template by ID, else by name among the published templates (not case-sensitive on MySQL). When the template does not exist, is not published, the name matches more than one published template, or the version is not a published version, the import creates the definition without a link and adds a message to warnings; it does not fail.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4201,7 +4201,7 @@
         },
         "/api/v1/stack-definitions/{id}": {
             "get": {
-                "description": "Get a stack definition by ID, including its chart configurations and owner_username (omitted when the owner no longer exists)",
+                "description": "Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists)",
                 "produces": [
                     "application/json"
                 ],
@@ -4237,7 +4237,7 @@
                 }
             },
             "put": {
-                "description": "Update an existing stack definition. A changed name must be unique for the owner of the definition.",
+                "description": "Update an existing stack definition. A changed name must be unique for the owner of the definition.\nteam_id: missing or null keeps the team, \"\" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 \"Unknown team_id\").",
                 "consumes": [
                     "application/json"
                 ],
@@ -4937,7 +4937,7 @@
         },
         "/api/v1/stack-instances": {
             "get": {
-                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
+                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name, cluster_name and team_name. A field is omitted when the owner, definition, cluster or team no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
                 "produces": [
                     "application/json"
                 ],
@@ -5066,7 +5066,7 @@
                 }
             },
             "post": {
-                "description": "Create a new stack instance from a definition.\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.\nExpiry: ttl_minutes counts from the deploy (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry). expires_at (RFC 3339 with a time zone) is a fixed stop time instead: ttl_minutes becomes 0, and a deploy keeps the stop time. expires_at must be in the future and not later than now + MAX_INSTANCE_TTL_DAYS (default 30). A TTL above that limit, or expires_at together with ttl_minutes, gives 400.",
+                "description": "Create a new stack instance from a definition.\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.\nteam_id sets the team. Omitted: the team of the definition when it still exists, else the only team of the caller (no team when the caller is in none or in several). \"\" means no team. An unknown team_id gives 400.\nExpiry: ttl_minutes counts from the deploy (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry). expires_at (RFC 3339 with a time zone) is a fixed stop time instead: ttl_minutes becomes 0, and a deploy keeps the stop time. expires_at must be in the future and not later than now + MAX_INSTANCE_TTL_DAYS (default 30). A TTL above that limit, or expires_at together with ttl_minutes, gives 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5096,7 +5096,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid body, or name is not a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters)",
+                        "description": "Invalid body, unknown team_id, or name is not a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -5513,7 +5513,7 @@
         },
         "/api/v1/stack-instances/{id}": {
             "get": {
-                "description": "Get a stack instance by ID. values_drift is true when the running values come from a successful rollback and the stored overrides produce different values: the next deploy undoes the rollback. Only this endpoint computes values_drift, following (the caller follows the instance) and follower_count; list responses omit them. owner_username, definition_name and cluster_name are omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
+                "description": "Get a stack instance by ID. values_drift is true when the running values come from a successful rollback and the stored overrides produce different values: the next deploy undoes the rollback. Only this endpoint computes values_drift, following (the caller follows the instance) and follower_count; list responses omit them. owner_username, definition_name, cluster_name and team_name are omitted when the owner, definition, cluster or team no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
                 "produces": [
                     "application/json"
                 ],
@@ -5576,7 +5576,7 @@
                 }
             },
             "put": {
-                "description": "Update a stack instance (branch, name, etc.). A changed name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters); an unchanged name is not checked, so older instances with other names stay editable. A rename does not change the namespace. The namespace is set at create and cannot be changed: a namespace that differs from the stored one gives 400 (an unchanged value is accepted).\nttl_minutes sets a new TTL from now (0 clears the expiry). expires_at (RFC 3339 with a time zone) sets a fixed stop time and ttl_minutes 0. Do not send both (400). The limits are the same as for create (MAX_INSTANCE_TTL_DAYS).",
+                "description": "Update a stack instance (branch, name, etc.). A changed name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters); an unchanged name is not checked, so older instances with other names stay editable. A rename does not change the namespace. The namespace is set at create and cannot be changed: a namespace that differs from the stored one gives 400 (an unchanged value is accepted).\nttl_minutes sets a new TTL from now (0 clears the expiry). expires_at (RFC 3339 with a time zone) sets a fixed stop time and ttl_minutes 0. Do not send both (400). The limits are the same as for create (MAX_INSTANCE_TTL_DAYS).\nteam_id: missing or null keeps the team, \"\" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 \"Unknown team_id\").",
                 "consumes": [
                     "application/json"
                 ],
@@ -6515,7 +6515,7 @@
         },
         "/api/v1/stack-instances/{id}/clone": {
             "post": {
-                "description": "Create a new draft stack instance as a copy of an existing one. The clone belongs to the caller and uses the cluster and definition of the source.\nIt copies the TTL (unless ttl_minutes or expires_at is given; a future fixed stop time of the source is copied too), the value overrides and the branch overrides. It copies the instance quota override only when the caller owns the source or is admin or devops; for an owner without the admin or devops role only when the override stays within the cluster quota. When it is not copied for that reason (or the cluster quota lookup fails), the response has a warning and the clone uses the cluster quota.\nThe body is optional. Without a name, the server picks the first free name of \u003csource\u003e-copy, \u003csource\u003e-copy-2, ... (the namespace stack-\u003cname\u003e-\u003cowner\u003e must be free). A given name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.",
+                "description": "Create a new draft stack instance as a copy of an existing one. The clone belongs to the caller and uses the cluster and definition of the source.\nIt copies the TTL (unless ttl_minutes or expires_at is given; a future fixed stop time of the source is copied too), the value overrides and the branch overrides. It copies the instance quota override only when the caller owns the source or is admin or devops; for an owner without the admin or devops role only when the override stays within the cluster quota. When it is not copied for that reason (or the cluster quota lookup fails), the response has a warning and the clone uses the cluster quota.\nteam_id sets the team of the clone. Omitted: the team of the source when it still exists. \"\" means no team. An unknown team_id gives 400.\nThe body is optional. Without a name, the server picks the first free name of \u003csource\u003e-copy, \u003csource\u003e-copy-2, ... (the namespace stack-\u003cname\u003e-\u003cowner\u003e must be free). A given name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6551,7 +6551,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid body, name or TTL",
+                        "description": "Invalid body, name, TTL or team_id",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -9227,7 +9227,7 @@
         },
         "/api/v1/templates": {
             "get": {
-                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count and owner_username (omitted when the owner no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
+                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9305,7 +9305,7 @@
                 }
             },
             "post": {
-                "description": "Create a new stack template (devops/admin only). May include a `charts` array to register the initial chart set in the same transaction.\nWith is_published=true the template is published in the same transaction (first version snapshot; version is then required). A failed publish rolls the create back.",
+                "description": "Create a new stack template (devops/admin only). May include a `charts` array to register the initial chart set in the same transaction.\nteam_id sets the team. Omitted or \"\": no team (a template has no default team). An unknown team_id gives 400.\nWith is_published=true the template is published in the same transaction (first version snapshot; version is then required). A failed publish rolls the create back.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9624,7 +9624,7 @@
                 }
             },
             "put": {
-                "description": "Update the working copy (draft) of a stack template (template owner or admin). Allowed while the template is published: users keep getting the latest published snapshot until the next publish.\nPartial update: only the fields in the body change. version is trimmed.",
+                "description": "Update the working copy (draft) of a stack template (template owner or admin). Allowed while the template is published: users keep getting the latest published snapshot until the next publish.\nPartial update: only the fields in the body change. version is trimmed.\nteam_id: missing or null keeps the team, \"\" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 \"Unknown team_id\").",
                 "consumes": [
                     "application/json"
                 ],
@@ -10028,7 +10028,7 @@
         },
         "/api/v1/templates/{id}/clone": {
             "post": {
-                "description": "Create a new draft template that is a copy of the source (devops/admin only).\nThe body is optional. name sets the name of the clone (trimmed, same rules as create); the default is \"\u003csource name\u003e (Copy)\".",
+                "description": "Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.\nThe body is optional. name sets the name of the clone (trimmed, same rules as create); the default is \"\u003csource name\u003e (Copy)\".",
                 "consumes": [
                     "application/json"
                 ],
@@ -10113,7 +10113,7 @@
         },
         "/api/v1/templates/{id}/instantiate": {
             "post": {
-                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
+                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10298,7 +10298,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Instantiate a template, create an instance, set branch overrides, and trigger deployment in a single call.\ninstance_name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).\nExpiry: ttl_minutes (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry) or expires_at, a fixed stop time (RFC 3339 with a time zone, in the future, not later than now + MAX_INSTANCE_TTL_DAYS). Do not send both (400).\nThe template content comes from the latest published snapshot, not the working copy. A template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nThe new stack definition is owned by the instance (owner_instance_id): deleting the instance deletes the definition when no other instance uses it. The definition is named after the instance; when the caller already has a definition with that name, the name gets the suffix \" (2)\", \" (3)\", ...\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.",
+                "description": "Instantiate a template, create an instance, set branch overrides, and trigger deployment in a single call.\ninstance_name must be a DNS label (lowercase a-z, 0-9, '-', start and end alphanumeric, at most 50 characters).\nExpiry: ttl_minutes (omitted: DEFAULT_INSTANCE_TTL_MINUTES; 0: no expiry) or expires_at, a fixed stop time (RFC 3339 with a time zone, in the future, not later than now + MAX_INSTANCE_TTL_DAYS). Do not send both (400).\nThe template content comes from the latest published snapshot, not the working copy. A template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nThe new stack definition is owned by the instance (owner_instance_id): deleting the instance deletes the definition when no other instance uses it. The definition is named after the instance; when the caller already has a definition with that name, the name gets the suffix \" (2)\", \" (3)\", ...\nThe owner and the subscribed notification channels get the notification instance.created, with the caller as the trigger.\nteam_id sets the team of the instance and its definition. Omitted: the team of the template (read from the template, not the snapshot) when it still exists, else the only team of the caller. \"\" means no team. An unknown team_id gives 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13340,6 +13340,10 @@
                     "description": "Name of the clone. Must be a DNS label (lowercase a-z, 0-9, '-', start\nand end alphanumeric, at most 50 characters). When empty, the server\npicks the first free name of \u003csource\u003e-copy, \u003csource\u003e-copy-2, ...",
                     "type": "string"
                 },
+                "team_id": {
+                    "description": "TeamID is the team of the clone. Omitted: the team of the source when\nit still exists. Empty: no team.",
+                    "type": "string"
+                },
                 "ttl_minutes": {
                     "description": "TTLMinutes of the clone (0 = no expiry). Default: the TTL of the source.",
                     "type": "integer"
@@ -13413,6 +13417,10 @@
                 "stack_definition_id": {
                     "type": "string"
                 },
+                "team_id": {
+                    "description": "TeamID is the team of the instance. Omitted: the team of the\ndefinition, else the only team of the caller. Empty: no team.",
+                    "type": "string"
+                },
                 "ttl_minutes": {
                     "type": "integer"
                 }
@@ -13457,6 +13465,10 @@
                     "type": "boolean"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "team_id": {
+                    "description": "TeamID is the team of the template. Omitted or empty: no team.",
                     "type": "string"
                 },
                 "version": {
@@ -13787,6 +13799,10 @@
                 "instance_name": {
                     "type": "string"
                 },
+                "team_id": {
+                    "description": "TeamID is the team of the instance and its definition. Omitted: the\nteam of the template, else the only team of the caller. Empty: no team.",
+                    "type": "string"
+                },
                 "ttl_minutes": {
                     "type": "integer"
                 }
@@ -14074,6 +14090,10 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "team_id": {
+                    "description": "TeamID: missing or null keeps the team, \"\" clears it.",
                     "type": "string"
                 },
                 "version": {

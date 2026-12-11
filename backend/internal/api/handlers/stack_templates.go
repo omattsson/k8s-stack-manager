@@ -36,6 +36,7 @@ type TemplateHandler struct {
 	chartConfigRepo models.ChartConfigRepository
 	versionRepo     models.TemplateVersionRepository
 	userRepo        models.UserRepository
+	teamRepo        models.TeamRepository
 	txRunner        database.TxRunner
 }
 
@@ -116,7 +117,7 @@ type DefinitionWithChartsResponse struct {
 
 // ListTemplates godoc
 // @Summary     List stack templates
-// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count and owner_username (omitted when the owner no longer exists). Supports server-side pagination.
+// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
 // @Description name filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.
 // @Tags        templates
 // @Accept      json
@@ -190,6 +191,12 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 
 	usernameMap := lookupUsernames(c.Request.Context(), h.userRepo, ownerIDs)
 
+	teamPtrs := make([]*models.StackTemplate, len(templates))
+	for i := range templates {
+		teamPtrs[i] = &templates[i]
+	}
+	setTemplateTeamNames(c.Request.Context(), h.teamRepo, teamPtrs...)
+
 	items := make([]TemplateListItem, len(templates))
 	for i, t := range templates {
 		t.OwnerUsername = usernameMap[t.OwnerID]
@@ -220,11 +227,14 @@ type createTemplateRequest struct {
 	DefaultBranch string                       `json:"default_branch"`
 	IsPublished   bool                         `json:"is_published"`
 	Charts        []models.TemplateChartConfig `json:"charts"`
+	// TeamID is the team of the template. Omitted or empty: no team.
+	TeamID *string `json:"team_id"`
 }
 
 // CreateTemplate godoc
 // @Summary     Create a stack template
 // @Description Create a new stack template (devops/admin only). May include a `charts` array to register the initial chart set in the same transaction.
+// @Description team_id sets the team. Omitted or "": no team (a template has no default team). An unknown team_id gives 400.
 // @Description With is_published=true the template is published in the same transaction (first version snapshot; version is then required). A failed publish rolls the create back.
 // @Tags        templates
 // @Accept      json
@@ -259,6 +269,10 @@ func (h *TemplateHandler) CreateTemplate(c *gin.Context) {
 
 	if err := tmpl.Validate(); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var teamOK bool
+	if tmpl.TeamID, teamOK = resolveTeamID(c, h.teamRepo, req.TeamID, nil, false); !teamOK {
 		return
 	}
 
@@ -306,6 +320,7 @@ func (h *TemplateHandler) CreateTemplate(c *gin.Context) {
 			c.JSON(status, gin.H{"error": message})
 			return
 		}
+		setTemplateTeamNames(c.Request.Context(), h.teamRepo, &tmpl)
 		c.JSON(http.StatusCreated, TemplateDetailResponse{StackTemplate: tmpl, Charts: []models.TemplateChartConfig{}, HasUnpublishedChanges: true})
 		return
 	}
@@ -347,6 +362,7 @@ func (h *TemplateHandler) CreateTemplate(c *gin.Context) {
 		return
 	}
 
+	setTemplateTeamNames(c.Request.Context(), h.teamRepo, &tmpl)
 	resp := TemplateDetailResponse{StackTemplate: tmpl, Charts: chartModels, HasUnpublishedChanges: true}
 	if published != nil {
 		resp.PublishedVersion = &published.Version
@@ -398,6 +414,7 @@ func (h *TemplateHandler) GetTemplate(c *gin.Context) {
 		charts = []models.TemplateChartConfig{}
 	}
 	tmpl.OwnerUsername = lookupUsernames(c.Request.Context(), h.userRepo, []string{tmpl.OwnerID})[tmpl.OwnerID]
+	setTemplateTeamNames(c.Request.Context(), h.teamRepo, tmpl)
 	resp := TemplateDetailResponse{
 		StackTemplate:         *tmpl,
 		Charts:                charts,
@@ -447,6 +464,8 @@ type updateTemplateRequest struct {
 	Category      *string `json:"category"`
 	Version       *string `json:"version"`
 	DefaultBranch *string `json:"default_branch"`
+	// TeamID: missing or null keeps the team, "" clears it.
+	TeamID *string `json:"team_id"`
 }
 
 // msgTemplateForbidden is the 403 message for template changes by a user who
@@ -485,6 +504,7 @@ func (h *TemplateHandler) findManagedTemplate(c *gin.Context) *models.StackTempl
 // @Summary     Update a stack template
 // @Description Update the working copy (draft) of a stack template (template owner or admin). Allowed while the template is published: users keep getting the latest published snapshot until the next publish.
 // @Description Partial update: only the fields in the body change. version is trimmed.
+// @Description team_id: missing or null keeps the team, "" clears it, the stored value sent back unchanged is kept, another value must be an existing team (else 400 "Unknown team_id").
 // @Tags        templates
 // @Accept      json
 // @Produce     json
@@ -510,6 +530,11 @@ func (h *TemplateHandler) UpdateTemplate(c *gin.Context) {
 		return
 	}
 
+	teamID, teamOK := updatedTeamID(c, h.teamRepo, existing.TeamID, update.TeamID)
+	if !teamOK {
+		return
+	}
+	existing.TeamID = teamID
 	if update.Name != nil {
 		existing.Name = *update.Name
 	}
@@ -545,6 +570,7 @@ func (h *TemplateHandler) UpdateTemplate(c *gin.Context) {
 	}
 	middleware.SetAuditChanges(c, auditlog.Fields(before, *existing))
 
+	setTemplateTeamNames(c.Request.Context(), h.teamRepo, existing)
 	c.JSON(http.StatusOK, existing)
 }
 
@@ -911,7 +937,7 @@ type instantiateTemplateRequest struct {
 
 // InstantiateTemplate godoc
 // @Summary     Instantiate a template
-// @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner.
+// @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.
 // @Description A template that is not published, or has no snapshot, gives 409 "Template has no published version".
 // @Description chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
 // @Tags        templates
@@ -997,6 +1023,7 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 		SourceTemplateID:      tmpl.ID,
 		SourceTemplateVersion: release.Version.Version,
 		DefaultBranch:         release.Snapshot.Template.DefaultBranch,
+		TeamID:                liveTeamID(c.Request.Context(), h.teamRepo, tmpl.TeamID),
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -1026,6 +1053,7 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 		return
 	}
 
+	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, def)
 	c.JSON(http.StatusCreated, DefinitionWithChartsResponse{
 		StackDefinition: *def,
 		Charts:          chartConfigs,
@@ -1067,7 +1095,7 @@ type cloneTemplateRequest struct {
 
 // CloneTemplate godoc
 // @Summary     Clone a stack template
-// @Description Create a new draft template that is a copy of the source (devops/admin only).
+// @Description Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.
 // @Description The body is optional. name sets the name of the clone (trimmed, same rules as create); the default is "<source name> (Copy)".
 // @Tags        templates
 // @Accept      json
@@ -1114,6 +1142,7 @@ func (h *TemplateHandler) CloneTemplate(c *gin.Context) {
 		OwnerID:       middleware.GetUserIDFromContext(c),
 		DefaultBranch: source.DefaultBranch,
 		IsPublished:   false,
+		TeamID:        liveTeamID(c.Request.Context(), h.teamRepo, source.TeamID),
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
@@ -1169,5 +1198,6 @@ func (h *TemplateHandler) CloneTemplate(c *gin.Context) {
 		return
 	}
 
+	setTemplateTeamNames(c.Request.Context(), h.teamRepo, clone)
 	c.JSON(http.StatusCreated, clone)
 }

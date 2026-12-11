@@ -116,6 +116,7 @@ func (h *InstanceHandler) setInstanceNames(ctx context.Context, instances ...*mo
 		inst.DefinitionName = defNames[inst.StackDefinitionID]
 		inst.ClusterName = clusterNames[inst.ClusterID]
 	}
+	setInstanceTeamNames(ctx, h.teamRepo, instances...)
 }
 
 // setInstanceListNames is setInstanceNames for a slice of instances.
