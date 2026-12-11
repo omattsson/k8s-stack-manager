@@ -285,6 +285,7 @@ describe('Dashboard', () => {
   });
 
   it('reloads the list for a deployment.status of an instance that is not in it', async () => {
+    localStorage.setItem('stackListScope', 'all');
     const listAll = instanceService.listAll as ReturnType<typeof vi.fn>;
     listAll
       .mockResolvedValueOnce([mockInstance({ id: 'inst-1', name: 'Old Stack' })])
@@ -344,6 +345,7 @@ describe('Dashboard', () => {
   });
 
   it('reloads the list at most once for the same unknown instance', async () => {
+    localStorage.setItem('stackListScope', 'all');
     const listAll = instanceService.listAll as ReturnType<typeof vi.fn>;
     listAll.mockResolvedValue([mockInstance({ id: 'inst-1', name: 'Only Stack' })]);
     render(
@@ -1760,7 +1762,7 @@ describe('Dashboard', () => {
       renderAt();
       await expectPressed('Mine');
       act(() => {
-        broadcastWs({ type: 'deployment.status', payload: { instance_id: 'unknown-1', status: 'deploying' } });
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'unknown-1' } });
       });
       await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(2), { timeout: 3000 });
       expect(listParams()).toEqual([{ owner: 'me' }, { owner: 'me' }]);
@@ -1884,6 +1886,64 @@ describe('Dashboard', () => {
       expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
       expect(await scopeGroup()).toBeInTheDocument();
       await expectPressed('Following');
+    });
+
+    it('the pressed chip retries after a failed load', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], following: [followedStack] });
+      renderAt();
+      await expectPressed('Mine');
+      listAll().mockRejectedValueOnce(new Error('boom'));
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      await user.click(await scopeChip('Following'));
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Failed to load stacks')).not.toBeInTheDocument();
+    });
+
+    it('the error alert has a Retry button that loads the chip again', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], following: [followedStack] });
+      renderAt();
+      await expectPressed('Mine');
+      listAll().mockRejectedValueOnce(new Error('boom'));
+      await user.click(await scopeChip('Following'));
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Failed to load stacks')).not.toBeInTheDocument();
+    });
+
+    it('ignores a status event for a stack outside Mine', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await screen.findByText('My Stack');
+      act(() => {
+        broadcastWs({ type: 'deployment.status', payload: { instance_id: 'o1', status: 'deploying' } });
+      });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(listAll()).toHaveBeenCalledTimes(1);
+    });
+
+    it('a live reload during a chip load does not replace the chip load', async () => {
+      const user = userEvent.setup();
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await screen.findByText('My Stack');
+      let resolveAll: (rows: unknown[]) => void = () => {};
+      listAll()
+        .mockImplementationOnce(() => new Promise((r) => { resolveAll = r; }))
+        .mockRejectedValueOnce(new Error('boom'));
+      await user.click(await scopeChip('All'));
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'new-1' } });
+      });
+      await new Promise((r) => setTimeout(r, 700));
+      await act(async () => { resolveAll([myStack, otherStack]); });
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+      // The deferred reload runs after the chip load and keeps the rows when it fails.
+      await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(3));
+      expect(screen.getByText('Other Stack')).toBeInTheDocument();
     });
 
     it('Favorites shows only starred stacks and loads favorites again', async () => {

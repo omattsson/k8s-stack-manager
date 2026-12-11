@@ -262,6 +262,9 @@ const Dashboard = () => {
   const scopeRef = useRef<Scope | null>(null);
   // Every load takes a number; an answer with an old number is dropped.
   const loadSeqRef = useRef(0);
+  // A live reload waits for a chip load, so it cannot cancel it.
+  const chipLoadPendingRef = useRef(false);
+  const reloadAfterChipLoadRef = useRef(false);
   const [scopeLoading, setScopeLoading] = useState(false);
   const [scopeError, setScopeError] = useState<string | null>(null);
   // Whether any stack exists, for the setup wizard; null is unknown.
@@ -311,6 +314,10 @@ const Dashboard = () => {
   const refreshInstances = useCallback(async () => {
     const target = scopeRef.current;
     if (!target) return;
+    if (chipLoadPendingRef.current) {
+      reloadAfterChipLoadRef.current = true;
+      return;
+    }
     const seq = ++loadSeqRef.current;
     try {
       const data = await instanceService.listAll(scopeFilter(target));
@@ -356,7 +363,7 @@ const Dashboard = () => {
   }, [initialScope, applyInstances]);
 
   const handleScopeChange = useCallback((next: Scope) => {
-    if (next === scopeRef.current) return;
+    if (next === scopeRef.current && !scopeError) return;
     scopeRef.current = next;
     setScope(next);
     storeScope(next);
@@ -368,7 +375,14 @@ const Dashboard = () => {
     setSelectedIds(new Set());
     setScopeError(null);
     setScopeLoading(true);
+    chipLoadPendingRef.current = true;
     const seq = ++loadSeqRef.current;
+    const settle = () => {
+      chipLoadPendingRef.current = false;
+      if (!reloadAfterChipLoadRef.current) return;
+      reloadAfterChipLoadRef.current = false;
+      void refreshInstances();
+    };
     void Promise.all([
       instanceService.listAll(scopeFilter(next)),
       // Cards remount on a scope change, so stars set since the last load must count.
@@ -380,13 +394,15 @@ const Dashboard = () => {
       if (seq !== loadSeqRef.current) return;
       if (favData) setFavorites(favData);
       applyInstances(next, data || []);
+      settle();
     }).catch(() => {
       if (seq !== loadSeqRef.current) return;
       setInstances([]);
       setScopeLoading(false);
       setScopeError('Failed to load stacks');
+      settle();
     });
-  }, [setSearchParams, applyInstances]);
+  }, [setSearchParams, applyInstances, refreshInstances, scopeError]);
 
   // IDs in the list, for the WebSocket handler: an event for an unknown
   // instance (created by another user or in another tab after the page
@@ -556,7 +572,9 @@ const Dashboard = () => {
       const payload = msg.payload as { instance_id?: string; status?: string };
       if (!payload.instance_id || !payload.status) return;
       if (!instanceIdsRef.current.has(payload.instance_id)) {
-        scheduleReload(payload.instance_id);
+        // Mine and Following load a server-side subset, so an unknown ID there is
+        // most likely another user's stack; instance.created covers new ones.
+        if (scopeRef.current && !scopeFilter(scopeRef.current)) scheduleReload(payload.instance_id);
         return;
       }
       // A deploy where only some charts succeed finishes as partial.
@@ -967,7 +985,12 @@ const Dashboard = () => {
       )}
 
       {scopeError ? (
-        <Alert severity="error">{scopeError}</Alert>
+        <Alert
+          severity="error"
+          action={scope && <Button color="inherit" size="small" onClick={() => handleScopeChange(scope)}>Retry</Button>}
+        >
+          {scopeError}
+        </Alert>
       ) : scopeLoading ? (
         <LinearProgress aria-label="Loading stacks" />
       ) : filtered.length === 0 && scopedInstances.length > 0 ? (
