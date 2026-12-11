@@ -241,7 +241,11 @@ func (h *TeamHandler) UpdateTeam(c *gin.Context) {
 		respondTeamError(c, err)
 		return
 	}
-	middleware.SetAuditChanges(c, auditlog.Fields(existing, &merged))
+	if changes := auditlog.Fields(existing, &merged); len(changes) > 0 {
+		middleware.SetAuditChanges(c, changes)
+	} else {
+		middleware.SkipAudit(c)
+	}
 	c.JSON(http.StatusOK, teamView(c, merged))
 }
 

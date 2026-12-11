@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"backend/internal/api/middleware"
 	"backend/internal/models"
@@ -422,7 +421,18 @@ func TestTeamHandler_Audit(t *testing.T) {
 		r := setupTeamRouter(teams, users, "admin-1", "admin", false, middleware.NewAuditMiddleware(rec))
 		require.Equal(t, 204, teamDo(r, "PUT", "/api/v1/teams/"+id+"/members/u-1", "").Code)    // already a member
 		require.Equal(t, 204, teamDo(r, "DELETE", "/api/v1/teams/"+id+"/members/u-9", "").Code) // not a member
-		time.Sleep(50 * time.Millisecond)
+		require.NoError(t, middleware.WaitAuditWrites(context.Background()))
+		assert.Empty(t, rec.all())
+	})
+
+	t.Run("update without a change writes no entry", func(t *testing.T) {
+		t.Parallel()
+		teams := NewMockTeamRepository()
+		id := seedTeam(t, teams, "team-a", ptr("group-a"))
+		rec := &auditRecorder{}
+		r := setupTeamRouter(teams, NewMockUserRepository(), "admin-1", "admin", false, middleware.NewAuditMiddleware(rec))
+		require.Equal(t, 200, teamDo(r, "PUT", "/api/v1/teams/"+id, `{"name":"team-a","oidc_group":" group-a "}`).Code)
+		require.NoError(t, middleware.WaitAuditWrites(context.Background()))
 		assert.Empty(t, rec.all())
 	})
 

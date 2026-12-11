@@ -683,7 +683,7 @@ func buildHandlers(
 	clusterHandler := handlers.NewClusterHandlerWithQuotas(repos.Cluster, svc.ClusterRegistry, repos.StackInstance, repos.ResourceQuota).
 		WithInstanceQuotaOverrides(repos.InstanceQuotaOverride)
 
-	// Team handler. Chunk 6 of #120 turns the OIDC group sync on.
+	// OIDC group sync stays off until OIDC_GROUPS_CLAIM is wired (#120).
 	teamHandler := handlers.NewTeamHandler(repos.Team, repos.User)
 
 	// Branch override handler.
