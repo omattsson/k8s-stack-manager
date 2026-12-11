@@ -25,6 +25,7 @@ import AuditEntryRow from '../../components/AuditHistory/AuditEntryRow';
 import { useAuth } from '../../context/AuthContext';
 import LoadingState from '../../components/LoadingState';
 import { scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
+import { describeApiError } from '../../utils/apiError';
 
 /**
  * Filter options. They mirror KnownAuditEntityTypes and KnownAuditActions in
@@ -86,8 +87,8 @@ const AuditLog = () => {
       const response = await auditService.list(filters);
       setLogs(response.data || []);
       setTotal(response.total);
-    } catch {
-      setError('Failed to load audit logs');
+    } catch (err) {
+      setError(await describeApiError(err, 'Failed to load audit logs'));
     } finally {
       setLoading(false);
     }
@@ -113,8 +114,8 @@ const AuditLog = () => {
       if (startDate) filters.start_date = startDate;
       if (endDate) filters.end_date = endDate;
       await auditService.export(filters, format);
-    } catch {
-      setError('Failed to export audit logs');
+    } catch (err) {
+      setError(await describeApiError(err, 'Failed to export audit logs'));
     }
   };
 

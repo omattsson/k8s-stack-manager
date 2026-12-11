@@ -433,3 +433,59 @@ func TestExportAuditLogs(t *testing.T) {
 		assert.Len(t, logs, 5)
 	})
 }
+
+// TestParseAuditFilters_PlainDates covers the plain dates of the date inputs (#865).
+func TestParseAuditFilters_PlainDates(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	parse := func(t *testing.T, query string) (models.AuditLogFilters, error) {
+		t.Helper()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/audit-logs?"+query, nil)
+		return parseAuditFilters(c)
+	}
+
+	t.Run("start_date is the start of the day", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "start_date=2026-12-04")
+		require.NoError(t, err)
+		require.NotNil(t, f.StartDate)
+		assert.Equal(t, time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC), *f.StartDate)
+	})
+
+	t.Run("end_date includes the whole day", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "end_date=2026-12-11")
+		require.NoError(t, err)
+		require.NotNil(t, f.EndDate)
+		assert.False(t, time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC).After(*f.EndDate), "18:00 on the To date is in range")
+		assert.True(t, time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC).After(*f.EndDate), "the next day is out of range")
+	})
+
+	t.Run("RFC3339 stays exact", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "start_date=2026-12-04T10:00:00Z&end_date=2026-12-11T12:00:00Z")
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), *f.StartDate)
+		assert.Equal(t, time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC), *f.EndDate)
+	})
+
+	t.Run("invalid date names both formats", func(t *testing.T) {
+		t.Parallel()
+		_, err := parse(t, "end_date=2026-13-01")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "YYYY-MM-DD")
+		assert.Contains(t, err.Error(), "RFC3339")
+	})
+
+	for _, path := range []string{"/api/v1/audit-logs", "/api/v1/audit-logs/export"} {
+		t.Run("plain dates give 200 on "+path, func(t *testing.T) {
+			t.Parallel()
+			router := setupAuditLogRouter(NewMockAuditLogRepository())
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path+"?start_date=2026-12-04&end_date=2026-12-11", nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+}

@@ -3894,11 +3894,11 @@ paths:
         in: query
         name: action
         type: string
-      - description: Start date (RFC3339)
+      - description: 'Start date: YYYY-MM-DD (start of the day, UTC) or RFC3339'
         in: query
         name: start_date
         type: string
-      - description: End date (RFC3339)
+      - description: 'End date: YYYY-MM-DD (whole day, UTC) or RFC3339'
         in: query
         name: end_date
         type: string
@@ -3983,11 +3983,11 @@ paths:
         in: query
         name: action
         type: string
-      - description: Start date (RFC3339)
+      - description: 'Start date: YYYY-MM-DD (start of the day, UTC) or RFC3339'
         in: query
         name: start_date
         type: string
-      - description: End date (RFC3339)
+      - description: 'End date: YYYY-MM-DD (whole day, UTC) or RFC3339'
         in: query
         name: end_date
         type: string

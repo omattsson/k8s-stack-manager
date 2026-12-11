@@ -80,6 +80,20 @@ describe('Audit Log Page', () => {
     });
   });
 
+  it('shows the server message of a failed load', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockRejectedValue({
+      response: { status: 400, data: { error: 'Invalid end_date format (use YYYY-MM-DD or RFC3339)' } },
+    });
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load audit logs (HTTP 400: Invalid end_date format (use YYYY-MM-DD or RFC3339))',
+    );
+  });
+
   it('shows empty state when no entries', async () => {
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [],

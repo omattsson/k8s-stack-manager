@@ -57,23 +57,34 @@ func parseAuditFilters(c *gin.Context) (models.AuditLogFilters, error) {
 		filters.Offset = o
 	}
 
-	if sd := c.Query("start_date"); sd != "" {
-		t, err := time.Parse(time.RFC3339, sd)
-		if err != nil {
-			return filters, fmt.Errorf("Invalid start_date format (use RFC3339)")
-		}
-		filters.StartDate = &t
+	var err error
+	if filters.StartDate, err = parseAuditDate("start_date", c.Query("start_date"), false); err != nil {
+		return filters, err
 	}
-
-	if ed := c.Query("end_date"); ed != "" {
-		t, err := time.Parse(time.RFC3339, ed)
-		if err != nil {
-			return filters, fmt.Errorf("Invalid end_date format (use RFC3339)")
-		}
-		filters.EndDate = &t
+	if filters.EndDate, err = parseAuditDate("end_date", c.Query("end_date"), true); err != nil {
+		return filters, err
 	}
 
 	return filters, nil
+}
+
+// parseAuditDate reads RFC3339 or a plain UTC date (YYYY-MM-DD, as the date
+// inputs send). A plain end date includes the whole day (#865).
+func parseAuditDate(name, value string, endOfDay bool) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return &t, nil
+	}
+	t, err := time.Parse(time.DateOnly, value)
+	if err != nil {
+		return nil, fmt.Errorf("Invalid %s format (use YYYY-MM-DD or RFC3339)", name)
+	}
+	if endOfDay {
+		t = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
+	}
+	return &t, nil
 }
 
 // ListAuditLogs godoc
@@ -88,8 +99,8 @@ func parseAuditFilters(c *gin.Context) (models.AuditLogFilters, error) {
 // @Param       entity_type query    string false "Filter by entity type"
 // @Param       entity_id   query    string false "Filter by entity ID"
 // @Param       action      query    string false "Filter by action"
-// @Param       start_date  query    string false "Start date (RFC3339)"
-// @Param       end_date    query    string false "End date (RFC3339)"
+// @Param       start_date  query    string false "Start date: YYYY-MM-DD (start of the day, UTC) or RFC3339"
+// @Param       end_date    query    string false "End date: YYYY-MM-DD (whole day, UTC) or RFC3339"
 // @Param       limit       query    int    false "Page size (default 25)"
 // @Param       offset      query    int    false "Offset (default 0)"
 // @Param       cursor      query    string false "Cursor from previous page for cursor-based pagination (overrides offset)"
@@ -135,8 +146,8 @@ func (h *AuditLogHandler) ListAuditLogs(c *gin.Context) {
 // @Param       entity_type query    string false "Filter by entity type"
 // @Param       entity_id   query    string false "Filter by entity ID"
 // @Param       action      query    string false "Filter by action"
-// @Param       start_date  query    string false "Start date (RFC3339)"
-// @Param       end_date    query    string false "End date (RFC3339)"
+// @Param       start_date  query    string false "Start date: YYYY-MM-DD (start of the day, UTC) or RFC3339"
+// @Param       end_date    query    string false "End date: YYYY-MM-DD (whole day, UTC) or RFC3339"
 // @Success     200         {file}   file
 // @Failure     400         {object} map[string]string
 // @Failure     500         {object} map[string]string
