@@ -644,7 +644,7 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 - A team name is unique (409). An `oidc_group` maps to one team only (409).
 - A team delete removes its members and clears `team_id` on stacks, definitions and templates.
 
-**Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (instantiate, clone and import accept none):
+**Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (template instantiate, template clone and definition import accept none):
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
 - Clone of a stack: the team of the source.

@@ -149,7 +149,7 @@ func extractClaimList(claims map[string]interface{}, name string) []string {
 	case []interface{}:
 		roles := make([]string, 0, len(v))
 		for _, item := range v {
-			if s, ok := item.(string); ok {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
 				roles = append(roles, s)
 			}
 		}
@@ -158,6 +158,9 @@ func extractClaimList(claims map[string]interface{}, name string) []string {
 		}
 		return roles
 	case string:
+		if strings.TrimSpace(v) == "" {
+			return nil
+		}
 		return []string{v}
 	default:
 		// Try JSON re-marshal for nested types.
