@@ -205,6 +205,35 @@ describe('Audit Log Page', () => {
     });
   });
 
+  it('exports typed dates as local day boundaries', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    (auditService.export as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
+    await user.click(screen.getByRole('button', { name: /export/i }));
+    await user.click(screen.getByText('Export as CSV'));
+
+    await waitFor(() => {
+      expect(auditService.export).toHaveBeenCalledWith(
+        expect.objectContaining({
+          start_date: expect.stringMatching(/^2026-12-04T00:00:00[+-]\d{2}:\d{2}$/),
+          end_date: expect.stringMatching(/^2026-12-11T23:59:59\.999999[+-]\d{2}:\d{2}$/),
+        }),
+        'csv',
+      );
+    });
+  });
+
   it('shows the server message of a failed export', async () => {
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
     (auditService.export as ReturnType<typeof vi.fn>).mockRejectedValue({
