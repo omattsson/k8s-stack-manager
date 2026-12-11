@@ -94,6 +94,7 @@ All services are in `src/api/client.ts`. Each service and method has a TSDoc com
 | `notificationService` | list, countUnread, markAsRead, markAllAsRead, getPreferences, updatePreferences |
 | `notificationChannelService` | list, create, get, update, delete, getSubscriptions, updateSubscriptions, test, deliveryLogs, eventTypes |
 | `favoriteService` | list, add, remove, check |
+| `teamService` | listMine |
 | `analyticsService` | getOverview, getTemplateStats, getUserStats |
 | `dashboardService` | getOverview |
 

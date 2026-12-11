@@ -34,6 +34,7 @@ import type {
   ClusterTestResult,
   ChartBranchOverride,
   UserFavorite,
+  Team,
   QuickDeployRequest,
   QuickDeployResponse,
   ClusterSummary,
@@ -172,6 +173,7 @@ async function fetchAllPages<T extends { id: string }>(url: string, params?: obj
 export interface InstanceListFilter {
   owner?: 'me';
   following?: 'me';
+  team?: 'mine';
 }
 
 /** Options of `instanceService.getDeployLogPage`. */
@@ -1052,7 +1054,7 @@ export const instanceService = {
    * Use it where the page must see every instance (client-side search and
    * filters, instance pickers). Offset paging can skip a row when instances
    * change during the load (see fetchAllPages).
-   * @param params - Optional server filters: `owner: 'me'` or `following: 'me'`
+   * @param params - Optional server filters: `owner: 'me'`, `following: 'me'` or `team: 'mine'`
    * @returns All stack instances that match the filters
    * @see GET /api/v1/stack-instances?page=N&pageSize=100
    */
@@ -2421,6 +2423,24 @@ export const clusterService = {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch cluster utilization:', error);
+      throw error;
+    }
+  },
+};
+
+/** Teams service. Maps to `/api/v1/teams`. */
+export const teamService = {
+  /**
+   * List the teams of the current user.
+   * @returns The teams of the caller (empty when the user is in no team)
+   * @see GET /api/v1/teams?member=me
+   */
+  listMine: async (): Promise<Team[]> => {
+    try {
+      const response = await api.get('/api/v1/teams', { params: { member: 'me' } });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch teams:', error);
       throw error;
     }
   },

@@ -637,7 +637,7 @@ Edit role (local users only) opens a dialog with a role select (`user`, `devops`
 
 ### Teams
 
-A team groups users and stacks. A team gives no rights. It scopes the lists (the `team` filter) and sets defaults.
+A team groups users and stacks. A team gives no rights. It scopes the lists (the `team` filter) and sets defaults. The stack list shows the **My team** chip (`team=mine`) to a member of a team.
 
 - All signed-in users can read teams (`GET /teams`, `GET /teams/:id`). `GET /teams?member=me` lists your teams. Only an `admin` sees `oidc_group`.
 - Only an `admin` can create, change and delete teams, and list, add and remove members (`/teams/:id/members`, `PUT` and `DELETE /teams/:id/members/:userId`). Add and remove are idempotent (204).

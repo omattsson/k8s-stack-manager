@@ -283,7 +283,7 @@ Developers use this application to configure, store and deploy multi-service Hel
   - `/analytics/*` (devops) gives read-only aggregation of instance counts, deploy stats, template usage and user activity. `/analytics/users` needs admin.
   - `/dashboard` serves the landing page overview. Cluster health is for admin and devops only. The widget is hidden for the role `user`.
   - Per-user deploy counts use `DeploymentLog.UserID` (who started the deploy). Migration 49 backfills the instance owner. The counts survive instance deletes.
-  - The stack list (Dashboard) has the scope chips All, Mine, Following and Favorites (#703). Mine loads `owner=me` and Following loads `following=me` from the server. Favorites loads All and filters in the browser. Search, the status filter and the bulk actions work on the scope.
+  - The stack list (Dashboard) has the scope chips All, Mine, My team, Following and Favorites (#703, #120). Mine loads `owner=me`, My team loads `team=mine` and Following loads `following=me` from the server. My team shows only when `GET /teams?member=me` returns a team; a stored or URL `team` scope without a team falls back to the auto scope. Favorites loads All and filters in the browser. Search, the status filter and the bulk actions work on the scope.
   - The scope comes from `?scope=` in the URL, then from localStorage (`stackListScope`). Without both, the first load asks `owner=me`: Mine when the user owns a stack, else All. Only a chip click writes the URL and localStorage. A scope change clears the bulk selection.
   - An empty scope keeps the chips and shows "No stacks in this scope.". The setup wizard depends on whether any stack exists, not on the scope.
   - The stack list updates live. `deployment.status` changes a row.

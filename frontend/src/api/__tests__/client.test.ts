@@ -47,6 +47,7 @@ import {
   apiKeyService,
   adminService,
   favoriteService,
+  teamService,
   branchOverrideService,
   analyticsService,
   sharedValuesService,
@@ -537,6 +538,15 @@ describe('instanceService', () => {
     await instanceService.listAll({ following: 'me' });
 
     expect(api.get).toHaveBeenCalledWith('/api/v1/stack-instances', { params: { following: 'me', page: 1, pageSize: 100 } });
+  });
+
+  it('listAll passes team=mine', async () => {
+    const api = mockApi;
+    api.get.mockResolvedValueOnce(mockResponse({ data: rows(0, 2), total: 2, page: 1, pageSize: 100 }));
+
+    await instanceService.listAll({ team: 'mine' });
+
+    expect(api.get).toHaveBeenCalledWith('/api/v1/stack-instances', { params: { team: 'mine', page: 1, pageSize: 100 } });
   });
 
   it('listAll stops after one request when the first page has all rows', async () => {
@@ -1687,6 +1697,22 @@ describe('adminService', () => {
     api.get.mockRejectedValueOnce(new Error('Forbidden'));
 
     await expect(adminService.listOrphanedNamespaces()).rejects.toThrow('Forbidden');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// teamService
+// ---------------------------------------------------------------------------
+describe('teamService', () => {
+  it('listMine sends GET /api/v1/teams with member=me', async () => {
+    const api = mockApi;
+    const teams = [{ id: 't1', name: 'Team A', description: '', created_at: '', updated_at: '' }];
+    api.get.mockResolvedValueOnce(mockResponse(teams));
+
+    const result = await teamService.listMine();
+
+    expect(api.get).toHaveBeenCalledWith('/api/v1/teams', { params: { member: 'me' } });
+    expect(result).toEqual(teams);
   });
 });
 

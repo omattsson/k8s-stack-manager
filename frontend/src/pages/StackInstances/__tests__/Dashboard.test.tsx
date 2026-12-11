@@ -53,6 +53,9 @@ vi.mock('../../../api/client', () => ({
     add: vi.fn(),
     remove: vi.fn(),
   },
+  teamService: {
+    listMine: vi.fn().mockResolvedValue([]),
+  },
   dashboardService: {
     getOverview: vi.fn().mockResolvedValue({
       clusters: [],
@@ -78,7 +81,7 @@ vi.mock('../../../context/AuthContext', () => ({
   }),
 }));
 
-import { instanceService, favoriteService, clusterService, templateService } from '../../../api/client';
+import { instanceService, favoriteService, clusterService, templateService, teamService } from '../../../api/client';
 import { isSetupWizardDismissed } from '../../../utils/setupWizard';
 import useCountdown from '../../../hooks/useCountdown';
 
@@ -108,6 +111,7 @@ describe('Dashboard', () => {
     (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(true);
     (instanceService.listPaged as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [], total: 0, page: 1, pageSize: 1 });
     (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (teamService.listMine as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'c1', name: 'dev' }]);
     (templateService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 't1', name: 'Web' }]);
   });
@@ -1680,7 +1684,7 @@ describe('Dashboard', () => {
   });
 
   describe('Scope chips (#703)', () => {
-    type ListParams = { owner?: string; following?: string } | undefined;
+    type ListParams = { owner?: string; following?: string; team?: string } | undefined;
     const listAll = () => instanceService.listAll as ReturnType<typeof vi.fn>;
     const listParams = () => listAll().mock.calls.map((c) => c[0] as ListParams);
     const lastParams = () => listParams()[listParams().length - 1];
@@ -1689,10 +1693,20 @@ describe('Dashboard', () => {
     const followedStack = mockInstance({ id: 'f1', name: 'Followed Stack', owner_id: '2' });
 
     /** Answer listAll by its filter. */
-    const serve = (rows: { mine?: unknown[]; following?: unknown[]; all?: unknown[] }) => {
+    const serve = (rows: { mine?: unknown[]; following?: unknown[]; team?: unknown[]; all?: unknown[] }) => {
       listAll().mockImplementation((p: ListParams) =>
-        Promise.resolve(p?.owner ? rows.mine ?? [] : p?.following ? rows.following ?? [] : rows.all ?? []));
+        Promise.resolve(p?.owner ? rows.mine ?? []
+          : p?.following ? rows.following ?? []
+            : p?.team ? rows.team ?? [] : rows.all ?? []));
     };
+    const teamStack = mockInstance({ id: 't1', name: 'Team Stack', owner_id: '2' });
+    /** The caller is in n teams; n < 0 makes the teams load fail. */
+    const withTeams = (n: number) => {
+      const listMine = teamService.listMine as ReturnType<typeof vi.fn>;
+      if (n < 0) listMine.mockRejectedValue(new Error('teams down'));
+      else listMine.mockResolvedValue(Array.from({ length: n }, (_, i) => ({ id: `team-${i}`, name: `Team ${i}` })));
+    };
+    const chipTexts = async () => within(await scopeGroup()).getAllByRole('button').map((c) => c.textContent);
 
     const LocationProbe = () => <div data-testid="location">{useLocation().search}</div>;
     const renderAt = (entry = '/') => render(
@@ -1716,6 +1730,73 @@ describe('Dashboard', () => {
       const chips = within(group).getAllByRole('button');
       expect(chips.map((c) => c.textContent)).toEqual(['All', 'Mine', 'Following', 'Favorites']);
       await waitFor(() => expect(chips.filter((c) => c.getAttribute('aria-pressed') === 'true')).toHaveLength(1));
+    });
+
+    it('hides My team for a user in no team', async () => {
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await expectPressed('Mine');
+      expect(await chipTexts()).toEqual(['All', 'Mine', 'Following', 'Favorites']);
+    });
+
+    it('hides My team when the teams load fails', async () => {
+      withTeams(-1);
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      expect(await screen.findByText('My Stack')).toBeInTheDocument();
+      expect(await chipTexts()).toEqual(['All', 'Mine', 'Following', 'Favorites']);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows My team for a team member, and auto still picks Mine', async () => {
+      withTeams(1);
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await expectPressed('Mine');
+      expect(await chipTexts()).toEqual(['All', 'Mine', 'My team', 'Following', 'Favorites']);
+      expect(listParams()).toEqual([{ owner: 'me' }]);
+    });
+
+    it('My team loads team=mine from the server', async () => {
+      const user = userEvent.setup();
+      withTeams(2);
+      serve({ mine: [myStack], team: [teamStack], all: [myStack, otherStack, teamStack] });
+      renderAt();
+      await expectPressed('Mine');
+      await user.click(await scopeChip('My team'));
+      expect(await screen.findByText('Team Stack')).toBeInTheDocument();
+      await expectPressed('My team');
+      expect(lastParams()).toEqual({ team: 'mine' });
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('?scope=team');
+      expect(localStorage.getItem('stackListScope')).toBe('team');
+    });
+
+    it('URL scope team opens My team', async () => {
+      withTeams(1);
+      serve({ mine: [myStack], team: [teamStack] });
+      renderAt('/?scope=team');
+      expect(await screen.findByText('Team Stack')).toBeInTheDocument();
+      await expectPressed('My team');
+      expect(listParams()).toEqual([{ team: 'mine' }]);
+    });
+
+    it('a stored team scope uses the auto scope for a user in no team', async () => {
+      localStorage.setItem('stackListScope', 'team');
+      serve({ mine: [myStack], all: [myStack, otherStack] });
+      renderAt();
+      await expectPressed('Mine');
+      expect(listParams()).toEqual([{ owner: 'me' }]);
+      expect(await chipTexts()).not.toContain('My team');
+    });
+
+    it('a URL team scope uses the auto scope when the teams load fails', async () => {
+      withTeams(-1);
+      serve({ mine: [], all: [otherStack] });
+      renderAt('/?scope=team');
+      expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+      await expectPressed('All');
+      expect(listParams()).toEqual([{ owner: 'me' }, undefined]);
     });
 
     it('chips work from the keyboard', async () => {
@@ -2039,6 +2120,29 @@ describe('Dashboard', () => {
       await user.click(screen.getByRole('button', { name: 'go-all' }));
       expect(await screen.findByText('Other Stack')).toBeInTheDocument();
       await expectPressed('All');
+    });
+
+    it('a URL change to the team scope is ignored for a user in no team', async () => {
+      const NavTo = () => {
+        const navigate = useNavigate();
+        return <button onClick={() => navigate('/?scope=team')}>go-team</button>;
+      };
+      const user = userEvent.setup();
+      serve({ mine: [myStack], team: [teamStack] });
+      render(
+        <MemoryRouter initialEntries={['/?scope=mine']}>
+          <NotificationProvider>
+            <Dashboard />
+            <NavTo />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('My Stack');
+      await user.click(screen.getByRole('button', { name: 'go-team' }));
+      await new Promise((r) => setTimeout(r, 50));
+      await expectPressed('Mine');
+      expect(listParams().filter((p) => p?.team)).toHaveLength(0);
+      expect(localStorage.getItem('stackListScope')).not.toBe('team');
     });
 
     it('instance.created during the first load reloads after it', async () => {

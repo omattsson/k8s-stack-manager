@@ -10,6 +10,17 @@ export interface User {
   updated_at: string;
 }
 
+/** A team groups users and stacks (#120). It gives no rights. */
+export interface Team {
+  id: string;
+  name: string;
+  description: string;
+  /** Identity-provider group of the team; returned to admins only. */
+  oidc_group?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** User role, lowest to highest permission. */
 export type UserRole = 'user' | 'devops' | 'admin';
 
