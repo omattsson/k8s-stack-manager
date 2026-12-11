@@ -35,6 +35,8 @@ import type {
   ChartBranchOverride,
   UserFavorite,
   Team,
+  TeamInput,
+  TeamMember,
   QuickDeployRequest,
   QuickDeployResponse,
   ClusterSummary,
@@ -2441,6 +2443,94 @@ export const teamService = {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch teams:', error);
+      throw error;
+    }
+  },
+  /**
+   * List all teams, sorted by name.
+   * @see GET /api/v1/teams
+   */
+  list: async (): Promise<Team[]> => {
+    try {
+      const response = await api.get('/api/v1/teams');
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch teams:', error);
+      throw error;
+    }
+  },
+  /**
+   * Create a team (admin).
+   * @see POST /api/v1/teams
+   */
+  create: async (team: TeamInput & { name: string }): Promise<Team> => {
+    try {
+      const response = await api.post('/api/v1/teams', team);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to create team:', error);
+      throw error;
+    }
+  },
+  /**
+   * Update a team (admin). Only the sent fields change.
+   * @see PUT /api/v1/teams/:id
+   */
+  update: async (id: string, team: TeamInput): Promise<Team> => {
+    try {
+      const response = await api.put(`/api/v1/teams/${encodeURIComponent(id)}`, team);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to update team:', error);
+      throw error;
+    }
+  },
+  /**
+   * Delete a team (admin). Its stacks, definitions and templates lose the team.
+   * @see DELETE /api/v1/teams/:id
+   */
+  delete: async (id: string): Promise<void> => {
+    try {
+      await api.delete(`/api/v1/teams/${encodeURIComponent(id)}`);
+    } catch (error) {
+      console.error('Failed to delete team:', error);
+      throw error;
+    }
+  },
+  /**
+   * List the members of a team (admin).
+   * @see GET /api/v1/teams/:id/members
+   */
+  listMembers: async (id: string): Promise<TeamMember[]> => {
+    try {
+      const response = await api.get(`/api/v1/teams/${encodeURIComponent(id)}/members`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch team members:', error);
+      throw error;
+    }
+  },
+  /**
+   * Add a user to a team (admin). Idempotent. 404 for an unknown user; 409 when the OIDC group sync owns the membership.
+   * @see PUT /api/v1/teams/:id/members/:userId
+   */
+  addMember: async (id: string, userId: string): Promise<void> => {
+    try {
+      await api.put(`/api/v1/teams/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`);
+    } catch (error) {
+      console.error('Failed to add team member:', error);
+      throw error;
+    }
+  },
+  /**
+   * Remove a user from a team (admin). Idempotent.
+   * @see DELETE /api/v1/teams/:id/members/:userId
+   */
+  removeMember: async (id: string, userId: string): Promise<void> => {
+    try {
+      await api.delete(`/api/v1/teams/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`);
+    } catch (error) {
+      console.error('Failed to remove team member:', error);
       throw error;
     }
   },
