@@ -421,14 +421,14 @@ func TestInstanceWrites_CancelledAfterReadsStillCommit(t *testing.T) {
 		},
 		{
 			name: "update", method: http.MethodPut, path: "/api/v1/stack-instances/draft-1",
-			body: `{"branch":"feature-x"}`, cancelAt: "before:Update", wantStatus: http.StatusOK,
+			body: `{"branch":"feature-x"}`, cancelAt: "before:UpdateColumns", wantStatus: http.StatusOK,
 			check: func(t *testing.T, f *writeCtxFixture, _ *httptest.ResponseRecorder) {
 				assert.Equal(t, "feature-x", f.instance(t, "draft-1").Branch)
 			},
 		},
 		{
 			name: "deploy", method: http.MethodPost, path: "/api/v1/stack-instances/draft-1/deploy",
-			cancelAt: "before:Update", wantStatus: http.StatusAccepted,
+			cancelAt: "before:UpdateColumns", wantStatus: http.StatusAccepted,
 			check: func(t *testing.T, f *writeCtxFixture, _ *httptest.ResponseRecorder) {
 				assert.NotNil(t, f.instance(t, "draft-1").ExpiresAt, "the TTL expiry is written")
 				assert.Equal(t, []string{models.DeployActionDeploy}, f.logActions(t, "draft-1"))
@@ -475,7 +475,7 @@ func TestInstanceWrites_CancelledAfterReadsStillCommit(t *testing.T) {
 		},
 		{
 			name: "extend", method: http.MethodPost, path: "/api/v1/stack-instances/ttl-1/extend",
-			body: `{"minutes":30}`, cancelAt: "before:Update", wantStatus: http.StatusOK,
+			body: `{"minutes":30}`, cancelAt: "before:UpdateColumns", wantStatus: http.StatusOK,
 			check: func(t *testing.T, f *writeCtxFixture, _ *httptest.ResponseRecorder) {
 				exp := f.instance(t, "ttl-1").ExpiresAt
 				require.NotNil(t, exp)
@@ -495,7 +495,7 @@ func TestInstanceWrites_CancelledAfterReadsStillCommit(t *testing.T) {
 		},
 		{
 			name: "bulk deploy", method: http.MethodPost, path: "/api/v1/stack-instances/bulk/deploy",
-			body: `{"instance_ids":["draft-1"]}`, cancelAt: "before:Update", wantStatus: http.StatusOK,
+			body: `{"instance_ids":["draft-1"]}`, cancelAt: "before:UpdateColumns", wantStatus: http.StatusOK,
 			check: func(t *testing.T, f *writeCtxFixture, w *httptest.ResponseRecorder) {
 				results := bulkResults(t, w)
 				require.Len(t, results, 1)

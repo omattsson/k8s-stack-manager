@@ -854,6 +854,11 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 	existing.TeamID = teamID
+	// Write only what the request sets: the read copy is stale for the rest (#869).
+	var columns []string
+	if update.TeamID != nil {
+		columns = append(columns, "team_id")
+	}
 
 	if update.Name != nil && *update.Name != existing.Name {
 		// Only a changed name must follow the name rule, so instances created
@@ -867,9 +872,11 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 			return
 		}
 		existing.Name = *update.Name
+		columns = append(columns, "name")
 	}
 	if update.Branch != nil {
 		existing.Branch = *update.Branch
+		columns = append(columns, "branch")
 	}
 	// The namespace is set once at create. Every Kubernetes operation and the
 	// port-forward namespace guard trust it, so a changed value would point
@@ -902,6 +909,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		}
 		existing.TTLMinutes = ttl
 		existing.ExpiresAt = expiresAt
+		columns = append(columns, "ttl_minutes", "expires_at")
 	}
 
 	if err := existing.Validate(); err != nil {
@@ -909,12 +917,14 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
-	wctx, cancel := writeCtx(c)
-	defer cancel()
-	if err := h.instanceRepo.Update(wctx, existing); err != nil {
-		status, message := mapError(err, entityStackInstance)
-		c.JSON(status, gin.H{"error": message})
-		return
+	if len(columns) > 0 {
+		wctx, cancel := writeCtx(c)
+		defer cancel()
+		if err := h.instanceRepo.UpdateColumns(wctx, existing, columns...); err != nil {
+			status, message := mapError(err, entityStackInstance)
+			c.JSON(status, gin.H{"error": message})
+			return
+		}
 	}
 	middleware.SetAuditChanges(c, auditlog.Fields(before, *existing))
 
@@ -1899,7 +1909,12 @@ func (h *InstanceHandler) DeployInstance(c *gin.Context) {
 	defer cancel()
 	if inst.TTLMinutes > 0 {
 		inst.ExpiresAt = deployExpiry(inst.ExpiresAt, inst.TTLMinutes, h.maxTTL(), time.Now().UTC())
-		_ = h.instanceRepo.Update(wctx, inst)
+		if err := h.instanceRepo.UpdateColumns(wctx, inst, "expires_at"); err != nil {
+			slog.Error("Failed to restart the TTL on deploy", logKeyInstanceID, id, "error", err)
+			status, message := mapError(err, entityStackInstance)
+			c.JSON(status, gin.H{"error": message})
+			return
+		}
 	}
 
 	var chartInfos []deployer.ChartDeployInfo
@@ -2689,6 +2704,7 @@ func (h *InstanceHandler) ExtendTTL(c *gin.Context) {
 		return
 	}
 
+	columns := []string{"expires_at"}
 	switch {
 	case req.Until != nil:
 		if inst.TTLMinutes <= 0 && inst.ExpiresAt == nil {
@@ -2737,6 +2753,7 @@ func (h *InstanceHandler) ExtendTTL(c *gin.Context) {
 			logKeyInstanceID, id, "ttl_minutes", ttl, "user_id", middleware.GetUserIDFromContext(c))
 		c.Header("Warning", msgExtendTTLDeprecated)
 		inst.TTLMinutes = ttl
+		columns = append(columns, "ttl_minutes")
 		exp := now.Add(time.Duration(ttl) * time.Minute)
 		inst.ExpiresAt = &exp
 
@@ -2748,11 +2765,9 @@ func (h *InstanceHandler) ExtendTTL(c *gin.Context) {
 		}
 		inst.ExpiresAt = extendExpiry(inst.ExpiresAt, inst.TTLMinutes, h.maxTTL(), now)
 	}
-	inst.UpdatedAt = now
-
 	wctx, cancel := writeCtx(c)
 	defer cancel()
-	if err := h.instanceRepo.Update(wctx, inst); err != nil {
+	if err := h.instanceRepo.UpdateColumns(wctx, inst, columns...); err != nil {
 		status, message := mapError(err, entityStackInstance)
 		c.JSON(status, gin.H{"error": message})
 		return
