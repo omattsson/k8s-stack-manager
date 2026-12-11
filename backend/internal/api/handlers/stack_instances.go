@@ -856,7 +856,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	existing.TeamID = teamID
 	// Write only what the request sets: the read copy is stale for the rest (#869).
 	var columns []string
-	if update.TeamID != nil {
+	if update.TeamID != nil && teamIDValue(before.TeamID) != teamIDValue(teamID) {
 		columns = append(columns, "team_id")
 	}
 
