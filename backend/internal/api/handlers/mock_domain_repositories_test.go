@@ -2881,10 +2881,24 @@ func (m *MockTeamRepository) Create(_ context.Context, team *models.Team) error 
 	if m.err != nil {
 		return m.err
 	}
+	if err := m.checkTeam(team); err != nil {
+		return err
+	}
+	team.ID = uuid.New().String()
+	m.teams[team.ID] = *team
+	return nil
+}
+
+// checkTeam validates the team and rejects a name or group that another team
+// has (without case), as the GORM repository does. The caller holds m.mu.
+func (m *MockTeamRepository) checkTeam(team *models.Team) error {
 	if err := team.Validate(); err != nil {
 		return err
 	}
-	for _, t := range m.teams {
+	for id, t := range m.teams {
+		if id == team.ID {
+			continue
+		}
 		if strings.EqualFold(t.Name, team.Name) {
 			return models.ErrTeamNameExists
 		}
@@ -2892,8 +2906,6 @@ func (m *MockTeamRepository) Create(_ context.Context, team *models.Team) error 
 			return models.ErrTeamGroupExists
 		}
 	}
-	team.ID = uuid.New().String()
-	m.teams[team.ID] = *team
 	return nil
 }
 
@@ -2918,6 +2930,9 @@ func (m *MockTeamRepository) Update(_ context.Context, team *models.Team) error 
 	}
 	if _, ok := m.teams[team.ID]; !ok {
 		return dberrors.NewDatabaseError("update_team", dberrors.ErrNotFound)
+	}
+	if err := m.checkTeam(team); err != nil {
+		return err
 	}
 	m.teams[team.ID] = *team
 	return nil

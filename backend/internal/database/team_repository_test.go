@@ -2,12 +2,14 @@ package database
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"backend/internal/models"
 	"backend/pkg/dberrors"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -239,7 +241,7 @@ func TestGORMTeamRepository_SyncOIDCMemberships(t *testing.T) {
 			r := NewGORMTeamRepository(db)
 			seedTeamUsers(t, db, "u1", "u2")
 			a := newTeam(t, r, "a", "group-a")
-			b := newTeam(t, r, "b", "group-b")
+			newTeam(t, r, "b", "group-b")
 			manual := newTeam(t, r, "manual", "")
 			_, err := r.AddMember(ctx, a.ID, "u1")
 			require.NoError(t, err)
@@ -260,7 +262,6 @@ func TestGORMTeamRepository_SyncOIDCMemberships(t *testing.T) {
 			}
 			assert.ElementsMatch(t, tt.want, got)
 			assert.Equal(t, []string{"u2"}, filterIDs(memberIDs(t, r, a.ID), "u2"), "other users keep their rows")
-			_ = b
 		})
 	}
 
@@ -313,4 +314,38 @@ func TestGORMUserRepository_DeleteRemovesTeamMembers(t *testing.T) {
 			assert.Equal(t, []string{"u2"}, memberIDs(t, teams, team.ID))
 		})
 	}
+}
+
+func TestTeamWriteError_ClassifiesByIndex(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"mysql name index, value contains oidc_group", &mysql.MySQLError{Number: mysqlErrDuplicateEntry, Message: "Duplicate entry 'my oidc_group' for key 'teams.idx_teams_name'"}, models.ErrTeamNameExists},
+		{"mysql group index", &mysql.MySQLError{Number: mysqlErrDuplicateEntry, Message: "Duplicate entry 'group-a' for key 'teams.idx_teams_oidc_group'"}, models.ErrTeamGroupExists},
+		{"sqlite name", errors.New("UNIQUE constraint failed: teams.name"), models.ErrTeamNameExists},
+		{"sqlite group", errors.New("UNIQUE constraint failed: teams.oidc_group"), models.ErrTeamGroupExists},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.ErrorIs(t, teamWriteError("op", tt.err), tt.want)
+		})
+	}
+}
+
+func TestGORMTeamRepository_UpdateOfDeletedTeamIsNotFound(t *testing.T) {
+	t.Parallel()
+	db := setupTestDBWithAllTables(t)
+	r := NewGORMTeamRepository(db)
+	team := newTeam(t, r, "gone", "")
+	// A delete that commits after the existence check leaves the UPDATE with 0 rows.
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:delete_team_first", func(tx *gorm.DB) {
+		tx.Exec("DELETE FROM teams WHERE id = ?", team.ID)
+	}))
+	team.Name = "renamed"
+	err := r.Update(context.Background(), team)
+	assert.ErrorIs(t, err, dberrors.ErrNotFound)
 }

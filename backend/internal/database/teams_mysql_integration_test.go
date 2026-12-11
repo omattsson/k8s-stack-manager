@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestDatabaseMySQL_Teams checks the MySQL SQL of the team repository: the
@@ -92,4 +93,22 @@ func TestDatabaseMySQL_TeamsConcurrentDeletes(t *testing.T) {
 		db.Exec("DELETE FROM teams")
 		db.Exec("DELETE FROM users")
 	}
+}
+
+// TestDatabaseMySQL_TeamUpdateWithoutChange checks that an update that changes
+// no value is not reported as "not found": MySQL counts changed rows.
+func TestDatabaseMySQL_TeamUpdateWithoutChange(t *testing.T) {
+	db := setupMySQLTestDB(t)
+	r := NewGORMTeamRepository(db)
+	team := newTeam(t, r, "Same", "")
+	fixed := team.UpdatedAt
+	require.NoError(t, db.Model(&models.Team{}).Where("id = ?", team.ID).UpdateColumn("updated_at", fixed).Error)
+	// Same values and the same updated_at as stored: 0 changed rows.
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:fixed_updated_at", func(tx *gorm.DB) {
+		if m, ok := tx.Statement.Dest.(map[string]interface{}); ok {
+			m["updated_at"] = fixed
+		}
+	}))
+	defer func() { _ = db.Callback().Update().Remove("test:fixed_updated_at") }()
+	assert.NoError(t, r.Update(context.Background(), team))
 }
