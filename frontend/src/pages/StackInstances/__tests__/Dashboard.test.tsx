@@ -2049,6 +2049,73 @@ describe('Dashboard', () => {
       expect(await scopeChip('Favorites')).toHaveFocus();
     });
 
+    it('an old stack-exists answer does not show the wizard over a filled list', async () => {
+      (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      const rows = { mine: [] as unknown[], all: [] as unknown[] };
+      serve(rows);
+      let resolveProbe: (v: unknown) => void = () => {};
+      (instanceService.listPaged as ReturnType<typeof vi.fn>)
+        .mockImplementationOnce(() => new Promise((r) => { resolveProbe = r; }));
+      renderAt('/?scope=mine');
+      await waitFor(() => expect(instanceService.listPaged).toHaveBeenCalledTimes(1));
+      rows.mine = [myStack];
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'm1' } });
+      });
+      expect(await screen.findByText('My Stack', {}, { timeout: 3000 })).toBeInTheDocument();
+      await act(async () => { resolveProbe({ data: [], total: 0, page: 1, pageSize: 1 }); });
+      expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
+      expect(screen.getByText('My Stack')).toBeInTheDocument();
+    });
+
+    it('a Favorites live reload does not bring back a stack unstarred during it', async () => {
+      const user = userEvent.setup();
+      (favoriteService.remove as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (favoriteService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'fav-1', user_id: '1', entity_type: 'instance', entity_id: 'o1', created_at: '' },
+      ]);
+      let resolveReload: (rows: unknown[]) => void = () => {};
+      listAll()
+        .mockResolvedValueOnce([myStack, otherStack])
+        .mockImplementationOnce(() => new Promise((r) => { resolveReload = r; }));
+      renderAt('/?scope=favorites');
+      const card = (await screen.findByText('Other Stack')).closest('.MuiCard-root') as HTMLElement;
+      act(() => {
+        broadcastWs({ type: 'instance.created', payload: { instance_id: 'new-1' } });
+      });
+      await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(2), { timeout: 3000 });
+      await user.click(within(card).getByRole('button', { name: 'Remove from favorites' }));
+      await waitFor(() => expect(screen.queryByText('Other Stack')).not.toBeInTheDocument());
+      await act(async () => { resolveReload([myStack, otherStack]); });
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+    });
+
+    it('a failed first load of a known scope shows the scope error with Retry', async () => {
+      const user = userEvent.setup();
+      serve({ following: [followedStack] });
+      listAll().mockRejectedValueOnce(new Error('boom'));
+      renderAt('/?scope=following');
+      expect(await screen.findByText('Failed to load stacks')).toBeInTheDocument();
+      await expectPressed('Following');
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Followed Stack')).toBeInTheDocument();
+    });
+
+    it('a status event during the first load reloads after it', async () => {
+      let resolveFirst: (rows: unknown[]) => void = () => {};
+      listAll()
+        .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+        .mockResolvedValue([otherStack]);
+      renderAt('/?scope=all');
+      act(() => {
+        broadcastWs({ type: 'deployment.status', payload: { instance_id: 'o1', status: 'running' } });
+      });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(listAll()).toHaveBeenCalledTimes(1);
+      await act(async () => { resolveFirst([otherStack]); });
+      await waitFor(() => expect(listAll()).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    });
+
     it('Favorites shows only starred stacks and loads favorites again', async () => {
       const user = userEvent.setup();
       serve({ mine: [myStack], all: [myStack, otherStack] });

@@ -273,6 +273,10 @@ const Dashboard = () => {
   // it cannot cancel it or be lost before the scope is known.
   const scopeLoadPendingRef = useRef(true);
   const scopeGroupRef = useRef<HTMLDivElement>(null);
+  // A stack-exists answer from before the last list or chip load, or a
+  // favorites list requested before the last star change, is dropped.
+  const probeSeqRef = useRef(0);
+  const favoritesRevRef = useRef(0);
   const reloadAfterScopeLoadRef = useRef(false);
   const [scopeLoading, setScopeLoading] = useState(false);
   const [scopeError, setScopeError] = useState<string | null>(null);
@@ -297,6 +301,7 @@ const Dashboard = () => {
   // Show a loaded list. An empty Mine or Following says nothing about other
   // stacks, so the wizard asks the server once whether any stack exists.
   const applyInstances = useCallback((target: Scope, data: StackInstance[]) => {
+    const probe = ++probeSeqRef.current;
     setInstances(data);
     setScopeLoading(false);
     setScopeError(null);
@@ -306,8 +311,8 @@ const Dashboard = () => {
       setAnyStackExists(false);
     } else if (!wizardDismissedRef.current) {
       instanceService.listPaged({ page: 1, pageSize: 1 })
-        .then((res) => setAnyStackExists(res.total > 0))
-        .catch(() => setAnyStackExists(true));
+        .then((res) => { if (probe === probeSeqRef.current) setAnyStackExists(res.total > 0); })
+        .catch(() => { if (probe === probeSeqRef.current) setAnyStackExists(true); });
     }
     // A stack can be gone without an instance.deleted message (for example
     // while the socket was down). It must not stay in the bulk selection.
@@ -328,6 +333,7 @@ const Dashboard = () => {
     const target = scopeRef.current;
     if (!target) return;
     const seq = ++loadSeqRef.current;
+    const favRev = favoritesRevRef.current;
     try {
       // Favorites filters by the favorites list, so it must be current too.
       const [data, favData] = await Promise.all([
@@ -335,7 +341,7 @@ const Dashboard = () => {
         target === 'favorites' ? favoriteService.list() : Promise.resolve(null),
       ]);
       if (seq !== loadSeqRef.current) return;
-      if (favData) setFavorites(favData);
+      if (favData && favRev === favoritesRevRef.current) setFavorites(favData);
       applyInstances(target, data || []);
     } catch {
       // Keep the rows that are already loaded.
@@ -351,8 +357,9 @@ const Dashboard = () => {
   }, [refreshInstances]);
 
   useEffect(() => {
-    const resolveScope = async (): Promise<[Scope, StackInstance[]]> => {
-      if (initialScope) return [initialScope, await instanceService.listAll(scopeFilter(initialScope))];
+    // null rows: the list of a known scope failed; the scope error offers Retry.
+    const resolveScope = async (): Promise<[Scope, StackInstance[] | null]> => {
+      if (initialScope) return [initialScope, await instanceService.listAll(scopeFilter(initialScope)).catch(() => null)];
       try {
         const mine = await instanceService.listAll({ owner: 'me' });
         if (mine && mine.length > 0) return ['mine', mine];
@@ -371,11 +378,11 @@ const Dashboard = () => {
         ]);
         scopeRef.current = resolved;
         setScope(resolved);
-        if (resolved === 'favorites' && !favData) {
+        if (!instData || (resolved === 'favorites' && !favData)) {
           setInstances([]);
           setScopeError('Failed to load stacks');
         } else {
-          applyInstances(resolved, instData || []);
+          applyInstances(resolved, instData);
         }
         setClusters(clsData || []);
         setTemplates(tmplData || []);
@@ -405,6 +412,8 @@ const Dashboard = () => {
     setScopeLoading(true);
     scopeLoadPendingRef.current = true;
     const seq = ++loadSeqRef.current;
+    const favRev = favoritesRevRef.current;
+    probeSeqRef.current += 1;
     void Promise.all([
       instanceService.listAll(scopeFilter(next)),
       // Cards remount on a scope change, so stars set since the last load must count.
@@ -414,7 +423,7 @@ const Dashboard = () => {
       }),
     ]).then(([data, favData]) => {
       if (seq !== loadSeqRef.current) return;
-      if (favData) setFavorites(favData);
+      if (favData && favRev === favoritesRevRef.current) setFavorites(favData);
       applyInstances(next, data || []);
       endScopeLoad();
     }).catch(() => {
@@ -439,6 +448,7 @@ const Dashboard = () => {
   }, [urlScope, handleScopeChange]);
 
   const handleFavoriteChange = useCallback((id: string, favorited: boolean) => {
+    favoritesRevRef.current += 1;
     setFavorites((prev) => {
       const rest = prev.filter((fav) => !(fav.entity_type === 'instance' && fav.entity_id === id));
       if (!favorited) return rest;
@@ -620,7 +630,9 @@ const Dashboard = () => {
       if (!instanceIdsRef.current.has(payload.instance_id)) {
         // Mine and Following load a server-side subset, so an unknown ID there is
         // most likely another user's stack; instance.created covers new ones.
-        if (scopeRef.current && !scopeFilter(scopeRef.current)) scheduleReload(payload.instance_id);
+        // Before the first load ends the scope is unknown, so the reload waits for it.
+        const target = scopeRef.current;
+        if (!target || !scopeFilter(target)) scheduleReload(payload.instance_id);
         return;
       }
       // A deploy where only some charts succeed finishes as partial.
