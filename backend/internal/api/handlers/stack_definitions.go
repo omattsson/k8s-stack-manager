@@ -155,7 +155,7 @@ func NewDefinitionHandlerWithVersions(
 
 // ListDefinitions godoc
 // @Summary     List stack definitions
-// @Description List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.
+// @Description List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.
 // @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).
 // @Description The list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.
 // @Tags        stack-definitions

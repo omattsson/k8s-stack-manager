@@ -3976,7 +3976,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-definitions": {
             "get": {
-                "description": "List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
+                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
                 "produces": [
                     "application/json"
                 ],
@@ -4939,7 +4939,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-instances": {
             "get": {
-                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me, following=me or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
+                "description": "List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.\nThe filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.\nThe list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.\nEach instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).",
                 "produces": [
                     "application/json"
                 ],

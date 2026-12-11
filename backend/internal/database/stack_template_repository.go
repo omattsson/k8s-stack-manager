@@ -124,8 +124,8 @@ func templateFilterScope(f models.StackTemplateFilter) func(*gorm.DB) *gorm.DB {
 	}
 }
 
-// ListPaged returns a page of stack templates ordered by created_at DESC. A
-// non-empty name filters by exact name.
+// ListPaged returns a page of stack templates ordered by created_at DESC.
+// Each non-empty field of filter (name, team) narrows the result (AND).
 func (r *GORMStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	var total int64
 	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Scopes(templateFilterScope(filter)).Count(&total).Error; err != nil {
@@ -140,7 +140,7 @@ func (r *GORMStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 }
 
 // ListPublishedPaged returns a page of published stack templates ordered by
-// created_at DESC. A non-empty name filters by exact name.
+// created_at DESC. Each non-empty field of filter (name, team) narrows the result (AND).
 func (r *GORMStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	var total int64
 	if err := r.db.WithContext(ctx).Model(&models.StackTemplate{}).Where("is_published = ?", true).Scopes(templateFilterScope(filter)).Count(&total).Error; err != nil {

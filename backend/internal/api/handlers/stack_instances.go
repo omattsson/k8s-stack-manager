@@ -470,9 +470,9 @@ const listPageSizeMax = 100
 // ListInstances godoc
 // @Summary     List stack instances
 // @Description List stack instances with server-side pagination, newest first. Supports page/pageSize or legacy limit/offset params.
-// @Description The filters name, status, cluster_id, definition_id, owner and following combine (AND). total is the number of instances that match the filters.
+// @Description The filters name, status, cluster_id, definition_id, owner, following and team combine (AND). total is the number of instances that match the filters.
 // @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list.
-// @Description The list is paged (default pageSize 25); with owner=me, following=me or name the total is the real number of matches, not the page size.
+// @Description The list is paged (default pageSize 25); with owner=me, following=me, team or name the total is the real number of matches, not the page size.
 // @Description Each instance includes owner_username, definition_name and cluster_name. A field is omitted when the owner, definition or cluster no longer exists; cluster_name is also omitted when cluster_id is empty (older instances).
 // @Tags        stack-instances
 // @Produce     json
