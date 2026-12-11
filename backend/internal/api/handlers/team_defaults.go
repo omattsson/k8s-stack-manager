@@ -167,38 +167,28 @@ func teamNames(ctx context.Context, repo models.TeamRepository, ids []*string) m
 	return lookupNames(ctx, teamLookup(ctx, repo), "team", values)
 }
 
-// setInstanceTeamNames sets TeamName on each instance with one query.
-func setInstanceTeamNames(ctx context.Context, repo models.TeamRepository, instances ...*models.StackInstance) {
-	ids := make([]*string, len(instances))
-	for i, inst := range instances {
-		ids[i] = inst.TeamID
+// setTeamNames sets the team name of each item with one query. f returns the
+// team ID of an item and a pointer to its TeamName.
+func setTeamNames[T any](ctx context.Context, repo models.TeamRepository, items []T, f func(T) (*string, *string)) {
+	ids := make([]*string, len(items))
+	for i, it := range items {
+		ids[i], _ = f(it)
 	}
 	names := teamNames(ctx, repo, ids)
-	for _, inst := range instances {
-		inst.TeamName = names[teamIDValue(inst.TeamID)]
+	for _, it := range items {
+		id, name := f(it)
+		*name = names[teamIDValue(id)]
 	}
 }
 
-// setDefinitionTeamNames sets TeamName on each definition with one query.
-func setDefinitionTeamNames(ctx context.Context, repo models.TeamRepository, defs ...*models.StackDefinition) {
-	ids := make([]*string, len(defs))
-	for i, d := range defs {
-		ids[i] = d.TeamID
-	}
-	names := teamNames(ctx, repo, ids)
-	for _, d := range defs {
-		d.TeamName = names[teamIDValue(d.TeamID)]
-	}
+func setInstanceTeamNames(ctx context.Context, repo models.TeamRepository, xs ...*models.StackInstance) {
+	setTeamNames(ctx, repo, xs, func(x *models.StackInstance) (*string, *string) { return x.TeamID, &x.TeamName })
 }
 
-// setTemplateTeamNames sets TeamName on each template with one query.
-func setTemplateTeamNames(ctx context.Context, repo models.TeamRepository, tmpls ...*models.StackTemplate) {
-	ids := make([]*string, len(tmpls))
-	for i, t := range tmpls {
-		ids[i] = t.TeamID
-	}
-	names := teamNames(ctx, repo, ids)
-	for _, t := range tmpls {
-		t.TeamName = names[teamIDValue(t.TeamID)]
-	}
+func setDefinitionTeamNames(ctx context.Context, repo models.TeamRepository, xs ...*models.StackDefinition) {
+	setTeamNames(ctx, repo, xs, func(x *models.StackDefinition) (*string, *string) { return x.TeamID, &x.TeamName })
+}
+
+func setTemplateTeamNames(ctx context.Context, repo models.TeamRepository, xs ...*models.StackTemplate) {
+	setTeamNames(ctx, repo, xs, func(x *models.StackTemplate) (*string, *string) { return x.TeamID, &x.TeamName })
 }

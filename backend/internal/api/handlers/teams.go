@@ -77,8 +77,6 @@ func teamView(c *gin.Context, t models.Team) models.Team {
 // @Success     200    {array}  models.Team
 // @Failure     400    {object} map[string]string
 // @Failure     401    {object} map[string]string
-// @Failure     403    {object} map[string]string
-// @Failure     404    {object} map[string]string
 // @Failure     500    {object} map[string]string
 // @Router      /api/v1/teams [get]
 // @Security    BearerAuth
@@ -128,7 +126,6 @@ func (h *TeamHandler) ListTeams(c *gin.Context) {
 // @Success     200 {object} models.Team
 // @Failure     400 {object} map[string]string
 // @Failure     401 {object} map[string]string
-// @Failure     403 {object} map[string]string
 // @Failure     404 {object} map[string]string
 // @Failure     500 {object} map[string]string
 // @Router      /api/v1/teams/{id} [get]
