@@ -264,13 +264,13 @@ describe('Audit Log Page', () => {
     });
 
     await user.click(screen.getByLabelText('Action'));
-    for (const action of ['deploy', 'stop', 'clean', 'rollback', 'extend_ttl', 'invoke_action', 'publish', 'expired', 'port_forward', 'port_forward_end', 'exec', 'exec_end']) {
+    for (const action of ['deploy', 'stop', 'clean', 'rollback', 'extend_ttl', 'invoke_action', 'publish', 'expired', 'port_forward', 'port_forward_end', 'exec', 'exec_end', 'add_member', 'remove_member']) {
       expect(await screen.findByRole('option', { name: action })).toBeInTheDocument();
     }
     await user.keyboard('{Escape}');
 
     await user.click(screen.getByLabelText('Entity Type'));
-    for (const entity of ['cluster', 'cleanup_policy', 'notification_channel', 'api_key', 'quota']) {
+    for (const entity of ['cluster', 'cleanup_policy', 'notification_channel', 'api_key', 'quota', 'team']) {
       expect(await screen.findByRole('option', { name: entity })).toBeInTheDocument();
     }
   });

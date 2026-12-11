@@ -65,6 +65,9 @@ type Deps struct {
 	// Notification channel handler.
 	NotificationChannelHandler *handlers.NotificationChannelHandler
 
+	// Teams (#120).
+	TeamHandler *handlers.TeamHandler
+
 	// Cluster management.
 	ClusterHandler      *handlers.ClusterHandler
 	SharedValuesHandler *handlers.SharedValuesHandler
@@ -521,6 +524,23 @@ func SetupRoutes(router *gin.Engine, deps Deps) *RateLimiters {
 					notifChannels.POST("/:id/test", deps.NotificationChannelHandler.TestChannel)
 					notifChannels.GET("/:id/delivery-logs", deps.NotificationChannelHandler.ListDeliveryLogs)
 				}
+			}
+		}
+
+		// Teams: GET is open to all authenticated users (the Team field and
+		// the My team chip read it); writes and the member list are admin only.
+		if deps.TeamHandler != nil {
+			admin := middleware.RequireAdmin()
+			teams := authed.Group("/teams")
+			{
+				teams.GET("", deps.TeamHandler.ListTeams)
+				teams.GET("/:id", deps.TeamHandler.GetTeam)
+				teams.POST("", admin, deps.TeamHandler.CreateTeam)
+				teams.PUT("/:id", admin, deps.TeamHandler.UpdateTeam)
+				teams.DELETE("/:id", admin, deps.TeamHandler.DeleteTeam)
+				teams.GET("/:id/members", admin, deps.TeamHandler.ListTeamMembers)
+				teams.PUT("/:id/members/:userId", admin, deps.TeamHandler.AddTeamMember)
+				teams.DELETE("/:id/members/:userId", admin, deps.TeamHandler.RemoveTeamMember)
 			}
 		}
 

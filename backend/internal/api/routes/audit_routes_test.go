@@ -58,6 +58,7 @@ func TestSetupRoutes_EveryMutatingRouteHasKnownAuditEntry(t *testing.T) {
 		CleanupPolicyHandler:         &handlers.CleanupPolicyHandler{},
 		NotificationChannelHandler:   &handlers.NotificationChannelHandler{},
 		ClusterHandler:               &handlers.ClusterHandler{},
+		TeamHandler:                  &handlers.TeamHandler{},
 		SharedValuesHandler:          &handlers.SharedValuesHandler{},
 		DashboardHandler:             &handlers.DashboardHandler{},
 		TemplateVersionHandler:       &handlers.TemplateVersionHandler{},

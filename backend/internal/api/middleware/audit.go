@@ -160,6 +160,8 @@ const (
 	AuditActionChangeRole     = "change_role"
 	AuditActionFollow         = "follow"
 	AuditActionUnfollow       = "unfollow"
+	AuditActionAddMember      = "add_member"
+	AuditActionRemoveMember   = "remove_member"
 )
 
 // Actions and entity types that other packages write directly (not through
@@ -192,6 +194,7 @@ var KnownAuditActions = []string{
 	AuditActionTestConnection, AuditActionSetDefault, AuditActionRun,
 	AuditActionDisable, AuditActionEnable, AuditActionResetPassword,
 	AuditActionChangeRole, AuditActionFollow, AuditActionUnfollow,
+	AuditActionAddMember, AuditActionRemoveMember,
 	AuditActionQuickDeploy, AuditActionExpired, AuditActionCleanupPolicyExecuted,
 	AuditActionInterrupted, AuditActionPortForward, AuditActionPortForwardEnd,
 	AuditActionExec, AuditActionExecEnd,
@@ -206,7 +209,7 @@ var KnownAuditEntityTypes = []string{
 	"value_override", "branch_override", "quota_override", "user", "api_key",
 	"cluster", "quota", "shared_values", "cleanup_policy",
 	"notification_channel", "notification_subscription",
-	"notification_preference", "favorite", "namespace",
+	"notification_preference", "favorite", "namespace", "team",
 }
 
 const auditAPIPrefix = "/api/v1"
@@ -270,6 +273,10 @@ var auditRoutes = map[string]AuditRoute{
 	"POST /admin/notification-channels/:id/test": {Action: AuditActionTest, EntityType: "notification_channel", IDParam: "id"},
 	"POST /clusters/:id/test":                    {Action: AuditActionTestConnection, EntityType: "cluster", IDParam: "id"},
 	"POST /clusters/:id/default":                 {Action: AuditActionSetDefault, EntityType: "cluster", IDParam: "id"},
+
+	// Teams (#120).
+	"PUT /teams/:id/members/:userId":    {Action: AuditActionAddMember, EntityType: "team", IDParam: "id", DetailParams: map[string]string{"userId": "user_id"}},
+	"DELETE /teams/:id/members/:userId": {Action: AuditActionRemoveMember, EntityType: "team", IDParam: "id", DetailParams: map[string]string{"userId": "user_id"}},
 
 	// Notifications: read state is not a change worth auditing.
 	"POST /notifications/:id/read": {Skip: true},
@@ -505,6 +512,7 @@ var entityTypeBySegment = map[string]string{
 	"audit-logs":            "audit_log",
 	"api-keys":              "api_key",
 	"clusters":              "cluster",
+	"teams":                 "team",
 	"quotas":                "quota",
 	"shared-values":         "shared_values",
 	"cleanup-policies":      "cleanup_policy",

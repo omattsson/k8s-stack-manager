@@ -93,6 +93,7 @@ type handlerSet struct {
 	APIKey                *handlers.APIKeyHandler
 	Admin                 *handlers.AdminHandler
 	Cluster               *handlers.ClusterHandler
+	Team                  *handlers.TeamHandler
 	BranchOverride        *handlers.BranchOverrideHandler
 	InstanceQuotaOverride *handlers.InstanceQuotaOverrideHandler
 	SharedValues          *handlers.SharedValuesHandler
@@ -682,6 +683,9 @@ func buildHandlers(
 	clusterHandler := handlers.NewClusterHandlerWithQuotas(repos.Cluster, svc.ClusterRegistry, repos.StackInstance, repos.ResourceQuota).
 		WithInstanceQuotaOverrides(repos.InstanceQuotaOverride)
 
+	// Team handler. Chunk 6 of #120 turns the OIDC group sync on.
+	teamHandler := handlers.NewTeamHandler(repos.Team, repos.User)
+
 	// Branch override handler.
 	branchOverrideHandler := handlers.NewBranchOverrideHandler(repos.ChartBranchOverride, repos.StackInstance, repos.ChartConfig)
 
@@ -767,6 +771,7 @@ func buildHandlers(
 		Analytics:             analyticsHandler,
 		Dashboard:             dashboardHandler,
 		CleanupPolicy:         cleanupPolicyHandler,
+		Team:                  teamHandler,
 		NotificationChannel:   notificationChannelHandler,
 		Stream:                streamHandler,
 		Streams:               streams,
@@ -817,6 +822,7 @@ func buildRouter(cfg *config.Config, hs *handlerSet, deps routerDeps) (*gin.Engi
 		StreamHandler:                hs.Stream,
 		CleanupScheduler:             deps.Svc.CleanupScheduler,
 		ClusterHandler:               hs.Cluster,
+		TeamHandler:                  hs.Team,
 		SharedValuesHandler:          hs.SharedValues,
 		UserRepo:                     deps.Repos.User,
 		APIKeyRepo:                   deps.Repos.APIKey,

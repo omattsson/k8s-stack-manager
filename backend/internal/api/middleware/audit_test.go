@@ -498,6 +498,12 @@ func TestAuditRouteFor(t *testing.T) {
 		{"POST", "/api/v1/admin/notification-channels/:id/test", "test", "notification_channel", "id", false, ""},
 		{"POST", "/api/v1/clusters/:id/test", "test_connection", "cluster", "id", false, ""},
 		{"POST", "/api/v1/clusters/:id/default", "set_default", "cluster", "id", false, ""},
+		// Teams (#120): plain CRUD gives the team type; members use the table.
+		{"POST", "/api/v1/teams", "create", "team", "", false, ""},
+		{"PUT", "/api/v1/teams/:id", "update", "team", "", false, ""},
+		{"DELETE", "/api/v1/teams/:id", "delete", "team", "", false, ""},
+		{"PUT", "/api/v1/teams/:id/members/:userId", "add_member", "team", "id", false, ""},
+		{"DELETE", "/api/v1/teams/:id/members/:userId", "remove_member", "team", "id", false, ""},
 		{"POST", "/api/v1/notifications/:id/read", "", "", "", true, ""},
 		{"POST", "/api/v1/notifications/read-all", "", "", "", true, ""},
 		{"DELETE", "/api/v1/favorites/:entityType/:entityId", "delete", "favorite", "entityId", false, ""},
