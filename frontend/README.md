@@ -65,6 +65,7 @@ frontend/
 | `/admin/cluster-health` | Cluster health dashboard | `devops` |
 | `/admin/notification-channels` | Notification channels | `devops` |
 | `/admin/users` | User management | `admin` |
+| `/admin/teams` | Team management and members | `admin` |
 | `/admin/clusters` | Cluster management | `admin` |
 | `/admin/shared-values` | Per-cluster shared Helm values | `admin` |
 | `/admin/cleanup-policies` | Cleanup policy editor | `admin` |

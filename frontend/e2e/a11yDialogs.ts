@@ -50,6 +50,8 @@ export interface AdminSeed {
   clusterName: string;
   sharedName: string;
   sharedId: string;
+  teamName: string;
+  teamId: string;
 }
 export const admin = {} as AdminSeed;
 
@@ -67,11 +69,13 @@ export async function createAdminSeed(request: APIRequestContext): Promise<Admin
   const policyName = uniqueName('a11y-policy');
   const channelName = uniqueName('a11y-channel');
   const sharedName = uniqueName('a11y-shared');
+  const teamName = uniqueName('a11y-team');
   const user = await post('/auth/register', { username: userName, password: 'testpass123', role: 'user', display_name: userName });
   const policy = await post('/admin/cleanup-policies', {
     name: policyName, cluster_id: 'all', action: 'stop', condition: 'idle_days:7', schedule: '0 3 * * *', enabled: false, dry_run: true,
   });
   const channel = await post('/admin/notification-channels', { name: channelName, webhook_url: 'https://example.com/a11y', enabled: false, format: 'generic' });
+  const team = await post('/teams', { name: teamName, description: 'Accessibility check' });
   const shared = await post(`/clusters/${cluster.id}/shared-values`, { name: sharedName, description: 'Accessibility check', values: 'key: value\n', priority: 10 });
   return {
     token: seed.token,
@@ -85,6 +89,8 @@ export async function createAdminSeed(request: APIRequestContext): Promise<Admin
     clusterName: cluster.name,
     sharedName,
     sharedId: shared.id,
+    teamName,
+    teamId: team.id,
   };
 }
 
@@ -96,6 +102,7 @@ export async function deleteAdminSeed(request: APIRequestContext): Promise<void>
     `/api/v1/admin/cleanup-policies/${admin.policyId}`,
     `/api/v1/admin/notification-channels/${admin.channelId}`,
     `/api/v1/clusters/${admin.clusterId}/shared-values/${admin.sharedId}`,
+    `/api/v1/teams/${admin.teamId}`,
   ]) {
     await request.delete(`${API_BASE}${url}`, { headers }).catch(() => undefined);
   }
@@ -579,6 +586,27 @@ export const DIALOGS: DialogState[] = [
     open: async (page) => {
       await page.getByRole('row', { name: new RegExp(admin.channelName) }).getByRole('button', { name: /^(Subscriptions|0)/ }).first().click();
     },
+  },
+  // Teams
+  {
+    name: 'teams: create',
+    setup: () => adminPage('/admin/teams', 'Teams'),
+    open: clickButton('New team'),
+  },
+  {
+    name: 'teams: edit',
+    setup: () => adminPage('/admin/teams', 'Teams'),
+    open: (page) => page.getByRole('button', { name: `Edit ${admin.teamName}` }).click(),
+  },
+  {
+    name: 'teams: delete',
+    setup: () => adminPage('/admin/teams', 'Teams'),
+    open: (page) => page.getByRole('button', { name: `Delete ${admin.teamName}` }).click(),
+  },
+  {
+    name: 'teams: members',
+    setup: () => adminPage('/admin/teams', 'Teams'),
+    open: (page) => page.getByRole('button', { name: `Manage members of ${admin.teamName}` }).click(),
   },
   // Users
   {

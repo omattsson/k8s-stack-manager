@@ -643,6 +643,7 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 - Only an `admin` can create, change and delete teams, and list, add and remove members (`/teams/:id/members`, `PUT` and `DELETE /teams/:id/members/:userId`). Add and remove are idempotent (204).
 - A team name is unique (409). An `oidc_group` maps to one team only (409).
 - A team delete removes its members and clears `team_id` on stacks, definitions and templates.
+- An `admin` manages teams and members on **Admin > Teams**. The member list marks the rows that the OIDC group sync manages (**SSO group**). The next SSO login can add or remove these rows again.
 
 **Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (template instantiate, template clone and definition import accept none):
 
