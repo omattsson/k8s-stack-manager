@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AuditLog from '../index';
+import { localDayBoundary } from '../../../utils/localDates';
 
 vi.mock('../../../api/client', () => ({
   auditService: {
@@ -36,6 +37,7 @@ const mockAuditData = {
 describe('Audit Log Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('shows loading spinner initially', () => {
@@ -78,6 +80,20 @@ describe('Audit Log Page', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
+  });
+
+  it('shows the server message of a failed load', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockRejectedValue({
+      response: { status: 400, data: { error: 'Invalid end_date format (use YYYY-MM-DD or RFC3339)' } },
+    });
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load audit logs (HTTP 400: Invalid end_date format (use YYYY-MM-DD or RFC3339))',
+    );
   });
 
   it('shows empty state when no entries', async () => {
@@ -136,6 +152,9 @@ describe('Audit Log Page', () => {
   });
 
   it('applies quick date chip filter', async () => {
+    // Only Date is faked, so the chip and the test read the same clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 11, 0, 30));
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
     const user = userEvent.setup();
 
@@ -154,11 +173,88 @@ describe('Audit Log Page', () => {
     await waitFor(() => {
       expect(auditService.list).toHaveBeenCalledWith(
         expect.objectContaining({
-          start_date: expect.any(String),
-          end_date: expect.any(String),
+          start_date: localDayBoundary('2026-12-04', false),
+          end_date: localDayBoundary('2026-12-11', true),
         }),
       );
     });
+    expect(screen.getByText('Last 7 days').closest('.MuiChip-root')).toHaveClass('MuiChip-filled');
+  });
+
+  it('sends typed dates as local day boundaries', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
+
+    await waitFor(() => {
+      expect(auditService.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          start_date: localDayBoundary('2026-12-04', false),
+          end_date: localDayBoundary('2026-12-11', true),
+        }),
+      );
+    });
+  });
+
+  it('exports typed dates as local day boundaries', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    (auditService.export as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
+    await user.click(screen.getByRole('button', { name: /export/i }));
+    await user.click(screen.getByText('Export as CSV'));
+
+    await waitFor(() => {
+      expect(auditService.export).toHaveBeenCalledWith(
+        expect.objectContaining({
+          start_date: expect.stringMatching(/^2026-12-04T00:00:00[+-]\d{2}:\d{2}$/),
+          end_date: expect.stringMatching(/^2026-12-11T23:59:59\.999999[+-]\d{2}:\d{2}$/),
+        }),
+        'csv',
+      );
+    });
+  });
+
+  it('shows the server message of a failed export', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    (auditService.export as ReturnType<typeof vi.fn>).mockRejectedValue({
+      response: { status: 400, data: new Blob([JSON.stringify({ error: 'Invalid start_date format (use YYYY-MM-DD or RFC3339)' })]) },
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /export/i }));
+    await user.click(screen.getByText('Export as CSV'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to export audit logs (HTTP 400: Invalid start_date format (use YYYY-MM-DD or RFC3339))',
+    );
   });
 
   it('shows export button for admin users', async () => {

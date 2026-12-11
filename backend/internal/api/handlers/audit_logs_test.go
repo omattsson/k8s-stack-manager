@@ -433,3 +433,78 @@ func TestExportAuditLogs(t *testing.T) {
 		assert.Len(t, logs, 5)
 	})
 }
+
+// TestParseAuditFilters_PlainDates covers the plain dates of the date inputs (#865).
+func TestParseAuditFilters_PlainDates(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	parse := func(t *testing.T, query string) (models.AuditLogFilters, error) {
+		t.Helper()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/audit-logs?"+query, nil)
+		return parseAuditFilters(c)
+	}
+
+	t.Run("start_date is the start of the day", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "start_date=2026-12-04")
+		require.NoError(t, err)
+		require.NotNil(t, f.StartDate)
+		assert.Equal(t, time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC), *f.StartDate)
+	})
+
+	t.Run("end_date includes the whole day", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "end_date=2026-12-11")
+		require.NoError(t, err)
+		require.NotNil(t, f.EndDate)
+		assert.Equal(t, time.Date(2026, 12, 11, 23, 59, 59, 999999999, time.UTC), *f.EndDate)
+	})
+
+	t.Run("RFC3339 stays exact", func(t *testing.T) {
+		t.Parallel()
+		f, err := parse(t, "start_date=2026-12-04T10:00:00Z&end_date=2026-12-11T12:00:00Z")
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), *f.StartDate)
+		assert.Equal(t, time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC), *f.EndDate)
+	})
+
+	t.Run("invalid date names both formats", func(t *testing.T) {
+		t.Parallel()
+		_, err := parse(t, "end_date=2026-13-01")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "YYYY-MM-DD")
+		assert.Contains(t, err.Error(), "RFC3339")
+	})
+
+	for _, path := range []string{"/api/v1/audit-logs", "/api/v1/audit-logs/export?format=json"} {
+		t.Run("plain dates select whole days on "+path, func(t *testing.T) {
+			t.Parallel()
+			repo := NewMockAuditLogRepository()
+			for id, ts := range map[string]time.Time{
+				"before": time.Date(2026, 12, 3, 23, 59, 59, 0, time.UTC),
+				"first":  time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
+				"last":   time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC),
+				"after":  time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
+			} {
+				require.NoError(t, repo.Create(context.Background(), &models.AuditLog{ID: id, Action: "create", Timestamp: ts}))
+			}
+			router := setupAuditLogRouter(repo)
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&"
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path+sep+"start_date=2026-12-04&end_date=2026-12-11", nil))
+			require.Equal(t, http.StatusOK, w.Code)
+			body := w.Body.String()
+			for _, id := range []string{"first", "last"} {
+				assert.Contains(t, body, `"`+id+`"`)
+			}
+			for _, id := range []string{"before", "after"} {
+				assert.NotContains(t, body, `"`+id+`"`)
+			}
+		})
+	}
+}

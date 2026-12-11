@@ -1941,6 +1941,12 @@ func (m *MockAuditLogRepository) List(ctx context.Context, filters models.AuditL
 		if filters.Action != "" && e.Action != filters.Action {
 			continue
 		}
+		if filters.StartDate != nil && e.Timestamp.Before(*filters.StartDate) {
+			continue
+		}
+		if filters.EndDate != nil && e.Timestamp.After(*filters.EndDate) {
+			continue
+		}
 		out = append(out, e)
 	}
 	total := int64(len(out))
