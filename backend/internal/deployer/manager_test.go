@@ -57,8 +57,9 @@ func (m *mockInstanceRepo) FindByID(ctx context.Context, id string) (*models.Sta
 	}
 	m.mu.RLock()
 	if m.err != nil {
+		err := m.err
 		m.mu.RUnlock()
-		return nil, m.err
+		return nil, err
 	}
 	inst, ok := m.items[id]
 	if !ok {
