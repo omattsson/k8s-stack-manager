@@ -14,7 +14,8 @@ export function localDayBoundary(date: string, end: boolean): string {
   const minutes = -at.getTimezoneOffset();
   const sign = minutes >= 0 ? '+' : '-';
   const offset = `${sign}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
-  const time = end ? '23:59:59.999999' : `${pad(at.getHours())}:00:00`;
+  const hms = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
+  const time = end ? `${hms}.999999` : hms;
   return `${date}T${time}${offset}`;
 }
 

@@ -44,6 +44,18 @@ describe('localDayBoundary', () => {
       else process.env.TZ = tz;
     }
   });
+
+  it('ends the day before a skipped last hour', () => {
+    // America/Nuuk jumps from 23:00 -02:00 to 00:00 -01:00 on 2026-03-28: 23:00-23:59 does not exist.
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Nuuk';
+    try {
+      expect(localDayBoundary('2026-03-28', true)).toBe('2026-03-28T22:59:59.999999-02:00');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
 });
 
 describe('localDaysAgo', () => {
