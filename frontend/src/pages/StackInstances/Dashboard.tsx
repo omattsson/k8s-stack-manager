@@ -47,9 +47,9 @@ import StatusBadge from '../../components/StatusBadge';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
 import DashboardWidgets from './widgets/DashboardWidgets';
-import { instanceService, clusterService, favoriteService, templateService } from '../../api/client';
+import { instanceService, clusterService, favoriteService, templateService, teamService } from '../../api/client';
 import type { InstanceListFilter } from '../../api/client';
-import type { StackInstance, Cluster, StackTemplate, NamespaceStatus, UserFavorite, BulkOperationResponse } from '../../types';
+import type { StackInstance, Cluster, StackTemplate, NamespaceStatus, UserFavorite, BulkOperationResponse, Team } from '../../types';
 import LoadingState from '../../components/LoadingState';
 import EmptyState from '../../components/EmptyState';
 import SetupWizard from '../../components/SetupWizard';
@@ -65,11 +65,12 @@ const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
 const STATUSES = ['All', 'draft', 'deploying', 'stabilizing', 'running', 'partial', 'stopped', 'error'];
 
-type Scope = 'all' | 'mine' | 'following' | 'favorites';
+type Scope = 'all' | 'mine' | 'team' | 'following' | 'favorites';
 
 const SCOPES: { value: Scope; label: string; filter?: InstanceListFilter }[] = [
   { value: 'all', label: 'All' },
   { value: 'mine', label: 'Mine', filter: { owner: 'me' } },
+  { value: 'team', label: 'My team', filter: { team: 'mine' } },
   { value: 'following', label: 'Following', filter: { following: 'me' } },
   // Favorites loads All and filters in the browser.
   { value: 'favorites', label: 'Favorites' },
@@ -265,6 +266,8 @@ const Dashboard = () => {
     return isScope(fromUrl) ? fromUrl : readStoredScope();
   });
   const [scope, setScope] = useState<Scope | null>(initialScope);
+  // My team shows only for a member of a team.
+  const [hasTeam, setHasTeam] = useState(false);
   // The resolved scope; null until the first load ends. Never auto.
   const scopeRef = useRef<Scope | null>(null);
   // Every load takes a number; an answer with an old number is dropped.
@@ -298,7 +301,7 @@ const Dashboard = () => {
   const [bulkResultOpen, setBulkResultOpen] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkOperationResponse | null>(null);
 
-  // Show a loaded list. An empty Mine or Following says nothing about other
+  // Show a loaded list. An empty server-filtered scope says nothing about other
   // stacks, so the wizard asks the server once whether any stack exists.
   const applyInstances = useCallback((target: Scope, data: StackInstance[]) => {
     const probe = ++probeSeqRef.current;
@@ -358,8 +361,11 @@ const Dashboard = () => {
 
   useEffect(() => {
     // null rows: the list of a known scope failed; the scope error offers Retry.
+    const teamsLoad = teamService.listMine().catch(() => [] as Team[]);
     const resolveScope = async (): Promise<[Scope, StackInstance[] | null]> => {
-      if (initialScope) return [initialScope, await instanceService.listAll(scopeFilter(initialScope)).catch(() => null)];
+      // A team scope without a team falls back to auto.
+      const keepInitial = initialScope && (initialScope !== 'team' || (await teamsLoad).length > 0);
+      if (keepInitial) return [initialScope, await instanceService.listAll(scopeFilter(initialScope)).catch(() => null)];
       try {
         const mine = await instanceService.listAll({ owner: 'me' });
         if (mine && mine.length > 0) return ['mine', mine];
@@ -372,13 +378,15 @@ const Dashboard = () => {
     const seq = ++loadSeqRef.current;
     const fetchData = async () => {
       try {
-        const [[resolved, instData], clsData, tmplData, favData] = await Promise.all([
+        const [[resolved, instData], clsData, tmplData, favData, teams] = await Promise.all([
           resolveScope(),
           clusterService.list().catch(() => [] as Cluster[]),
           templateService.list().catch(() => [] as StackTemplate[]),
           favoriteService.list().catch(() => null),
+          teamsLoad,
         ]);
         if (seq !== loadSeqRef.current) return;
+        setHasTeam(teams.length > 0);
         scopeRef.current = resolved;
         setScope(resolved);
         if (!instData || (resolved === 'favorites' && !favData)) {
@@ -449,8 +457,9 @@ const Dashboard = () => {
   useEffect(() => {
     if (urlScope === lastUrlScopeRef.current) return;
     lastUrlScopeRef.current = urlScope;
+    if (urlScope === 'team' && !hasTeam) return;
     if (isScope(urlScope) && scopeRef.current && urlScope !== scopeRef.current) handleScopeChange(urlScope);
-  }, [urlScope, handleScopeChange]);
+  }, [urlScope, handleScopeChange, hasTeam]);
 
   const handleFavoriteChange = useCallback((id: string, favorited: boolean) => {
     favoritesRevRef.current += 1;
@@ -644,7 +653,7 @@ const Dashboard = () => {
         fetchedStatusIdsRef.current.delete(id);
       }
       if (!instanceIdsRef.current.has(id)) {
-        // Mine and Following load a server-side subset, so an unknown ID there is
+        // A server-filtered scope loads a subset, so an unknown ID there is
         // most likely another user's stack; instance.created covers new ones.
         // Before the first load ends the scope is unknown, so the reload waits for it.
         const target = scopeRef.current;
@@ -919,7 +928,7 @@ const Dashboard = () => {
       <DashboardWidgets />
 
       <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-        {SCOPES.map((s) => (
+        {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (
           <Chip
             key={s.value}
             label={s.label}

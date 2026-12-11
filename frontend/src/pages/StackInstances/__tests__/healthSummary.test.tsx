@@ -51,6 +51,9 @@ vi.mock('../../../api/client', () => ({
     add: vi.fn(),
     remove: vi.fn(),
   },
+  teamService: {
+    listMine: vi.fn().mockResolvedValue([]),
+  },
   dashboardService: {
     getOverview: vi.fn().mockResolvedValue({
       clusters: [],

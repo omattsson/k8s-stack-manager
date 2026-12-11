@@ -449,10 +449,11 @@ export async function apiCreateInstance(
   definitionId: string,
   name: string,
   branch: string = 'main',
+  teamId?: string,
 ): Promise<string> {
   const res = await request.post(`${API_BASE}/api/v1/stack-instances`, {
     headers: { Authorization: `Bearer ${token}` },
-    data: { stack_definition_id: definitionId, name, branch },
+    data: { stack_definition_id: definitionId, name, branch, ...(teamId ? { team_id: teamId } : {}) },
   });
   const body = await res.json();
   expect(res.ok(), `apiCreateInstance failed: ${res.status()} ${JSON.stringify(body)}`).toBe(true);
