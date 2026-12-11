@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AuditLog from '../index';
+import { localDateString, localDayBoundary } from '../../../utils/localDates';
 
 vi.mock('../../../api/client', () => ({
   auditService: {
@@ -165,14 +166,64 @@ describe('Audit Log Page', () => {
 
     await user.click(screen.getByText('Last 7 days'));
 
+    const today = localDateString(new Date());
+    const weekAgo = localDateString(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
     await waitFor(() => {
       expect(auditService.list).toHaveBeenCalledWith(
         expect.objectContaining({
-          start_date: expect.any(String),
-          end_date: expect.any(String),
+          start_date: localDayBoundary(weekAgo, false),
+          end_date: localDayBoundary(today, true),
         }),
       );
     });
+    expect(screen.getByText('Last 7 days').closest('.MuiChip-root')).toHaveClass('MuiChip-filled');
+  });
+
+  it('sends typed dates as local day boundaries', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
+
+    await waitFor(() => {
+      expect(auditService.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          start_date: localDayBoundary('2026-12-04', false),
+          end_date: localDayBoundary('2026-12-11', true),
+        }),
+      );
+    });
+  });
+
+  it('shows the server message of a failed export', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    (auditService.export as ReturnType<typeof vi.fn>).mockRejectedValue({
+      response: { status: 400, data: new Blob([JSON.stringify({ error: 'Invalid start_date format (use YYYY-MM-DD or RFC3339)' })]) },
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuditLog />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /export/i }));
+    await user.click(screen.getByText('Export as CSV'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to export audit logs (HTTP 400: Invalid start_date format (use YYYY-MM-DD or RFC3339))',
+    );
   });
 
   it('shows export button for admin users', async () => {

@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import LoadingState from '../../components/LoadingState';
 import { scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
 import { describeApiError } from '../../utils/apiError';
+import { localDateString, localDayBoundary } from '../../utils/localDates';
 
 /**
  * Filter options. They mirror KnownAuditEntityTypes and KnownAuditActions in
@@ -81,8 +82,8 @@ const AuditLog = () => {
       if (action !== 'All') filters.action = action;
       if (username.trim()) filters.username = username.trim();
       if (entityID) filters.entity_id = entityID;
-      if (startDate) filters.start_date = startDate;
-      if (endDate) filters.end_date = endDate;
+      if (startDate) filters.start_date = localDayBoundary(startDate, false);
+      if (endDate) filters.end_date = localDayBoundary(endDate, true);
 
       const response = await auditService.list(filters);
       setLogs(response.data || []);
@@ -111,8 +112,8 @@ const AuditLog = () => {
       if (action !== 'All') filters.action = action;
       if (username.trim()) filters.username = username.trim();
       if (entityID) filters.entity_id = entityID;
-      if (startDate) filters.start_date = startDate;
-      if (endDate) filters.end_date = endDate;
+      if (startDate) filters.start_date = localDayBoundary(startDate, false);
+      if (endDate) filters.end_date = localDayBoundary(endDate, true);
       await auditService.export(filters, format);
     } catch (err) {
       setError(await describeApiError(err, 'Failed to export audit logs'));
@@ -218,8 +219,8 @@ const AuditLog = () => {
             { label: 'Last 30 days', days: 30 },
           ].map(({ label, days }) => {
             const now = new Date();
-            const expectedStart = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-            const expectedEnd = now.toISOString().split('T')[0];
+            const expectedStart = localDateString(new Date(now.getTime() - days * 24 * 60 * 60 * 1000));
+            const expectedEnd = localDateString(now);
             const isActive = startDate === expectedStart && endDate === expectedEnd;
             return (
               <Chip
@@ -229,8 +230,8 @@ const AuditLog = () => {
                 onClick={() => {
                   const n = new Date();
                   const s = new Date(n.getTime() - days * 24 * 60 * 60 * 1000);
-                  setStartDate(s.toISOString().split('T')[0]);
-                  setEndDate(n.toISOString().split('T')[0]);
+                  setStartDate(localDateString(s));
+                  setEndDate(localDateString(n));
                   setPage(0);
                 }}
                 color={isActive ? 'primary' : 'default'}
