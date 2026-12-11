@@ -153,6 +153,9 @@ func extractClaimList(claims map[string]interface{}, name string) []string {
 				roles = append(roles, s)
 			}
 		}
+		if len(v) > 0 && len(roles) == 0 {
+			return nil // malformed claim: no change, not "no groups"
+		}
 		return roles
 	case string:
 		return []string{v}

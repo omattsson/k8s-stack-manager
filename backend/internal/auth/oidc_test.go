@@ -358,6 +358,12 @@ func TestExtractClaimList(t *testing.T) {
 			wantRoles: []string{"group-a", "group-b"},
 		},
 		{
+			name:      "array with no string items returns nil (malformed claim, no change)",
+			claimKey:  "groups",
+			claims:    map[string]any{"groups": []any{1, 2}},
+			wantRoles: nil,
+		},
+		{
 			name:      "unsupported type returns nil",
 			claimKey:  "groups",
 			claims:    map[string]any{"groups": map[string]any{"a": 1}},
