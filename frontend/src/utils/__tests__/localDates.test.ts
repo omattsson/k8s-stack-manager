@@ -31,6 +31,19 @@ describe('localDayBoundary', () => {
       expect(new Date(localDayBoundary(d, false)).getTime()).toBe(new Date(y, m - 1, day).getTime());
     }
   });
+
+  it('takes the later offset when the last hour of the end day repeats', () => {
+    // America/Santiago turns the clock back at midnight on 2026-04-04: 23:00-23:59 runs twice.
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Santiago';
+    try {
+      expect(localDayBoundary('2026-04-04', true)).toBe('2026-04-04T23:59:59.999999-04:00');
+      expect(localDayBoundary('2026-04-05', false)).toBe('2026-04-05T00:00:00-04:00');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
 });
 
 describe('localDaysAgo', () => {

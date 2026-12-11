@@ -9,7 +9,8 @@ export function localDateString(d: Date): string {
  * the last microsecond of the day when `end` is true (#865). */
 export function localDayBoundary(date: string, end: boolean): string {
   const [y, m, d] = date.split('-').map(Number);
-  const at = end ? new Date(y, m - 1, d, 23, 59, 59) : new Date(y, m - 1, d);
+  // End: next midnight minus 1 ms, so a repeated last hour takes the later offset.
+  const at = end ? new Date(new Date(y, m - 1, d + 1).getTime() - 1) : new Date(y, m - 1, d);
   const minutes = -at.getTimezoneOffset();
   const sign = minutes >= 0 ? '+' : '-';
   const offset = `${sign}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
