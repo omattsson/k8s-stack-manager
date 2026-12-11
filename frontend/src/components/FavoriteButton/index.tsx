@@ -18,7 +18,11 @@ const FavoriteButton = ({ entityType, entityId, size = 'small', initialFavorited
   const [loading, setLoading] = useState(initialFavorited === undefined);
 
   useEffect(() => {
-    if (initialFavorited !== undefined) return;
+    if (initialFavorited !== undefined) {
+      setIsFavorite(initialFavorited);
+      setLoading(false);
+      return;
+    }
     // Reset state when entity changes to avoid showing stale values
     setLoading(true);
     setIsFavorite(false);

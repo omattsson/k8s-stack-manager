@@ -1905,6 +1905,25 @@ describe('Dashboard', () => {
       await expectPressed('Following');
     });
 
+    it('a finished deploy of a stack outside the scope refreshes its URL for All', async () => {
+      const user = userEvent.setup();
+      const getStatus = instanceService.getStatus as ReturnType<typeof vi.fn>;
+      const urlStatus = (url: string) => ({ namespace: 'stack-o2', status: 'healthy', ingresses: [{ url }], charts: [], pods: [] });
+      const otherRunning = mockInstance({ id: 'o2', name: 'Other Running', owner_id: '2', status: 'running', namespace: 'stack-o2' });
+      localStorage.setItem('stackListScope', 'all');
+      serve({ mine: [myStack], all: [myStack, otherRunning] });
+      let url = 'https://old.example.com';
+      getStatus.mockImplementation((id: string) => (id === 'o2' ? Promise.resolve(urlStatus(url)) : Promise.reject(new Error('no status'))));
+      renderAt();
+      expect(await screen.findByText('https://old.example.com')).toBeInTheDocument();
+      await user.click(await scopeChip('Mine'));
+      await waitFor(() => expect(screen.queryByText('Other Running')).not.toBeInTheDocument());
+      url = 'https://new.example.com';
+      act(() => { broadcastWs({ type: 'deployment.status', payload: { instance_id: 'o2', status: 'running' } }); });
+      await user.click(await scopeChip('All'));
+      expect(await screen.findByText('https://new.example.com')).toBeInTheDocument();
+    });
+
     it('a failed chip load shows an error with the chips visible', async () => {
       const user = userEvent.setup();
       serve({ mine: [myStack] });

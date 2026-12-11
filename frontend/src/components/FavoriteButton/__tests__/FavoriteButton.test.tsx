@@ -167,6 +167,20 @@ describe('FavoriteButton', () => {
     expect(favoriteService.check).not.toHaveBeenCalled();
   });
 
+  it('follows a later change of initialFavorited', () => {
+    const { rerender } = render(<FavoriteButton entityType="instance" entityId="1" initialFavorited={false} />);
+    expect(screen.getByRole('button', { name: 'Add to favorites' })).toBeInTheDocument();
+    rerender(<FavoriteButton entityType="instance" entityId="1" initialFavorited={true} />);
+    expect(screen.getByRole('button', { name: 'Remove from favorites' })).toBeInTheDocument();
+  });
+
+  it('enables the button when initialFavorited arrives during the check', () => {
+    (favoriteService.check as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    const { rerender } = render(<FavoriteButton entityType="instance" entityId="1" />);
+    rerender(<FavoriteButton entityType="instance" entityId="1" initialFavorited={true} />);
+    expect(screen.getByRole('button', { name: 'Remove from favorites' })).toBeEnabled();
+  });
+
   it('calls favoriteService.check on mount when initialFavorited is omitted', async () => {
     (favoriteService.check as ReturnType<typeof vi.fn>).mockResolvedValue(true);
 

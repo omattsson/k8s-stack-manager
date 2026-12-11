@@ -632,26 +632,28 @@ const Dashboard = () => {
     if (msg.type === 'deployment.status') {
       const payload = msg.payload as { instance_id?: string; status?: string };
       if (!payload.instance_id || !payload.status) return;
-      if (!instanceIdsRef.current.has(payload.instance_id)) {
+      const id = payload.instance_id;
+      // A deploy where only some charts succeed finishes as partial.
+      const finished = payload.status === 'running' || payload.status === 'partial';
+      if (finished) {
+        // Fetch the URL again for the new deploy. A request that is running now
+        // describes the old deploy, so it no longer counts. Do this for a stack outside
+        // the scope too: its cached URL would come back with All.
+        statusGenerationRef.current.set(id, (statusGenerationRef.current.get(id) ?? 0) + 1);
+        inFlightIdsRef.current.delete(id);
+        fetchedStatusIdsRef.current.delete(id);
+      }
+      if (!instanceIdsRef.current.has(id)) {
         // Mine and Following load a server-side subset, so an unknown ID there is
         // most likely another user's stack; instance.created covers new ones.
         // Before the first load ends the scope is unknown, so the reload waits for it.
         const target = scopeRef.current;
-        if (!target || !scopeFilter(target)) scheduleReload(payload.instance_id);
+        if (!target || !scopeFilter(target)) scheduleReload(id);
         return;
       }
-      // A deploy where only some charts succeed finishes as partial.
-      if (payload.status === 'running' || payload.status === 'partial') {
-        // Fetch the URL again and reload the list for the new deploy time. A request
-        // that is running now describes the old deploy, so it no longer counts: the
-        // setInstances below runs the status effect, which asks again at once. That
-        // does not depend on the reload, which may run before the old answer arrives.
-        const id = payload.instance_id;
-        statusGenerationRef.current.set(id, (statusGenerationRef.current.get(id) ?? 0) + 1);
-        inFlightIdsRef.current.delete(id);
-        fetchedStatusIdsRef.current.delete(id);
-        scheduleFinishedReload();
-      }
+      // Reload the list for the new deploy time. The setInstances below runs the
+      // status effect, which asks again at once; that does not depend on the reload.
+      if (finished) scheduleFinishedReload();
       const withStatus = (prev: StackInstance[]) =>
         prev.map((inst) =>
           inst.id === payload.instance_id ? { ...inst, status: payload.status as string } : inst
