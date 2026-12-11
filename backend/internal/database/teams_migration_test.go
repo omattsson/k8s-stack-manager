@@ -22,6 +22,9 @@ func TestTeamsMigration_UpDown(t *testing.T) {
 		t.Helper()
 		assert.Equal(t, want, m.HasTable(&models.Team{}), "teams table")
 		assert.Equal(t, want, m.HasTable(&models.TeamMember{}), "team_members table")
+		assert.Equal(t, want, m.HasIndex(&models.Team{}, "idx_teams_name"), "unique index on teams.name")
+		assert.Equal(t, want, m.HasIndex(&models.Team{}, "idx_teams_oidc_group"), "unique index on teams.oidc_group")
+		assert.Equal(t, want, m.HasIndex(&models.TeamMember{}, "idx_team_members_user"), "index on team_members.user_id")
 		for _, s := range stacks {
 			assert.Equal(t, want, m.HasColumn(s, "TeamID"), "team_id column of %T", s)
 			assert.Equal(t, want, m.HasIndex(s, "TeamID"), "team_id index of %T", s)
