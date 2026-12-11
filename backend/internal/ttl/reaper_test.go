@@ -8,6 +8,7 @@ import (
 
 	"backend/internal/hooks"
 	"backend/internal/models"
+	testhelpers "backend/internal/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,18 @@ func (m *mockInstanceRepo) Update(ctx context.Context, i *models.StackInstance) 
 	}
 	m.items[i.ID] = i
 	return nil
+}
+
+func (m *mockInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	return testhelpers.UpdateInstanceColumns(m.items, inst, columns)
 }
 
 func (m *mockInstanceRepo) Delete(ctx context.Context, _ string) error { return ctx.Err() }

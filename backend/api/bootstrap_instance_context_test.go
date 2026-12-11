@@ -51,6 +51,11 @@ func (r *ctxRecordingInstanceRepo) Update(ctx context.Context, inst *models.Stac
 	return r.mockInstanceRepo.Update(ctx, inst)
 }
 
+func (r *ctxRecordingInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.record("UpdateColumns", ctx)
+	return r.mockInstanceRepo.UpdateColumns(ctx, inst, columns...)
+}
+
 // FindByNameOnCluster and DuplicateInstanceNames make the repository a
 // models.InstanceNameLookup (UNIQUE_INSTANCE_NAMES).
 func (r *ctxRecordingInstanceRepo) FindByNameOnCluster(ctx context.Context, _, _ string, _ bool) ([]models.StackInstance, error) {

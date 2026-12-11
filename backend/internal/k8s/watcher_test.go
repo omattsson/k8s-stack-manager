@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"backend/internal/models"
+	testhelpers "backend/internal/test"
 	"backend/internal/websocket"
 
 	"github.com/stretchr/testify/assert"
@@ -70,6 +71,18 @@ func (m *mockInstanceRepo) Update(ctx context.Context, inst *models.StackInstanc
 	cp := *inst
 	m.instances[inst.ID] = &cp
 	return nil
+}
+
+func (m *mockInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.updateErr != nil {
+		return m.updateErr
+	}
+	return testhelpers.UpdateInstanceColumns(m.instances, inst, columns)
 }
 
 func (m *mockInstanceRepo) Delete(ctx context.Context, id string) error {

@@ -60,6 +60,11 @@ func (r *ctxRecorder) Update(ctx context.Context, inst *models.StackInstance) er
 	return r.StackInstanceRepository.Update(ctx, inst)
 }
 
+func (r *ctxRecorder) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.record(ctx, "UpdateColumns")
+	return r.StackInstanceRepository.UpdateColumns(ctx, inst, columns...)
+}
+
 func (*ctxRecorder) FindByIDs(ctx context.Context, _ []string) (map[string]*models.StackInstance, error) {
 	return nil, ctx.Err()
 }
@@ -224,6 +229,14 @@ func (r *updateCounter) Update(ctx context.Context, inst *models.StackInstance) 
 		r.onUpdate()
 	}
 	return r.StackInstanceRepository.Update(ctx, inst)
+}
+
+func (r *updateCounter) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.updates.Add(1)
+	if r.onUpdate != nil {
+		r.onUpdate()
+	}
+	return r.StackInstanceRepository.UpdateColumns(ctx, inst, columns...)
 }
 
 // cancelStopper ends the worker context at each stop start, as a lost

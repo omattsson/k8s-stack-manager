@@ -76,6 +76,12 @@ func (r *hookInstanceRepo) Update(ctx context.Context, i *models.StackInstance) 
 	return r.MockStackInstanceRepository.Update(ctx, i)
 }
 
+func (r *hookInstanceRepo) UpdateColumns(ctx context.Context, i *models.StackInstance, columns ...string) error {
+	r.run("before:UpdateColumns", ctx)
+	defer r.run("after:UpdateColumns", ctx)
+	return r.MockStackInstanceRepository.UpdateColumns(ctx, i, columns...)
+}
+
 func (r *hookInstanceRepo) Delete(ctx context.Context, id string) error {
 	r.run("before:Delete", ctx)
 	defer r.run("after:Delete", ctx)

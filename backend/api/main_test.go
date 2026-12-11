@@ -8,6 +8,7 @@ import (
 	"backend/internal/leader"
 	"backend/internal/models"
 	"backend/internal/scheduler"
+	testhelpers "backend/internal/test"
 	"backend/internal/ttl"
 	"backend/internal/websocket"
 	"context"
@@ -450,6 +451,18 @@ func (m *mockInstanceRepo) Update(ctx context.Context, inst *models.StackInstanc
 	cp := *inst
 	m.items[inst.ID] = &cp
 	return nil
+}
+
+func (m *mockInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	return testhelpers.UpdateInstanceColumns(m.items, inst, columns)
 }
 
 func (m *mockInstanceRepo) Delete(ctx context.Context, id string) error {

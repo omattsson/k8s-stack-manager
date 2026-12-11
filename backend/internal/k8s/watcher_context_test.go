@@ -55,6 +55,11 @@ func (r *recordingRepo) Update(ctx context.Context, inst *models.StackInstance) 
 	return r.mockInstanceRepo.Update(ctx, inst)
 }
 
+func (r *recordingRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.marks.record(ctx, "UpdateColumns")
+	return r.mockInstanceRepo.UpdateColumns(ctx, inst, columns...)
+}
+
 // recordingMarkerRepo is markerInstanceRepo (with InstanceErrorMarker).
 type recordingMarkerRepo struct {
 	*markerInstanceRepo
