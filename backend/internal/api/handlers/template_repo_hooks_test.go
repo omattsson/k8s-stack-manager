@@ -54,10 +54,10 @@ func (r *hookTemplateRepo) List(ctx context.Context) ([]models.StackTemplate, er
 	return r.MockStackTemplateRepository.List(ctx)
 }
 
-func (r *hookTemplateRepo) ListPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (r *hookTemplateRepo) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	r.hooks.run("before:Template.ListPaged", ctx)
 	defer r.hooks.run("after:Template.ListPaged", ctx)
-	return r.MockStackTemplateRepository.ListPaged(ctx, limit, offset, name)
+	return r.MockStackTemplateRepository.ListPaged(ctx, limit, offset, filter)
 }
 
 func (r *hookTemplateRepo) ListPublished(ctx context.Context) ([]models.StackTemplate, error) {
@@ -66,10 +66,10 @@ func (r *hookTemplateRepo) ListPublished(ctx context.Context) ([]models.StackTem
 	return r.MockStackTemplateRepository.ListPublished(ctx)
 }
 
-func (r *hookTemplateRepo) ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (r *hookTemplateRepo) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	r.hooks.run("before:Template.ListPublishedPaged", ctx)
 	defer r.hooks.run("after:Template.ListPublishedPaged", ctx)
-	return r.MockStackTemplateRepository.ListPublishedPaged(ctx, limit, offset, name)
+	return r.MockStackTemplateRepository.ListPublishedPaged(ctx, limit, offset, filter)
 }
 
 func (r *hookTemplateRepo) ListByOwner(ctx context.Context, ownerID string) ([]models.StackTemplate, error) {

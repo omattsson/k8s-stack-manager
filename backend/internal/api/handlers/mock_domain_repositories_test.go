@@ -384,6 +384,8 @@ type MockStackTemplateRepository struct {
 	items    map[string]*models.StackTemplate
 	err      error
 	fetchErr error
+	// teams answers the TeamMemberID filter of the paged lists.
+	teams *MockTeamRepository
 }
 
 func NewMockStackTemplateRepository() *MockStackTemplateRepository {
@@ -475,7 +477,7 @@ func (m *MockStackTemplateRepository) List(ctx context.Context) ([]models.StackT
 	return out, nil
 }
 
-func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	if err := ctxDone(ctx, "list_paged"); err != nil {
 		return nil, 0, err
 	}
@@ -486,10 +488,16 @@ func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 	}
 	all := make([]models.StackTemplate, 0, len(m.items))
 	for _, t := range m.items {
-		if name == "" || t.Name == name {
+		if (filter.Name == "" || t.Name == filter.Name) && teamMatches(m.teams, t.TeamID, filter.TeamID, filter.TeamMemberID) {
 			all = append(all, *t)
 		}
 	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID < all[j].ID
+	})
 	total := int64(len(all))
 	if offset >= len(all) {
 		return []models.StackTemplate{}, total, nil
@@ -501,7 +509,7 @@ func (m *MockStackTemplateRepository) ListPaged(ctx context.Context, limit, offs
 	return all, total, nil
 }
 
-func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]models.StackTemplate, int64, error) {
+func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, limit, offset int, filter models.StackTemplateFilter) ([]models.StackTemplate, int64, error) {
 	if err := ctxDone(ctx, "list_published_paged"); err != nil {
 		return nil, 0, err
 	}
@@ -512,10 +520,16 @@ func (m *MockStackTemplateRepository) ListPublishedPaged(ctx context.Context, li
 	}
 	var all []models.StackTemplate
 	for _, t := range m.items {
-		if t.IsPublished && (name == "" || t.Name == name) {
+		if t.IsPublished && (filter.Name == "" || t.Name == filter.Name) && teamMatches(m.teams, t.TeamID, filter.TeamID, filter.TeamMemberID) {
 			all = append(all, *t)
 		}
 	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID < all[j].ID
+	})
 	total := int64(len(all))
 	if offset >= len(all) {
 		return []models.StackTemplate{}, total, nil
@@ -685,6 +699,8 @@ type MockStackDefinitionRepository struct {
 	fetchErr error
 	// namesCalls counts NamesByIDs calls (batch lookup checks).
 	namesCalls atomic.Int32
+	// teams answers the TeamMemberID filter of ListPaged.
+	teams *MockTeamRepository
 }
 
 func NewMockStackDefinitionRepository() *MockStackDefinitionRepository {
@@ -829,6 +845,9 @@ func (m *MockStackDefinitionRepository) ListPaged(ctx context.Context, filter mo
 			continue
 		}
 		if filter.OwnerID != "" && d.OwnerID != filter.OwnerID {
+			continue
+		}
+		if !teamMatches(m.teams, d.TeamID, filter.TeamID, filter.TeamMemberID) {
 			continue
 		}
 		all = append(all, *d)
@@ -1136,6 +1155,8 @@ type MockStackInstanceRepository struct {
 	findByIDsCalls atomic.Int32
 	// followers answers the FollowerID filter of ListPaged.
 	followers *MockInstanceFollowerRepository
+	// teams answers the TeamMemberID filter of ListPaged.
+	teams *MockTeamRepository
 }
 
 func NewMockStackInstanceRepository() *MockStackInstanceRepository {
@@ -1465,7 +1486,8 @@ func (m *MockStackInstanceRepository) ListPaged(ctx context.Context, filter mode
 	}
 	all := make([]models.StackInstance, 0, len(m.items))
 	for _, i := range m.items {
-		if !instanceMatchesFilter(i, filter) || !m.followedBy(filter.FollowerID, i.ID) {
+		if !instanceMatchesFilter(i, filter) || !m.followedBy(filter.FollowerID, i.ID) ||
+			!teamMatches(m.teams, i.TeamID, filter.TeamID, filter.TeamMemberID) {
 			continue
 		}
 		all = append(all, *i)
@@ -3070,6 +3092,23 @@ func (m *MockTeamRepository) SyncOIDCMemberships(_ context.Context, userID strin
 }
 
 var _ models.TeamRepository = (*MockTeamRepository)(nil)
+
+// teamMatches applies the team and team-member filters of a list like the
+// GORM repositories. Empty filters match every row.
+func teamMatches(teams *MockTeamRepository, teamID *string, filterTeam, memberID string) bool {
+	if filterTeam != "" && (teamID == nil || *teamID != filterTeam) {
+		return false
+	}
+	if memberID == "" {
+		return true
+	}
+	if teamID == nil || teams == nil {
+		return false
+	}
+	teams.mu.RLock()
+	defer teams.mu.RUnlock()
+	return teams.members[*teamID][memberID]
+}
 
 // ---- ActionRunRepository mock ----
 

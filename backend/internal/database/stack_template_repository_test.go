@@ -173,10 +173,68 @@ func TestGORMStackTemplateRepository_ListPagedNameFilter(t *testing.T) {
 			if tt.published {
 				list = repo.ListPublishedPaged
 			}
-			got, total, err := list(context.Background(), 10, 0, tt.filter)
+			got, total, err := list(context.Background(), 10, 0, models.StackTemplateFilter{Name: tt.filter})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, total)
 			assert.Len(t, got, int(tt.want))
 		})
 	}
+}
+
+func TestGORMStackTemplateRepository_ListPagedTeamFilter(t *testing.T) {
+	t.Parallel()
+
+	repo := setupStackTemplateRepo(t)
+	for _, tmpl := range []*models.StackTemplate{
+		{ID: "a", Name: "a", OwnerID: "o", IsPublished: true, TeamID: teamPtr("t1")},
+		{ID: "b", Name: "b", OwnerID: "o", IsPublished: false, TeamID: teamPtr("t1")},
+		{ID: "c", Name: "c", OwnerID: "o", IsPublished: true, TeamID: teamPtr("t2")},
+		{ID: "d", Name: "d", OwnerID: "o", IsPublished: true},
+	} {
+		require.NoError(t, repo.Create(context.Background(), tmpl))
+	}
+	seedTeamMembers(t, repo.db)
+
+	tests := []struct {
+		name      string
+		published bool
+		filter    models.StackTemplateFilter
+		wantIDs   []string
+	}{
+		{"all, team", false, models.StackTemplateFilter{TeamID: "t1"}, []string{"a", "b"}},
+		{"published, team", true, models.StackTemplateFilter{TeamID: "t1"}, []string{"a"}},
+		{"all, member in 2 teams", false, models.StackTemplateFilter{TeamMemberID: "m1"}, []string{"a", "b", "c"}},
+		{"published, member in 2 teams", true, models.StackTemplateFilter{TeamMemberID: "m1"}, []string{"a", "c"}},
+		{"member in 1 team", false, models.StackTemplateFilter{TeamMemberID: "m2"}, []string{"c"}},
+		{"member in no team", false, models.StackTemplateFilter{TeamMemberID: "m3"}, nil},
+		{"team and name", false, models.StackTemplateFilter{TeamID: "t1", Name: "b"}, []string{"b"}},
+		{"unknown team", false, models.StackTemplateFilter{TeamID: "nope"}, nil},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			list := repo.ListPaged
+			if tt.published {
+				list = repo.ListPublishedPaged
+			}
+			got, total, err := list(context.Background(), 10, 0, tt.filter)
+			require.NoError(t, err)
+			assert.Equal(t, int64(len(tt.wantIDs)), total)
+			ids := []string{}
+			for _, tmpl := range got {
+				ids = append(ids, tmpl.ID)
+				assert.Equal(t, tmpl.ID != "d", tmpl.TeamID != nil, "list rows carry team_id")
+			}
+			assert.ElementsMatch(t, append([]string{}, tt.wantIDs...), ids)
+		})
+	}
+
+	t.Run("total counts past a small page", func(t *testing.T) {
+		t.Parallel()
+		got, total, err := repo.ListPaged(context.Background(), 1, 0, models.StackTemplateFilter{TeamMemberID: "m1"})
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), total)
+		assert.Len(t, got, 1)
+	})
 }

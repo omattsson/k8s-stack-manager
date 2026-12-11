@@ -3976,7 +3976,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-definitions": {
             "get": {
-                "description": "List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me or name the total is the real number of matches, not the page size.",
+                "description": "List stack definitions with server-side pagination, newest first. The filters name and owner combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
                 "produces": [
                     "application/json"
                 ],
@@ -3995,6 +3995,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by owner: 'me', a username, or a user ID",
                         "name": "owner",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by team ID, or 'mine' for the teams of the authenticated user",
+                        "name": "team",
                         "in": "query"
                     },
                     {
@@ -4037,7 +4043,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Owner filter is too long",
+                        "description": "Owner or team filter is too long",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -4046,7 +4052,7 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "owner=me without an authenticated user",
+                        "description": "owner=me or team=mine without an authenticated user",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -4994,6 +5000,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Filter by team ID, or 'mine' for the teams of the authenticated user",
+                        "name": "team",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page number (1-based, default: 1)",
                         "name": "page",
@@ -5027,7 +5039,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Unknown status, a following value other than me, or a filter value that is too long",
+                        "description": "Unknown status, a following value other than me, or a filter value that is too long (team: more than 36 characters)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -5036,7 +5048,7 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "owner=me or following=me without an authenticated user",
+                        "description": "owner=me, following=me or team=mine without an authenticated user",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -8567,6 +8579,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Filter by team ID, or 'mine' for the teams of the authenticated user",
+                        "name": "team",
+                        "in": "query"
+                    },
+                    {
                         "minimum": 1,
                         "type": "integer",
                         "description": "Page number (default 1)",
@@ -8588,6 +8606,24 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Team filter is too long",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "team=mine without an authenticated user",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     },
                     "500": {
@@ -11219,6 +11255,14 @@ const docTemplate = `{
                     "description": "StoppedAt is the time the last successful stop finished. It is nil\nwhen the instance is not stopped. A deploy or a clean clears it.\nCleanup policies use it for the stopped_days condition.",
                     "type": "string"
                 },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is the name of the team. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
+                },
                 "ttl_minutes": {
                     "type": "integer"
                 },
@@ -11657,6 +11701,14 @@ const docTemplate = `{
                 "source_template_version": {
                     "type": "string"
                 },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -12046,6 +12098,14 @@ const docTemplate = `{
                 },
                 "published_version_id": {
                     "type": "string"
+                },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
                 },
                 "updated_at": {
                     "type": "string"
@@ -12770,6 +12830,14 @@ const docTemplate = `{
                 "source_template_version": {
                     "type": "string"
                 },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -12995,6 +13063,14 @@ const docTemplate = `{
                 },
                 "snapshot_created": {
                     "type": "boolean"
+                },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
                 },
                 "updated_at": {
                     "type": "string"
@@ -14595,6 +14671,14 @@ const docTemplate = `{
                 "source_template_version": {
                     "type": "string"
                 },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -14671,6 +14755,14 @@ const docTemplate = `{
                     "description": "StoppedAt is the time the last successful stop finished. It is nil\nwhen the instance is not stopped. A deploy or a clean clears it.\nCleanup policies use it for the stopped_days condition.",
                     "type": "string"
                 },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is the name of the team. Omitted when team_id is empty or the\nteam no longer exists.",
+                    "type": "string",
+                    "readOnly": true
+                },
                 "ttl_minutes": {
                     "type": "integer"
                 },
@@ -14712,6 +14804,14 @@ const docTemplate = `{
                 },
                 "owner_username": {
                     "description": "OwnerUsername is the username of the owner. It is computed, not\nstored; the API sets it in list and detail responses. Omitted when\nthe owner no longer exists (for example, after a delete).",
+                    "type": "string",
+                    "readOnly": true
+                },
+                "team_id": {
+                    "type": "string"
+                },
+                "team_name": {
+                    "description": "TeamName is computed, not stored. Omitted when team_id is empty or the\nteam no longer exists.",
                     "type": "string",
                     "readOnly": true
                 },

@@ -112,3 +112,69 @@ func TestDatabaseMySQL_TeamUpdateWithoutChange(t *testing.T) {
 	defer func() { _ = db.Callback().Update().Remove("test:fixed_updated_at") }()
 	assert.NoError(t, r.Update(context.Background(), team))
 }
+
+// TestDatabaseMySQL_TeamFilter checks the team and team-member conditions of
+// the three paged lists on MySQL, with the total of a small page (#120).
+func TestDatabaseMySQL_TeamFilter(t *testing.T) {
+	db := setupMySQLTestDB(t)
+	ctx := context.Background()
+	seedTeamMembers(t, db)
+	t1, t2 := "t1", "t2"
+
+	instances := NewGORMStackInstanceRepository(db)
+	for _, i := range []models.StackInstance{
+		{Name: "a1", Namespace: "ns-a1", OwnerID: "o", StackDefinitionID: "d", Status: models.StackStatusDraft, TeamID: &t1},
+		{Name: "a2", Namespace: "ns-a2", OwnerID: "o", StackDefinitionID: "d", Status: models.StackStatusDraft, TeamID: &t2},
+		{Name: "a3", Namespace: "ns-a3", OwnerID: "o", StackDefinitionID: "d", Status: models.StackStatusDraft},
+	} {
+		i := i
+		require.NoError(t, instances.Create(ctx, &i))
+	}
+	gotI, totalI, err := instances.ListPaged(ctx, models.StackInstanceFilter{TeamMemberID: "m1"}, 1, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 2, totalI)
+	require.Len(t, gotI, 1)
+	require.NotNil(t, gotI[0].TeamID)
+	_, totalI, err = instances.ListPaged(ctx, models.StackInstanceFilter{TeamMemberID: "m2"}, 10, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, totalI)
+	_, totalI, err = instances.ListPaged(ctx, models.StackInstanceFilter{TeamMemberID: "m3"}, 10, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 0, totalI)
+
+	defs := NewGORMStackDefinitionRepository(db)
+	for _, d := range []models.StackDefinition{
+		{ID: "d1", Name: "d1", OwnerID: "o", TeamID: &t1},
+		{ID: "d2", Name: "d2", OwnerID: "o", TeamID: &t2},
+		{ID: "d3", Name: "d3", OwnerID: "o"},
+	} {
+		d := d
+		require.NoError(t, defs.Create(ctx, &d))
+	}
+	gotD, totalD, err := defs.ListPaged(ctx, models.StackDefinitionFilter{TeamMemberID: "m1"}, 1, 0)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), totalD)
+	require.Len(t, gotD, 1)
+	require.NotNil(t, gotD[0].TeamID)
+	_, totalD, err = defs.ListPaged(ctx, models.StackDefinitionFilter{TeamID: t2}, 10, 0)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), totalD)
+
+	templates := NewGORMStackTemplateRepository(db)
+	for _, tpl := range []models.StackTemplate{
+		{ID: "x1", Name: "x1", OwnerID: "o", IsPublished: true, TeamID: &t1},
+		{ID: "x2", Name: "x2", OwnerID: "o", IsPublished: false, TeamID: &t2},
+		{ID: "x3", Name: "x3", OwnerID: "o", IsPublished: true},
+	} {
+		tpl := tpl
+		require.NoError(t, templates.Create(ctx, &tpl))
+	}
+	_, totalT, err := templates.ListPaged(ctx, 1, 0, models.StackTemplateFilter{TeamMemberID: "m1"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), totalT)
+	gotT, totalT, err := templates.ListPublishedPaged(ctx, 10, 0, models.StackTemplateFilter{TeamMemberID: "m1"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), totalT)
+	require.Len(t, gotT, 1)
+	require.NotNil(t, gotT[0].TeamID)
+}

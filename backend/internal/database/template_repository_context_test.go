@@ -43,7 +43,7 @@ var stackTemplateRepoCalls = []struct {
 		return err
 	}},
 	{name: "ListPaged", call: func(ctx context.Context, r models.StackTemplateRepository) error {
-		_, _, err := r.ListPaged(ctx, 10, 0, "")
+		_, _, err := r.ListPaged(ctx, 10, 0, models.StackTemplateFilter{})
 		return err
 	}},
 	{name: "ListPublished", call: func(ctx context.Context, r models.StackTemplateRepository) error {
@@ -51,7 +51,7 @@ var stackTemplateRepoCalls = []struct {
 		return err
 	}},
 	{name: "ListPublishedPaged", call: func(ctx context.Context, r models.StackTemplateRepository) error {
-		_, _, err := r.ListPublishedPaged(ctx, 10, 0, "")
+		_, _, err := r.ListPublishedPaged(ctx, 10, 0, models.StackTemplateFilter{})
 		return err
 	}},
 	{name: "ListByOwner", call: func(ctx context.Context, r models.StackTemplateRepository) error {

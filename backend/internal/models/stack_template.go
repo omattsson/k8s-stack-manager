@@ -27,6 +27,16 @@ type StackTemplate struct {
 	TeamName string `json:"team_name,omitempty" gorm:"-" readonly:"true"`
 }
 
+// StackTemplateFilter selects the templates that ListPaged and
+// ListPublishedPaged return. An empty field does not filter.
+type StackTemplateFilter struct {
+	Name string
+	// TeamID keeps the templates of this team. TeamMemberID keeps the
+	// templates of the teams that this user belongs to (team=mine).
+	TeamID       string
+	TeamMemberID string
+}
+
 // StackTemplateRepository defines data access operations for stack templates.
 type StackTemplateRepository interface {
 	Create(ctx context.Context, template *StackTemplate) error
@@ -37,12 +47,12 @@ type StackTemplateRepository interface {
 	Update(ctx context.Context, template *StackTemplate) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context) ([]StackTemplate, error)
-	// ListPaged returns a page of templates; a non-empty name filters by
+	// ListPaged returns a page of templates; a non-empty filter.Name filters by
 	// exact name.
-	ListPaged(ctx context.Context, limit, offset int, name string) ([]StackTemplate, int64, error)
+	ListPaged(ctx context.Context, limit, offset int, filter StackTemplateFilter) ([]StackTemplate, int64, error)
 	ListPublished(ctx context.Context) ([]StackTemplate, error)
 	// ListPublishedPaged is ListPaged for published templates only.
-	ListPublishedPaged(ctx context.Context, limit, offset int, name string) ([]StackTemplate, int64, error)
+	ListPublishedPaged(ctx context.Context, limit, offset int, filter StackTemplateFilter) ([]StackTemplate, int64, error)
 	ListByOwner(ctx context.Context, ownerID string) ([]StackTemplate, error)
 	Count(ctx context.Context) (int64, error)
 }

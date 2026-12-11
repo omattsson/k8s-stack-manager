@@ -146,6 +146,12 @@ func applyDefinitionFilter(q *gorm.DB, f models.StackDefinitionFilter) *gorm.DB 
 	if f.OwnerID != "" {
 		q = q.Where("owner_id = ?", f.OwnerID)
 	}
+	if f.TeamID != "" {
+		q = q.Where("team_id = ?", f.TeamID)
+	}
+	if f.TeamMemberID != "" {
+		q = q.Where("team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)", f.TeamMemberID)
+	}
 	return q
 }
 
@@ -158,7 +164,7 @@ func (r *GORMStackDefinitionRepository) ListPaged(ctx context.Context, filter mo
 		return nil, 0, dberrors.NewDatabaseError("count", err)
 	}
 	definitions := []models.StackDefinition{}
-	if err := applyDefinitionFilter(r.db.WithContext(ctx).Select("id, name, description, owner_id, source_template_id, default_branch, owner_instance_id, created_at, updated_at"), filter).
+	if err := applyDefinitionFilter(r.db.WithContext(ctx).Select("id, name, description, owner_id, source_template_id, default_branch, owner_instance_id, team_id, created_at, updated_at"), filter).
 		Order("created_at DESC").Limit(limit).Offset(offset).Find(&definitions).Error; err != nil {
 		return nil, 0, dberrors.NewDatabaseError("list_paged", err)
 	}

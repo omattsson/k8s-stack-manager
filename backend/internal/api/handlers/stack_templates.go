@@ -122,9 +122,12 @@ type DefinitionWithChartsResponse struct {
 // @Accept      json
 // @Produce     json
 // @Param       name     query    string false "Filter by exact name"
+// @Param       team     query    string false "Filter by team ID, or 'mine' for the teams of the authenticated user"
 // @Param       page     query    int false "Page number (default 1)"     minimum(1)
 // @Param       pageSize query    int false "Items per page (default 25, max 100)" minimum(1) maximum(100)
 // @Success     200 {object} map[string]interface{} "Paginated list with data, total, page, pageSize"
+// @Failure     400 {object} map[string]string "Team filter is too long"
+// @Failure     401 {object} map[string]string "team=mine without an authenticated user"
 // @Failure     500 {object} map[string]string
 // @Router      /api/v1/templates [get]
 func (h *TemplateHandler) ListTemplates(c *gin.Context) {
@@ -146,15 +149,20 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 	offset := (page - 1) * pageSize
 
 	role := middleware.GetRoleFromContext(c)
-	name := c.Query("name")
+	filter := models.StackTemplateFilter{Name: c.Query("name")}
+	var ok bool
+	filter.TeamID, filter.TeamMemberID, ok = resolveTeamFilter(c)
+	if !ok {
+		return
+	}
 
 	var templates []models.StackTemplate
 	var total int64
 	var err error
 	if role == "admin" || role == "devops" {
-		templates, total, err = h.templateRepo.ListPaged(c.Request.Context(), pageSize, offset, name)
+		templates, total, err = h.templateRepo.ListPaged(c.Request.Context(), pageSize, offset, filter)
 	} else {
-		templates, total, err = h.templateRepo.ListPublishedPaged(c.Request.Context(), pageSize, offset, name)
+		templates, total, err = h.templateRepo.ListPublishedPaged(c.Request.Context(), pageSize, offset, filter)
 	}
 	if err != nil {
 		status, message := mapError(err, entityTemplate)

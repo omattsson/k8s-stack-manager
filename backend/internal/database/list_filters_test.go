@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
@@ -15,11 +16,11 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 
 	repo := setupStackInstanceRepo(t)
 	seed := []models.StackInstance{
-		{Name: "a1", StackDefinitionID: "d1", OwnerID: "o1", ClusterID: "c1", Status: models.StackStatusRunning},
-		{Name: "a2", StackDefinitionID: "d1", OwnerID: "o1", ClusterID: "c2", Status: models.StackStatusStopped},
-		{Name: "a3", StackDefinitionID: "d2", OwnerID: "o2", ClusterID: "c1", Status: models.StackStatusRunning},
+		{Name: "a1", StackDefinitionID: "d1", OwnerID: "o1", ClusterID: "c1", Status: models.StackStatusRunning, TeamID: teamPtr("t1")},
+		{Name: "a2", StackDefinitionID: "d1", OwnerID: "o1", ClusterID: "c2", Status: models.StackStatusStopped, TeamID: teamPtr("t1")},
+		{Name: "a3", StackDefinitionID: "d2", OwnerID: "o2", ClusterID: "c1", Status: models.StackStatusRunning, TeamID: teamPtr("t2")},
 		{Name: "a4", StackDefinitionID: "d2", OwnerID: "o2", ClusterID: "c2", Status: models.StackStatusError},
-		{Name: "a5", StackDefinitionID: "d1", OwnerID: "o2", ClusterID: "c1", Status: models.StackStatusRunning},
+		{Name: "a5", StackDefinitionID: "d1", OwnerID: "o2", ClusterID: "c1", Status: models.StackStatusRunning, TeamID: teamPtr("t2")},
 	}
 	for i := range seed {
 		seed[i].Namespace = "ns-" + seed[i].Name
@@ -33,6 +34,7 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 	} {
 		require.NoError(t, repo.db.Create(&f).Error)
 	}
+	seedTeamMembers(t, repo.db)
 
 	tests := []struct {
 		name      string
@@ -53,6 +55,14 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 		{name: "follower", filter: models.StackInstanceFilter{FollowerID: "u1"}, limit: 10, wantNames: []string{"a1", "a3"}, wantTotal: 2},
 		{name: "follower and owner", filter: models.StackInstanceFilter{FollowerID: "u1", OwnerID: "o2"}, limit: 10, wantNames: []string{"a3"}, wantTotal: 1},
 		{name: "follower without follows", filter: models.StackInstanceFilter{FollowerID: "u3"}, limit: 10, wantNames: []string{}, wantTotal: 0},
+		{name: "team", filter: models.StackInstanceFilter{TeamID: "t1"}, limit: 10, wantNames: []string{"a1", "a2"}, wantTotal: 2},
+		{name: "unknown team", filter: models.StackInstanceFilter{TeamID: "nope"}, limit: 10, wantNames: []string{}, wantTotal: 0},
+		{name: "team member in 2 teams", filter: models.StackInstanceFilter{TeamMemberID: "m1"}, limit: 10, wantNames: []string{"a1", "a2", "a3", "a5"}, wantTotal: 4},
+		{name: "team member in 1 team", filter: models.StackInstanceFilter{TeamMemberID: "m2"}, limit: 10, wantNames: []string{"a3", "a5"}, wantTotal: 2},
+		{name: "team member in no team", filter: models.StackInstanceFilter{TeamMemberID: "m3"}, limit: 10, wantNames: []string{}, wantTotal: 0},
+		{name: "team member and owner", filter: models.StackInstanceFilter{TeamMemberID: "m1", OwnerID: "o2"}, limit: 10, wantNames: []string{"a3", "a5"}, wantTotal: 2},
+		{name: "team and team member", filter: models.StackInstanceFilter{TeamID: "t1", TeamMemberID: "m2"}, limit: 10, wantNames: []string{}, wantTotal: 0},
+		{name: "team member total with a small page", filter: models.StackInstanceFilter{TeamMemberID: "m1"}, limit: 1, wantNames: nil, wantTotal: 4},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -65,9 +75,24 @@ func TestGORMStackInstanceRepository_ListPagedFilter(t *testing.T) {
 			for i, inst := range got {
 				names[i] = inst.Name
 			}
+			if tt.wantNames == nil {
+				assert.Len(t, names, tt.limit)
+				return
+			}
 			assert.ElementsMatch(t, tt.wantNames, names)
 		})
 	}
+
+	t.Run("list rows carry team_id", func(t *testing.T) {
+		t.Parallel()
+		got, _, err := repo.ListPaged(context.Background(), models.StackInstanceFilter{TeamID: "t1"}, 10, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		for _, inst := range got {
+			require.NotNil(t, inst.TeamID)
+			assert.Equal(t, "t1", *inst.TeamID)
+		}
+	})
 
 	t.Run("count matches the filter when the page is smaller", func(t *testing.T) {
 		t.Parallel()
@@ -90,13 +115,14 @@ func TestGORMStackDefinitionRepository_ListPagedFilterAndNames(t *testing.T) {
 
 	repo := setupStackDefinitionRepo(t)
 	defs := []models.StackDefinition{
-		{ID: "def-1", Name: "alpha", OwnerID: "o1", DefaultBranch: "main"},
-		{ID: "def-2", Name: "beta", OwnerID: "o2", DefaultBranch: "main"},
-		{ID: "def-3", Name: "beta", OwnerID: "o1", DefaultBranch: "main"},
+		{ID: "def-1", Name: "alpha", OwnerID: "o1", DefaultBranch: "main", TeamID: teamPtr("t1")},
+		{ID: "def-2", Name: "beta", OwnerID: "o2", DefaultBranch: "main", TeamID: teamPtr("t2")},
+		{ID: "def-3", Name: "beta", OwnerID: "o1", DefaultBranch: "main", TeamID: teamPtr("t2")},
 	}
 	for i := range defs {
 		require.NoError(t, repo.Create(context.Background(), &defs[i]))
 	}
+	seedTeamMembers(t, repo.db)
 
 	tests := []struct {
 		name      string
@@ -109,6 +135,11 @@ func TestGORMStackDefinitionRepository_ListPagedFilterAndNames(t *testing.T) {
 		{name: "name", filter: models.StackDefinitionFilter{Name: "beta"}, wantIDs: []string{"def-2", "def-3"}, wantTotal: 2},
 		{name: "owner and name", filter: models.StackDefinitionFilter{Name: "beta", OwnerID: "o1"}, wantIDs: []string{"def-3"}, wantTotal: 1},
 		{name: "no match", filter: models.StackDefinitionFilter{OwnerID: "nobody"}, wantIDs: []string{}, wantTotal: 0},
+		{name: "team", filter: models.StackDefinitionFilter{TeamID: "t2"}, wantIDs: []string{"def-2", "def-3"}, wantTotal: 2},
+		{name: "team member in 2 teams", filter: models.StackDefinitionFilter{TeamMemberID: "m1"}, wantIDs: []string{"def-1", "def-2", "def-3"}, wantTotal: 3},
+		{name: "team member in 1 team", filter: models.StackDefinitionFilter{TeamMemberID: "m2"}, wantIDs: []string{"def-2", "def-3"}, wantTotal: 2},
+		{name: "team member in no team", filter: models.StackDefinitionFilter{TeamMemberID: "m3"}, wantIDs: []string{}, wantTotal: 0},
+		{name: "team member and owner", filter: models.StackDefinitionFilter{TeamMemberID: "m1", OwnerID: "o1"}, wantIDs: []string{"def-1", "def-3"}, wantTotal: 2},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -124,6 +155,15 @@ func TestGORMStackDefinitionRepository_ListPagedFilterAndNames(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantIDs, ids)
 		})
 	}
+
+	t.Run("list rows carry team_id", func(t *testing.T) {
+		t.Parallel()
+		got, _, err := repo.ListPaged(context.Background(), models.StackDefinitionFilter{TeamID: "t1"}, 10, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.NotNil(t, got[0].TeamID)
+		assert.Equal(t, "t1", *got[0].TeamID)
+	})
 
 	t.Run("names by IDs", func(t *testing.T) {
 		t.Parallel()
@@ -337,4 +377,14 @@ func TestGORMStackInstanceRepository_FindByIDs(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
 	})
+}
+
+func teamPtr(s string) *string { return &s }
+
+// seedTeamMembers makes m1 a member of t1 and t2, m2 of t2; m3 is in no team.
+func seedTeamMembers(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, m := range []models.TeamMember{{TeamID: "t1", UserID: "m1"}, {TeamID: "t2", UserID: "m1"}, {TeamID: "t2", UserID: "m2"}} {
+		require.NoError(t, db.Create(&m).Error)
+	}
 }

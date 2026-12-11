@@ -482,13 +482,14 @@ const listPageSizeMax = 100
 // @Param       status        query    string false "Filter by status" Enums(draft, queued, deploying, stabilizing, running, stopping, stopped, cleaning, partial, error)
 // @Param       cluster_id    query    string false "Filter by cluster ID"
 // @Param       definition_id query    string false "Filter by stack definition ID"
+// @Param       team          query    string false "Filter by team ID, or 'mine' for the teams of the authenticated user"
 // @Param       page          query    int    false "Page number (1-based, default: 1)"
 // @Param       pageSize      query    int    false "Results per page (default: 25, max: 100)"
 // @Param       limit         query    int    false "Legacy: maximum number of results"
 // @Param       offset        query    int    false "Legacy: number of results to skip"
 // @Success     200   {object} map[string]interface{} "data: []StackInstance, total: int, page: int, pageSize: int"
-// @Failure     400   {object} map[string]string "Unknown status, a following value other than me, or a filter value that is too long"
-// @Failure     401   {object} map[string]string "owner=me or following=me without an authenticated user"
+// @Failure     400   {object} map[string]string "Unknown status, a following value other than me, or a filter value that is too long (team: more than 36 characters)"
+// @Failure     401   {object} map[string]string "owner=me, following=me or team=mine without an authenticated user"
 // @Failure     500   {object} map[string]string
 // @Router      /api/v1/stack-instances [get]
 func (h *InstanceHandler) ListInstances(c *gin.Context) {
@@ -510,6 +511,10 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 		return
 	}
 	filter.OwnerID = ownerID
+	filter.TeamID, filter.TeamMemberID, ok = resolveTeamFilter(c)
+	if !ok {
+		return
+	}
 	if following := c.Query("following"); following != "" {
 		// Only "me": another user's follows are not public (#703).
 		if following != ownerFilterMe {
