@@ -20,6 +20,7 @@ Swagger documents all routes. All routes need authentication, except `/health/*`
 | Git | `/api/v1/git` | Branch listing, validation, provider status |
 | Audit Logs | `/api/v1/audit-logs` | Filterable audit trail (`devops` or `admin`) and export (`admin`) |
 | Users | `/api/v1/users` | User management (`admin`): list, delete, disable, enable, password reset, role change |
+| Teams | `/api/v1/teams` | Team CRUD and members (writes and member list: `admin`) |
 | API Keys | `/api/v1/users/:id/api-keys` | API key management |
 | Admin | `/api/v1/admin` | Orphaned namespaces (`admin`), notification channels (`devops`) |
 | Cleanup Policies | `/api/v1/admin/cleanup-policies` | Cron-based cleanup policy management (`admin`) |

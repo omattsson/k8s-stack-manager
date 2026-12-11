@@ -55,6 +55,8 @@ backend/
       template_charts.go         # Template chart config management
       template_versions.go       # TemplateVersionHandler: version history listing and diff
       users.go                   # UserHandler: user management, role change (local users only)
+      teams.go                   # TeamHandler: team CRUD and members, oidc_group only for admin, 409 for an IdP-managed member
+      team_defaults.go           # team_id rules of writes (resolveTeamID, updatedTeamID) and team_name lookups
       ui_config.go               # Public GET /ui-config: branding (APP_TITLE, APP_LOGO_URL, APP_FAVICON_URL), default_instance_ttl_minutes and max_instance_ttl_days
       instance_ttl.go            # TTL and stop-time rules: MAX_INSTANCE_TTL_DAYS limit, expires_at, stop time passed (409 on deploy)
       value_overrides.go         # Per-chart value overrides

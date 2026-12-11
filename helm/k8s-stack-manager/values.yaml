@@ -179,6 +179,7 @@ backend:
     OIDC_ENABLED: "false"
     OIDC_SCOPES: "openid,profile,email"
     OIDC_ROLE_CLAIM: roles
+    OIDC_GROUPS_CLAIM: ""  # empty: team group sync off
     OIDC_AUTO_PROVISION: "true"
     OIDC_LOCAL_AUTH: "true"
     OIDC_STATE_TTL: "5m"
