@@ -552,6 +552,7 @@ func buildHandlers(
 		}
 		oidcHandler = handlers.NewOIDCHandler(oidcProvider, sessStore, repos.User, &cfg.OIDC, &cfg.Auth)
 		oidcHandler.SetAuditLogger(repos.AuditLog)
+		oidcHandler.SetTeamRepository(repos.Team)
 		if repos.RefreshToken != nil {
 			oidcHandler.SetRefreshTokenRepo(repos.RefreshToken)
 		}
@@ -684,8 +685,7 @@ func buildHandlers(
 	clusterHandler := handlers.NewClusterHandlerWithQuotas(repos.Cluster, svc.ClusterRegistry, repos.StackInstance, repos.ResourceQuota).
 		WithInstanceQuotaOverrides(repos.InstanceQuotaOverride)
 
-	// OIDC group sync stays off until OIDC_GROUPS_CLAIM is wired (#120).
-	teamHandler := handlers.NewTeamHandler(repos.Team, repos.User)
+	teamHandler := handlers.NewTeamHandler(repos.Team, repos.User).WithOIDCGroupSync(cfg.OIDC.Enabled && cfg.OIDC.GroupsClaim != "")
 
 	// Branch override handler.
 	branchOverrideHandler := handlers.NewBranchOverrideHandler(repos.ChartBranchOverride, repos.StackInstance, repos.ChartConfig)

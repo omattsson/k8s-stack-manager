@@ -22,6 +22,9 @@ type OIDCUser struct {
 	Name              string // Display name (from name, given_name+family_name, or preferred_username)
 	PreferredUsername string // Stable identifier (from preferred_username claim)
 	Roles             []string
+	// Groups is nil when the claim is missing or GroupsClaim is empty, and an
+	// empty slice when the claim is present and empty (#120).
+	Groups []string
 }
 
 // Provider handles OIDC operations: authorization URL generation, code exchange, and token validation.
@@ -92,7 +95,11 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier string) (*OI
 		Email:             claimString(claims, "email"),
 		Name:              claimString(claims, "name"),
 		PreferredUsername: claimString(claims, "preferred_username"),
-		Roles:             p.extractRoles(claims),
+		Roles:             extractClaimList(claims, p.config.RoleClaim),
+	}
+
+	if p.config.GroupsClaim != "" {
+		user.Groups = extractClaimList(claims, p.config.GroupsClaim)
 	}
 
 	// Display name fallbacks: given_name+family_name, then preferred_username.
@@ -130,9 +137,10 @@ func (p *Provider) MapRole(idpRoles []string) string {
 	return "user"
 }
 
-// extractRoles extracts role values from the configured role claim path.
-func (p *Provider) extractRoles(claims map[string]interface{}) []string {
-	val, ok := claims[p.config.RoleClaim]
+// extractClaimList reads a claim as a list of strings: an array, one string,
+// or a typed list through a JSON round trip. A missing claim gives nil.
+func extractClaimList(claims map[string]interface{}, name string) []string {
+	val, ok := claims[name]
 	if !ok {
 		return nil
 	}

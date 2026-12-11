@@ -55,6 +55,8 @@ type oidcHandlerTestServer struct {
 	clientID  string
 	kid       string
 	failToken bool
+	// extraClaims are added to the ID token. Set them before the first request.
+	extraClaims map[string]any
 }
 
 // newOIDCHandlerTestServer starts a mock OIDC server.
@@ -121,6 +123,9 @@ func newOIDCHandlerTestServer(t *testing.T, clientID string, failToken bool) *oi
 			"exp":                jwtlib.NewNumericDate(time.Now().Add(time.Hour)),
 			"iat":                jwtlib.NewNumericDate(time.Now()),
 		}
+		for k, v := range ts.extraClaims {
+			claims[k] = v
+		}
 		tok := jwtlib.NewWithClaims(jwtlib.SigningMethodRS256, claims)
 		tok.Header["kid"] = ts.kid
 
@@ -148,9 +153,16 @@ func newOIDCHandlerTestServer(t *testing.T, clientID string, failToken bool) *oi
 // Optional funcs in cfgOverrides are applied to the OIDCConfig before provider creation.
 func newOIDCHandlerSetup(t *testing.T, failToken bool, cfgOverrides ...func(*config.OIDCConfig)) (*OIDCHandler, sessionstore.SessionStore, *MockUserRepository) {
 	t.Helper()
+	return newOIDCHandlerSetupClaims(t, failToken, nil, cfgOverrides...)
+}
+
+// newOIDCHandlerSetupClaims is newOIDCHandlerSetup with extra ID token claims.
+func newOIDCHandlerSetupClaims(t *testing.T, failToken bool, extraClaims map[string]any, cfgOverrides ...func(*config.OIDCConfig)) (*OIDCHandler, sessionstore.SessionStore, *MockUserRepository) {
+	t.Helper()
 
 	const clientID = "oidc-test-client"
 	oidcSvr := newOIDCHandlerTestServer(t, clientID, failToken)
+	oidcSvr.extraClaims = extraClaims
 
 	cfg := &config.OIDCConfig{
 		Enabled:       true,
