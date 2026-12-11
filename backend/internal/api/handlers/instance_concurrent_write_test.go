@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -64,21 +65,23 @@ func TestInstanceUserWrites_KeepAConcurrentWrite(t *testing.T) {
 			name: "update keeps a finalize", method: http.MethodPut, path: "/api/v1/stack-instances/draft-1",
 			body: `{"branch":"feature-x"}`, id: "draft-1", change: setStatus(models.StackStatusRunning), column: "status",
 			wantStatus: http.StatusOK,
-			check: func(t *testing.T, f *writeCtxFixture, _ *httptest.ResponseRecorder) {
+			check: func(t *testing.T, f *writeCtxFixture, w *httptest.ResponseRecorder) {
 				got := f.instance(t, "draft-1")
 				assert.Equal(t, "feature-x", got.Branch)
 				assert.Equal(t, models.StackStatusRunning, got.Status)
+				assert.Equal(t, models.StackStatusRunning, responseInstance(t, w).Status, "the response shows the stored status")
 			},
 		},
 		{
 			name: "extend keeps a finalize", method: http.MethodPost, path: "/api/v1/stack-instances/ttl-1/extend",
 			body: `{"minutes":30}`, id: "ttl-1", change: setStatus(models.StackStatusStopped), column: "status",
 			wantStatus: http.StatusOK,
-			check: func(t *testing.T, f *writeCtxFixture, _ *httptest.ResponseRecorder) {
+			check: func(t *testing.T, f *writeCtxFixture, w *httptest.ResponseRecorder) {
 				got := f.instance(t, "ttl-1")
 				require.NotNil(t, got.ExpiresAt)
 				assert.True(t, got.ExpiresAt.After(time.Now().Add(55*time.Minute)), "the expiry moved: %s", got.ExpiresAt)
 				assert.Equal(t, models.StackStatusStopped, got.Status)
+				assert.Equal(t, models.StackStatusStopped, responseInstance(t, w).Status, "the response shows the stored status")
 			},
 		},
 		{
@@ -210,4 +213,35 @@ func TestDeploy_InstanceDeletedAfterReadIsNotFound(t *testing.T) {
 	f.router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+}
+
+func responseInstance(t *testing.T, w *httptest.ResponseRecorder) models.StackInstance {
+	t.Helper()
+	var inst models.StackInstance
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &inst))
+	return inst
+}
+
+// A PUT that changes nothing writes nothing, returns the stored row and
+// writes no audit entry.
+func TestUpdateInstance_NoChangeWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newWriteCtxFixture(t)
+	writeAfterRead(t, f, "draft-1", func(i *models.StackInstance) { i.Status = models.StackStatusRunning }, "status")
+	req, _ := liveRequest(t, http.MethodPut, "/api/v1/stack-instances/draft-1", `{"name":"draft-1","branch":"master"}`)
+	w := httptest.NewRecorder()
+
+	f.router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	stored := f.instance(t, "draft-1")
+	got := responseInstance(t, w)
+	assert.True(t, got.UpdatedAt.Equal(stored.UpdatedAt), "updated_at is the stored value")
+	assert.Equal(t, models.StackStatusRunning, got.Status, "the response shows the stored status")
+	// Not WaitAuditWrites: it closes the global tracker and deadlocks the
+	// parallel login tests that block their audit write.
+	assert.Never(t, func() bool {
+		logs, err := f.audit.List(context.Background(), models.AuditLogFilters{})
+		return err != nil || len(logs.Data) > 0
+	}, 200*time.Millisecond, 10*time.Millisecond, "no audit entry")
 }

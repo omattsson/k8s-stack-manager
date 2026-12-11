@@ -874,7 +874,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		existing.Name = *update.Name
 		columns = append(columns, "name")
 	}
-	if update.Branch != nil {
+	if update.Branch != nil && *update.Branch != existing.Branch {
 		existing.Branch = *update.Branch
 		columns = append(columns, "branch")
 	}
@@ -917,7 +917,9 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
-	if len(columns) > 0 {
+	if len(columns) == 0 {
+		middleware.SkipAudit(c)
+	} else {
 		wctx, cancel := writeCtx(c)
 		defer cancel()
 		if err := h.instanceRepo.UpdateColumns(wctx, existing, columns...); err != nil {
@@ -925,8 +927,9 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 			c.JSON(status, gin.H{"error": message})
 			return
 		}
+		middleware.SetAuditChanges(c, auditlog.Fields(before, *existing))
 	}
-	middleware.SetAuditChanges(c, auditlog.Fields(before, *existing))
+	existing = h.storedInstance(c, existing)
 
 	h.enrichInstanceDetail(c, existing)
 	c.JSON(http.StatusOK, existing)
@@ -2772,6 +2775,7 @@ func (h *InstanceHandler) ExtendTTL(c *gin.Context) {
 		c.JSON(status, gin.H{"error": message})
 		return
 	}
+	inst = h.storedInstance(c, inst)
 
 	h.enrichInstanceDetail(c, inst)
 	c.JSON(http.StatusOK, inst)
@@ -3352,4 +3356,16 @@ func (h *InstanceHandler) GetDeployLogValues(c *gin.Context) {
 		"log_id": logID,
 		"values": values,
 	})
+}
+
+// storedInstance reads the instance again after a targeted write, so the
+// response also shows the columns that other writers changed meanwhile (#869).
+// It returns written when the read fails.
+func (h *InstanceHandler) storedInstance(c *gin.Context, written *models.StackInstance) *models.StackInstance {
+	stored, err := h.instanceRepo.FindByID(c.Request.Context(), written.ID)
+	if err != nil {
+		slog.Warn("Failed to read the instance after the update", logKeyInstanceID, written.ID, "error", err)
+		return written
+	}
+	return stored
 }
