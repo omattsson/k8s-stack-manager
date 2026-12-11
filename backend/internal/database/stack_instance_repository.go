@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"backend/internal/models"
@@ -101,7 +102,7 @@ func (r *GORMStackInstanceRepository) NamespaceShared(ctx context.Context, names
 }
 
 // columnExpiryWarnedAt is written only by MarkExpiryWarned and by the clear
-// step in Update.
+// step in Update and UpdateColumns.
 const columnExpiryWarnedAt = "expiry_warned_at"
 
 // columnDeleteAfterClean is written only by MarkCleanStart and
@@ -134,6 +135,45 @@ func (r *GORMStackInstanceRepository) Update(ctx context.Context, instance *mode
 			return dberrors.NewDatabaseError("update", dberrors.ErrDuplicateKey)
 		}
 		return dberrors.NewDatabaseError("update", err)
+	}
+	return nil
+}
+
+// UpdateColumns writes only the named columns, so a writer with an old copy
+// of the row cannot undo the columns of another writer (#869).
+func (r *GORMStackInstanceRepository) UpdateColumns(ctx context.Context, instance *models.StackInstance, columns ...string) error {
+	if err := models.CheckInstanceColumns(columns); err != nil {
+		return dberrors.NewDatabaseError("update_columns", err)
+	}
+	instance.UpdatedAt = time.Now().UTC()
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if slices.Contains(columns, "expires_at") {
+			if err := clearExpiryWarningIfExpiryChanged(tx, instance); err != nil {
+				return err
+			}
+		}
+		res := tx.Model(instance).Select(slices.Concat(columns, []string{"updated_at"})).Updates(instance)
+		if res.Error != nil || res.RowsAffected > 0 {
+			return res.Error
+		}
+		// MySQL counts an unchanged row as not affected.
+		var n int64
+		if err := tx.Model(&models.StackInstance{}).Where("id = ?", instance.ID).Count(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return dberrors.ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, dberrors.ErrNotFound) {
+			return dberrors.NewDatabaseError("update_columns", dberrors.ErrNotFound)
+		}
+		if ctx.Err() != nil {
+			return withContextErr(ctx, "update_columns", err)
+		}
+		return dberrors.NewDatabaseError("update_columns", err)
 	}
 	return nil
 }

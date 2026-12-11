@@ -41,6 +41,9 @@ var instanceRepoCalls = []struct {
 		return r.Update(ctx, &models.StackInstance{ID: "inst-1", Name: "renamed", Namespace: "stack-one", OwnerID: "o1",
 			StackDefinitionID: "d1", ClusterID: "c1", Status: models.StackStatusStopped, ExpiresAt: &later})
 	}},
+	{name: "UpdateColumns", call: func(ctx context.Context, r *GORMStackInstanceRepository) error {
+		return r.UpdateColumns(ctx, &models.StackInstance{ID: "inst-1", Status: models.StackStatusStopped}, models.InstanceLifecycleColumns...)
+	}},
 	{name: "Delete", call: func(ctx context.Context, r *GORMStackInstanceRepository) error {
 		return r.Delete(ctx, "inst-1")
 	}},

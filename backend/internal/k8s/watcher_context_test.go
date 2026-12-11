@@ -55,6 +55,11 @@ func (r *recordingRepo) Update(ctx context.Context, inst *models.StackInstance) 
 	return r.mockInstanceRepo.Update(ctx, inst)
 }
 
+func (r *recordingRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.marks.record(ctx, "UpdateColumns")
+	return r.mockInstanceRepo.UpdateColumns(ctx, inst, columns...)
+}
+
 // recordingMarkerRepo is markerInstanceRepo (with InstanceErrorMarker).
 type recordingMarkerRepo struct {
 	*markerInstanceRepo
@@ -82,7 +87,7 @@ func TestWatcherPoll_UsesPollContext(t *testing.T) {
 		write string
 		repo  func() (models.StackInstanceRepository, *ctxMarks, func() string)
 	}{
-		{name: "plain update", write: "Update", repo: func() (models.StackInstanceRepository, *ctxMarks, func() string) {
+		{name: "plain update", write: "UpdateColumns", repo: func() (models.StackInstanceRepository, *ctxMarks, func() string) {
 			r := &recordingRepo{mockInstanceRepo: newMockInstanceRepo()}
 			return r, &r.marks, func() string { return r.getStatus("inst-poll") }
 		}},

@@ -51,6 +51,11 @@ func (r *ctxRecordingInstanceRepo) Update(ctx context.Context, inst *models.Stac
 	return r.mockInstanceRepo.Update(ctx, inst)
 }
 
+func (r *ctxRecordingInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.record("UpdateColumns", ctx)
+	return r.mockInstanceRepo.UpdateColumns(ctx, inst, columns...)
+}
+
 // FindByNameOnCluster and DuplicateInstanceNames make the repository a
 // models.InstanceNameLookup (UNIQUE_INSTANCE_NAMES).
 func (r *ctxRecordingInstanceRepo) FindByNameOnCluster(ctx context.Context, _, _ string, _ bool) ([]models.StackInstance, error) {
@@ -110,7 +115,7 @@ users:
 	assert.NotEmpty(t, got.ClusterID, "the instance got the default cluster")
 	listCtx := instances.ctx("List")
 	assertStartupContext(t, listCtx, start, instanceBackfillTimeout)
-	assert.Same(t, listCtx, instances.ctx("Update"), "list and update share the startup context")
+	assert.Same(t, listCtx, instances.ctx("UpdateColumns"), "list and update share the startup context")
 	assert.Same(t, listCtx, clusters.ctx("List"), "the cluster check uses the startup context")
 	assert.Same(t, listCtx, clusters.ctx("Create"), "the cluster create uses the startup context")
 }

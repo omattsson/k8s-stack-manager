@@ -102,6 +102,11 @@ func (r *ctxRecordingInstanceRepo) Update(ctx context.Context, inst *models.Stac
 	return r.mockInstanceRepo.Update(ctx, inst)
 }
 
+func (r *ctxRecordingInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	r.record(ctx, "UpdateColumns")
+	return r.mockInstanceRepo.UpdateColumns(ctx, inst, columns...)
+}
+
 func (r *ctxRecordingInstanceRepo) Delete(ctx context.Context, id string) error {
 	r.record(ctx, "Delete")
 	return r.mockInstanceRepo.Delete(ctx, id)
@@ -210,7 +215,7 @@ func TestExpiryStopper_UsesWorkerContext(t *testing.T) {
 
 	require.NoError(t, NewExpiryStopper(mgr, defRepo, ccRepo).StopInstance(markedCtx(), inst))
 
-	v, ok := instances.get("Update")
+	v, ok := instances.get("UpdateColumns")
 	require.True(t, ok)
 	assert.Equal(t, "caller", v, "the stop start writes with the worker context")
 }

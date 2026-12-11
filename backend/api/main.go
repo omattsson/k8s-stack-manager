@@ -520,7 +520,7 @@ func backfillInstanceClusterIDs(ctx context.Context, instanceRepo models.StackIn
 		}
 
 		inst.ClusterID = clusterID
-		if updateErr := instanceRepo.Update(ctx, inst); updateErr != nil {
+		if updateErr := instanceRepo.UpdateColumns(ctx, inst, "cluster_id"); updateErr != nil {
 			if ctx.Err() != nil {
 				// Every later update fails too: log once.
 				slog.Error("Cluster ID backfill stopped", "error", updateErr)
