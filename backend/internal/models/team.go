@@ -19,7 +19,7 @@ type Team struct {
 	// OIDCGroup is the identity-provider group that maps to the team. NULL
 	// means no mapping. The unique index lets one group map to one team;
 	// MySQL allows many NULLs in it.
-	OIDCGroup *string `json:"oidc_group,omitempty" gorm:"size:255;uniqueIndex:idx_teams_oidc_group"`
+	OIDCGroup *string `json:"oidc_group,omitempty" gorm:"column:oidc_group;size:255;uniqueIndex:idx_teams_oidc_group"`
 }
 
 // TeamMember records that a user belongs to a team. The pair is the primary
@@ -81,3 +81,15 @@ type TeamRepository interface {
 	// without an oidc_group stay.
 	SyncOIDCMemberships(ctx context.Context, userID string, groups []string) error
 }
+
+var (
+	// ErrTeamNameExists is returned for a team name that another team has
+	// (compared without case).
+	ErrTeamNameExists = errors.New("team name already exists")
+	// ErrTeamGroupExists is returned for an oidc_group that another team
+	// has (compared without case).
+	ErrTeamGroupExists = errors.New("oidc group already mapped")
+	// ErrTeamUserNotFound is returned when the user of a membership change
+	// does not exist. A missing team gives dberrors.ErrNotFound.
+	ErrTeamUserNotFound = errors.New("user not found")
+)

@@ -66,6 +66,8 @@ func setupTestDBWithAllTables(t *testing.T) *gorm.DB {
 		&models.UserFavorite{},
 		&models.InstanceFollower{},
 		&models.ActionRun{},
+		&models.Team{},
+		&models.TeamMember{},
 	))
 	return db
 }

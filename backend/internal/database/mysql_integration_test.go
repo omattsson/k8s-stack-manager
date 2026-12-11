@@ -59,11 +59,13 @@ func setupMySQLTestDB(t *testing.T) *gorm.DB {
 		&models.UserFavorite{},
 		&models.InstanceFollower{},
 		&models.ActionRun{},
+		&models.Team{},
+		&models.TeamMember{},
 	))
 
 	// Clean all tables before each test
 	tables := []string{
-		"action_runs", "instance_followers", "user_favorites", "chart_branch_overrides", "value_overrides",
+		"action_runs", "instance_followers", "team_members", "teams", "user_favorites", "chart_branch_overrides", "value_overrides",
 		"template_chart_configs", "chart_configs", "deployment_logs",
 		"stack_instances", "stack_templates", "stack_definitions",
 		"shared_values", "cleanup_policies", "api_keys", "audit_logs",
