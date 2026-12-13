@@ -116,6 +116,7 @@ All configuration uses environment variables with a `.env` fallback (godotenv). 
 - Exception: `replica.Heartbeat` runs on every replica. It writes `replica_heartbeats` every 30s. `main.go` starts it and deletes the row on shutdown.
 - The deploy manager stores the same process identity on each deploy log (`replica_id`).
 - `deployer.InterruptRecovery` (leader) ends operations that are past their `deadline_at` and whose process has no heartbeat for 2 minutes (database time).
+- Write a stack instance with `StackInstanceRepository.UpdateColumns` and only the columns that the writer sets: at most `models.InstanceLifecycleColumns` for status writes, and only the settings columns that the request sets for user edits. The full-row `Update` undoes concurrent writes of other columns (#869). Keep `Update` for tests and seed data.
 - `DeploymentLogRepository.Update` writes only a running log (`models.ErrDeployLogNotRunning`). Finalize through `Manager.writeFinal`.
 - Final writes of deploy, stop, clean and rollback use `Manager.finalWriteCtx` (`ctxutil.Detach(shutdownCtx, finalWriteTimeout)`), never `m.shutdownCtx`: `Shutdown` cancels it before it waits.
 - A shutdown after the Helm installs ends the deploy with `deployer.ErrDeployInterrupted` (status `error`), never `running`. Exception: one last status read (5 s) finds the pods healthy and no blocking `post-deploy` subscriber must run. A shutdown during the Helm installs stops Helm (`exec.CommandContext`), so the charts fail (`all charts failed` or `partial`).

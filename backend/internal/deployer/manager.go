@@ -538,7 +538,7 @@ func (m *Manager) Deploy(ctx context.Context, req DeployRequest) (string, error)
 			if err := repos.DeploymentLog.Create(ctx, deployLog); err != nil {
 				return fmt.Errorf("creating deployment log: %w", err)
 			}
-			if err := repos.StackInstance.Update(ctx, req.Instance); err != nil {
+			if err := repos.StackInstance.UpdateColumns(ctx, req.Instance, models.InstanceLifecycleColumns...); err != nil {
 				return fmt.Errorf("updating instance status: %w", err)
 			}
 			return nil
@@ -549,7 +549,7 @@ func (m *Manager) Deploy(ctx context.Context, req DeployRequest) (string, error)
 		if err := m.logRepo.Create(ctx, deployLog); err != nil {
 			return "", fmt.Errorf("creating deployment log: %w", err)
 		}
-		if err := m.instanceRepo.Update(ctx, req.Instance); err != nil {
+		if err := m.instanceRepo.UpdateColumns(ctx, req.Instance, models.InstanceLifecycleColumns...); err != nil {
 			return "", fmt.Errorf("updating instance status: %w", err)
 		}
 	}
@@ -1281,7 +1281,7 @@ func (m *Manager) markStabilizing(instanceID, logID string) error {
 		return nil
 	}
 	inst.Status = models.StackStatusStabilizing
-	if err := m.instanceRepo.Update(ctx, inst); err != nil {
+	if err := m.instanceRepo.UpdateColumns(ctx, inst, models.InstanceLifecycleColumns...); err != nil {
 		slog.Warn("failed to set stabilizing status", "instance_id", instanceID, "error", err)
 	}
 	return nil
@@ -1517,7 +1517,7 @@ func (m *Manager) StopWithCharts(ctx context.Context, instance *models.StackInst
 			if err := repos.DeploymentLog.Create(ctx, deployLog); err != nil {
 				return fmt.Errorf("creating deployment log: %w", err)
 			}
-			if err := repos.StackInstance.Update(ctx, instance); err != nil {
+			if err := repos.StackInstance.UpdateColumns(ctx, instance, models.InstanceLifecycleColumns...); err != nil {
 				return fmt.Errorf("updating instance status: %w", err)
 			}
 			return nil
@@ -1528,7 +1528,7 @@ func (m *Manager) StopWithCharts(ctx context.Context, instance *models.StackInst
 		if err := m.logRepo.Create(ctx, deployLog); err != nil {
 			return "", fmt.Errorf("creating deployment log: %w", err)
 		}
-		if err := m.instanceRepo.Update(ctx, instance); err != nil {
+		if err := m.instanceRepo.UpdateColumns(ctx, instance, models.InstanceLifecycleColumns...); err != nil {
 			return "", fmt.Errorf("updating instance status: %w", err)
 		}
 	}
@@ -1825,13 +1825,13 @@ func (m *Manager) CleanForDelete(ctx context.Context, instance *models.StackInst
 // markCleanStart writes the start of a clean to the instance with the
 // conditional update of models.CleanStartMarker (status in
 // models.CleanStatuses; a plain clean also needs no delete mark, a delete
-// sets it). A repository without the marker gets a plain Update.
+// sets it). A repository without the marker gets an unconditional write of
+// the lifecycle columns and does not store the delete mark.
 func markCleanStart(ctx context.Context, repo models.StackInstanceRepository, instance *models.StackInstance, forDelete bool) error {
 	if marker, ok := repo.(models.CleanStartMarker); ok {
 		return marker.MarkCleanStart(ctx, instance.ID, models.CleanStatuses, forDelete)
 	}
-	instance.DeleteAfterClean = forDelete
-	return repo.Update(ctx, instance)
+	return repo.UpdateColumns(ctx, instance, models.InstanceLifecycleColumns...)
 }
 
 func (m *Manager) startClean(ctx context.Context, instance *models.StackInstance, charts []models.ChartConfig, forDelete bool) (string, error) {
@@ -2290,7 +2290,7 @@ func (m *Manager) Rollback(ctx context.Context, req RollbackRequest) (string, er
 			if err := repos.DeploymentLog.Create(ctx, deployLog); err != nil {
 				return fmt.Errorf("creating deployment log: %w", err)
 			}
-			if err := repos.StackInstance.Update(ctx, req.Instance); err != nil {
+			if err := repos.StackInstance.UpdateColumns(ctx, req.Instance, models.InstanceLifecycleColumns...); err != nil {
 				return fmt.Errorf("updating instance status: %w", err)
 			}
 			return nil
@@ -2301,7 +2301,7 @@ func (m *Manager) Rollback(ctx context.Context, req RollbackRequest) (string, er
 		if err := m.logRepo.Create(ctx, deployLog); err != nil {
 			return "", fmt.Errorf("creating deployment log: %w", err)
 		}
-		if err := m.instanceRepo.Update(ctx, req.Instance); err != nil {
+		if err := m.instanceRepo.UpdateColumns(ctx, req.Instance, models.InstanceLifecycleColumns...); err != nil {
 			return "", fmt.Errorf("updating instance status: %w", err)
 		}
 	}

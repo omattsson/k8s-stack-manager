@@ -144,6 +144,10 @@ func (m *warnerMockInstanceRepo) NamespaceShared(context.Context, string, string
 func (m *warnerMockInstanceRepo) Update(ctx context.Context, _ *models.StackInstance) error {
 	return ctx.Err()
 }
+
+func (m *warnerMockInstanceRepo) UpdateColumns(ctx context.Context, _ *models.StackInstance, _ ...string) error {
+	return ctx.Err()
+}
 func (m *warnerMockInstanceRepo) Delete(ctx context.Context, _ string) error { return ctx.Err() }
 func (m *warnerMockInstanceRepo) List(ctx context.Context) ([]models.StackInstance, error) {
 	return nil, ctx.Err()

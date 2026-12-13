@@ -43,6 +43,10 @@ func (m *mockInstanceRepo) NamespaceShared(context.Context, string, string) (boo
 func (m *mockInstanceRepo) Update(ctx context.Context, _ *models.StackInstance) error {
 	return ctx.Err()
 }
+
+func (m *mockInstanceRepo) UpdateColumns(ctx context.Context, _ *models.StackInstance, _ ...string) error {
+	return ctx.Err()
+}
 func (m *mockInstanceRepo) Delete(ctx context.Context, _ string) error { return ctx.Err() }
 func (m *mockInstanceRepo) List(ctx context.Context) ([]models.StackInstance, error) {
 	return nil, ctx.Err()

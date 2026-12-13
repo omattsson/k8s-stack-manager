@@ -219,7 +219,7 @@ func (m *Manager) markBlockingPhase(inst *models.StackInstance, ref *hooks.Insta
 	until := time.Now().UTC().Add(m.hooks.BlockingTimeoutFor(hooks.EventPostDeploy, ref) + blockingPhaseMargin)
 	inst.Status = models.StackStatusStabilizing
 	inst.PostDeployHookUntil = &until
-	if err := m.instanceRepo.Update(ctx, inst); err != nil {
+	if err := m.instanceRepo.UpdateColumns(ctx, inst, models.InstanceLifecycleColumns...); err != nil {
 		// The watcher of the phase also accepts deploying, so the wait goes on.
 		slog.Warn("failed to mark the blocking post-deploy phase", "instance_id", inst.ID, "error", err)
 	} else {

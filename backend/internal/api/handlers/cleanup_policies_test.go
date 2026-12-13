@@ -749,6 +749,10 @@ func (r *cleanupMockInstanceRepo) NamespaceShared(context.Context, string, strin
 func (r *cleanupMockInstanceRepo) Update(ctx context.Context, _ *models.StackInstance) error {
 	return ctxDone(ctx, "update")
 }
+
+func (r *cleanupMockInstanceRepo) UpdateColumns(ctx context.Context, _ *models.StackInstance, _ ...string) error {
+	return ctxDone(ctx, "update_columns")
+}
 func (r *cleanupMockInstanceRepo) Delete(ctx context.Context, _ string) error {
 	return ctxDone(ctx, "delete")
 }

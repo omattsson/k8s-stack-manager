@@ -489,7 +489,7 @@ func (m *Manager) writeFinal(ctx context.Context, instance *models.StackInstance
 			if err := repos.DeploymentLog.Update(ctx, deployLog); err != nil {
 				return fmt.Errorf("updating deploy log: %w", err)
 			}
-			if err := repos.StackInstance.Update(ctx, instance); err != nil {
+			if err := repos.StackInstance.UpdateColumns(ctx, instance, models.InstanceLifecycleColumns...); err != nil {
 				return fmt.Errorf("updating instance: %w", err)
 			}
 			return nil
@@ -508,7 +508,7 @@ func (m *Manager) writeFinal(ctx context.Context, instance *models.StackInstance
 	if !m.fallbackLogUpdate(ctx, instanceID, deployLog) {
 		return false
 	}
-	if err := m.instanceRepo.Update(ctx, instance); err != nil {
+	if err := m.instanceRepo.UpdateColumns(ctx, instance, models.InstanceLifecycleColumns...); err != nil {
 		slog.Error("failed to update instance after "+op,
 			"instance_id", instanceID, "deploy_log_id", deployLog.ID, "error", err)
 	}

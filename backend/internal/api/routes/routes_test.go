@@ -953,6 +953,10 @@ func (s *stubStackInstanceRepo) NamespaceShared(context.Context, string, string)
 func (s *stubStackInstanceRepo) Update(ctx context.Context, _ *models.StackInstance) error {
 	return ctx.Err()
 }
+
+func (s *stubStackInstanceRepo) UpdateColumns(ctx context.Context, _ *models.StackInstance, _ ...string) error {
+	return ctx.Err()
+}
 func (s *stubStackInstanceRepo) Delete(ctx context.Context, _ string) error { return ctx.Err() }
 func (s *stubStackInstanceRepo) List(ctx context.Context) ([]models.StackInstance, error) {
 	return nil, ctx.Err()

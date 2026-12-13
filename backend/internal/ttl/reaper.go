@@ -163,8 +163,7 @@ func (r *Reaper) processExpired(ctx context.Context) {
 		inst.Status = models.StackStatusStopped
 		inst.ErrorMessage = "Expired (TTL)"
 		inst.StoppedAt = &now
-		inst.UpdatedAt = now
-		if updateErr := r.instanceRepo.Update(ctx, inst); updateErr != nil {
+		if updateErr := r.instanceRepo.UpdateColumns(ctx, inst, "status", "error_message", "stopped_at"); updateErr != nil {
 			slog.Error("Failed to update expired instance", "instance_id", inst.ID, "error", updateErr)
 			continue
 		}

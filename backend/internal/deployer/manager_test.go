@@ -14,6 +14,7 @@ import (
 	"backend/internal/database"
 	"backend/internal/k8s"
 	"backend/internal/models"
+	testhelpers "backend/internal/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +29,8 @@ type mockInstanceRepo struct {
 	mu    sync.RWMutex
 	items map[string]*models.StackInstance
 	err   error
+	// afterFind, when set, runs after each FindByID (outside the lock).
+	afterFind func()
 }
 
 func newMockInstanceRepo() *mockInstanceRepo {
@@ -53,15 +56,22 @@ func (m *mockInstanceRepo) FindByID(ctx context.Context, id string) (*models.Sta
 		return nil, err
 	}
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	if m.err != nil {
-		return nil, m.err
+		err := m.err
+		m.mu.RUnlock()
+		return nil, err
 	}
 	inst, ok := m.items[id]
 	if !ok {
+		m.mu.RUnlock()
 		return nil, errors.New("not found")
 	}
 	cp := *inst
+	hook := m.afterFind
+	m.mu.RUnlock()
+	if hook != nil {
+		hook()
+	}
 	return &cp, nil
 }
 
@@ -77,6 +87,18 @@ func (m *mockInstanceRepo) Update(ctx context.Context, inst *models.StackInstanc
 	cp := *inst
 	m.items[inst.ID] = &cp
 	return nil
+}
+
+func (m *mockInstanceRepo) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	return testhelpers.UpdateInstanceColumns(m.items, inst, columns)
 }
 
 // MarkStatus implements models.InstanceStatusMarker with the same

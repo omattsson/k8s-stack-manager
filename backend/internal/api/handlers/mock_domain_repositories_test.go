@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"backend/internal/models"
+	testhelpers "backend/internal/test"
 	"backend/pkg/dberrors"
 
 	"github.com/google/uuid"
@@ -1268,6 +1269,18 @@ func (m *MockStackInstanceRepository) Update(ctx context.Context, i *models.Stac
 	}
 	m.items[i.ID] = i
 	return nil
+}
+
+func (m *MockStackInstanceRepository) UpdateColumns(ctx context.Context, inst *models.StackInstance, columns ...string) error {
+	if err := ctxDone(ctx, "update_columns"); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	return testhelpers.UpdateInstanceColumns(m.items, inst, columns)
 }
 
 // MarkCleanStart implements models.CleanStartMarker with the conditional

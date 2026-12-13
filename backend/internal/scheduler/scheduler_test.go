@@ -128,6 +128,10 @@ func (r *mockInstanceRepo) NamespaceShared(context.Context, string, string) (boo
 func (r *mockInstanceRepo) Update(ctx context.Context, inst *models.StackInstance) error {
 	return ctx.Err()
 }
+
+func (r *mockInstanceRepo) UpdateColumns(ctx context.Context, _ *models.StackInstance, _ ...string) error {
+	return ctx.Err()
+}
 func (r *mockInstanceRepo) Delete(ctx context.Context, id string) error { return ctx.Err() }
 func (r *mockInstanceRepo) List(ctx context.Context) ([]models.StackInstance, error) {
 	return r.instances, ctx.Err()

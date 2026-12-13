@@ -3,6 +3,8 @@ package models
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 )
 
@@ -14,8 +16,8 @@ type StackInstance struct {
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	// ExpiryWarnedAt is the time the TTL expiry warning for the current
 	// ExpiresAt was sent; nil when no warning was sent. Only the expiry
-	// warner sets it (MarkExpiryWarned). Update never writes it, and an
-	// Update that changes ExpiresAt clears it.
+	// warner sets it (MarkExpiryWarned). Update and UpdateColumns never write
+	// it, and one that changes ExpiresAt clears it.
 	ExpiryWarnedAt *time.Time `json:"-"`
 	// StoppedAt is the time the last successful stop finished. It is nil
 	// when the instance is not stopped. A deploy or a clean clears it.
@@ -201,6 +203,30 @@ const (
 	StackStatusError       = "error"
 )
 
+// InstanceLifecycleColumns are the columns that deploy, stop, clean,
+// rollback and the status watchers write (#869).
+var InstanceLifecycleColumns = []string{"status", "error_message", "last_deployed_at",
+	"last_deployed_values", "stopped_at", "cleaned_at", "post_deploy_hook_until"}
+
+// InstanceSettingsColumns are the columns that a user edits (#869).
+var InstanceSettingsColumns = []string{"name", "branch", "team_id", "ttl_minutes", "expires_at"}
+
+var updatableInstanceColumns = slices.Concat(InstanceLifecycleColumns, InstanceSettingsColumns, []string{"cluster_id"})
+
+// CheckInstanceColumns returns an error unless columns is a non-empty list of
+// columns that StackInstanceRepository.UpdateColumns writes.
+func CheckInstanceColumns(columns []string) error {
+	if len(columns) == 0 {
+		return errors.New("no columns")
+	}
+	for _, col := range columns {
+		if !slices.Contains(updatableInstanceColumns, col) {
+			return fmt.Errorf("column %q cannot be updated", col)
+		}
+	}
+	return nil
+}
+
 // StackInstanceRepository defines data access operations for stack instances.
 type StackInstanceRepository interface {
 	Create(ctx context.Context, instance *StackInstance) error
@@ -214,7 +240,15 @@ type StackInstanceRepository interface {
 	// namespace. Rows from before the namespace became immutable can share
 	// one; the port-forward route refuses such a namespace.
 	NamespaceShared(ctx context.Context, namespace, id string) (bool, error)
+	// Update saves the whole row, so it can undo a concurrent write of
+	// another column. Prefer UpdateColumns (#869).
 	Update(ctx context.Context, instance *StackInstance) error
+	// UpdateColumns writes the named columns of instance and updated_at,
+	// nothing else. The columns come from InstanceLifecycleColumns,
+	// InstanceSettingsColumns or cluster_id. With expires_at it clears
+	// expiry_warned_at when the expiry changed. A missing row gives
+	// dberrors.ErrNotFound.
+	UpdateColumns(ctx context.Context, instance *StackInstance, columns ...string) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context) ([]StackInstance, error)
 	// ListPaged returns one page of the instances that match filter, newest

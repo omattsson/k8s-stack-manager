@@ -253,7 +253,10 @@ func (h *InstanceHandler) BulkDeploy(c *gin.Context) {
 		defer cancel()
 		if inst.TTLMinutes > 0 {
 			inst.ExpiresAt = deployExpiry(inst.ExpiresAt, inst.TTLMinutes, h.maxTTL(), time.Now().UTC())
-			_ = h.instanceRepo.Update(wctx, inst)
+			if err := h.instanceRepo.UpdateColumns(wctx, inst, "expires_at"); err != nil {
+				slog.Error("bulk deploy: failed to restart the TTL", logKeyInstanceID, inst.ID, "error", err)
+				return "", fmt.Errorf("failed to start deployment")
+			}
 		}
 
 		req := deployer.DeployRequest{
