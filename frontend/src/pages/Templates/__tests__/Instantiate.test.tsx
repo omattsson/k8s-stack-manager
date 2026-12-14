@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
@@ -18,6 +18,10 @@ vi.mock('../../../api/client', () => ({
   templateService: {
     get: vi.fn(),
     instantiate: vi.fn(),
+  },
+  teamService: {
+    list: vi.fn(),
+    listMine: vi.fn(),
   },
 }));
 
@@ -57,7 +61,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   return { default: MockYamlEditor };
 });
 
-import { templateService } from '../../../api/client';
+import { templateService, teamService } from '../../../api/client';
 
 const mockTemplate = {
   id: 't1',
@@ -103,6 +107,10 @@ const mockTemplate = {
 };
 
 describe('Templates Instantiate', () => {
+  beforeEach(() => {
+    (teamService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.clearAllMocks();
   });
@@ -411,6 +419,89 @@ describe('Templates Instantiate', () => {
       });
       await user.click(screen.getByRole('button', { name: /create stack definition/i }));
       expect(await screen.findByText(/Invalid YAML in chart "frontend" default_values: bad/)).toBeInTheDocument();
+    });
+  });
+
+  describe('Team field (#120)', () => {
+    const team = (id: string, name: string) => ({ id, name, description: '', created_at: '', updated_at: '' });
+    const alpha = team('t-alpha', 'Alpha');
+    const beta = team('t-beta', 'Beta');
+    const mockList = teamService.list as ReturnType<typeof vi.fn>;
+    const mockInstantiate = templateService.instantiate as ReturnType<typeof vi.fn>;
+
+    const setup = (opts: { teams?: unknown; teamId?: string } = {}) => {
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockTemplate, team_id: opts.teamId });
+      mockInstantiate.mockResolvedValue({ id: 'def-new', name: 'x' });
+      if (opts.teams instanceof Error) mockList.mockRejectedValue(opts.teams);
+      else mockList.mockResolvedValue(opts.teams ?? [alpha, beta]);
+      return render(
+        <MemoryRouter initialEntries={['/templates/t1/use']}>
+          <Routes>
+            <Route path="/templates/:id/use" element={<Instantiate />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    };
+
+    const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
+
+    const submit = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByRole('button', { name: /create stack definition/i }));
+      await waitFor(() => expect(mockInstantiate).toHaveBeenCalledTimes(1));
+      return mockInstantiate.mock.calls[0][1];
+    };
+
+    it('prefills the team of the template and sends it', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      expect((await submit(user)).team_id).toBe('t-beta');
+    });
+
+    it('shows "No team" when the template has no team, and does not load the teams of the user', async () => {
+      const user = userEvent.setup();
+      setup();
+      await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+      expect(teamService.listMine).not.toHaveBeenCalled();
+      expect((await submit(user)).team_id).toBe('');
+    });
+
+    it('shows "No team" when the team of the template no longer exists', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-gone' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+      expect((await submit(user)).team_id).toBe('');
+    });
+
+    it('sends the team that the user picks', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+      expect((await submit(user)).team_id).toBe('t-alpha');
+    });
+
+    it('sends an empty team_id when the user picks "No team"', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: 'No team' }));
+      expect((await submit(user)).team_id).toBe('');
+    });
+
+    it.each([
+      ['the team list fails', { teams: new Error('x') }],
+      ['no team exists', { teams: [] }],
+    ])('hides the field and omits team_id when %s', async (_label, opts) => {
+      const user = userEvent.setup();
+      setup({ ...opts, teamId: 't-beta' });
+      await screen.findByRole('button', { name: /create stack definition/i });
+      await waitFor(() => expect(teamService.list).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+      expect(await submit(user)).not.toHaveProperty('team_id');
     });
   });
 });

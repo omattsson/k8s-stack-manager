@@ -23,6 +23,9 @@ vi.mock('../../../api/client', () => ({
     getVersion: vi.fn(),
     diffVersions: vi.fn(),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 vi.mock('react-diff-viewer-continued', () => ({

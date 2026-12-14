@@ -10,9 +10,11 @@ import {
   DialogTitle,
   TextField,
 } from '@mui/material';
-import { templateService } from '../../api/client';
+import { templateService, teamService } from '../../api/client';
+import TeamSelect from '../../components/TeamSelect';
+import { defaultTeamId } from '../../utils/teamDefault';
 import { describeApiError } from '../../utils/apiError';
-import type { StackTemplate } from '../../types';
+import type { StackTemplate, Team } from '../../types';
 
 /** Longest template name the API stores. */
 export const TEMPLATE_NAME_MAX_LENGTH = 255;
@@ -35,6 +37,11 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // null: the list is not loaded or failed. The field is hidden and the
+  // request omits team_id, so the server keeps the team of the source (#120).
+  const [teams, setTeams] = useState<Team[] | null>(null);
+  // null: the user has not picked a team. The field shows the team of the source.
+  const [teamChoice, setTeamChoice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -42,6 +49,24 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
     setError(null);
     setSubmitting(false);
   }, [open, template.name]);
+
+  useEffect(() => {
+    if (!open) return;
+    setTeamChoice(null);
+    // A kept-mounted dialog must not use the list of the last open.
+    setTeams(null);
+    let stale = false;
+    teamService.list().catch(() => null).then((list) => {
+      if (!stale) setTeams(list);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [open]);
+
+  const showTeam = teams !== null && teams.length > 0;
+  // A clone has no creator rule: the empty list of own teams turns it off, as in the backend.
+  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(template.team_id, teams, []) : '');
 
   const trimmed = name.trim();
   const tooLong = trimmed.length > TEMPLATE_NAME_MAX_LENGTH;
@@ -52,7 +77,10 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
     setSubmitting(true);
     setError(null);
     try {
-      const cloned = await templateService.clone(template.id, { name: trimmed });
+      const cloned = await templateService.clone(template.id, {
+        name: trimmed,
+        ...(showTeam ? { team_id: teamValue } : {}),
+      });
       onCloned(cloned);
     } catch (err) {
       setError(await describeApiError(err, 'Failed to clone template'));
@@ -95,6 +123,9 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
           }
           disabled={submitting}
         />
+        {showTeam && (
+          <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
+        )}
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions>

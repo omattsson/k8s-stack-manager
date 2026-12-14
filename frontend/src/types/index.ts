@@ -457,6 +457,8 @@ export interface InstantiateTemplateRequest {
   description: string;
   default_branch?: string;
   chart_overrides?: Record<string, string>;
+  /** Omitted: the team of the template. '': no team. */
+  team_id?: string;
 }
 
 export type StackStatus = 'draft' | 'deploying' | 'stabilizing' | 'running' | 'partial' | 'stopped' | 'error' | 'stopping' | 'cleaning';
