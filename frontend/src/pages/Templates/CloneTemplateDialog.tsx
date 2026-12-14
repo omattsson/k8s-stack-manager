@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert,
+  Box,
   Button,
   CircularProgress,
   Dialog,
@@ -124,7 +125,9 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
           disabled={submitting}
         />
         {showTeam && (
-          <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
+          <Box sx={{ mt: 2 }}>
+            <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
+          </Box>
         )}
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>
