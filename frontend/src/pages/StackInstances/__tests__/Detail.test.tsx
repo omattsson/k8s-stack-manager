@@ -68,6 +68,9 @@ vi.mock('../../../components/TtlSelector', () => ({
 }));
 
 vi.mock('../../../api/client', () => ({
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+  },
   instanceService: {
     get: vi.fn(),
     getOverrides: vi.fn(),

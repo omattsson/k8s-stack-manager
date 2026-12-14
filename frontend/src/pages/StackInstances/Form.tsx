@@ -14,6 +14,7 @@ import axios from 'axios';
 import { instanceService, definitionService, clusterService, teamService } from '../../api/client';
 import type { StackDefinition, Cluster, Team } from '../../types';
 import TtlSelector from '../../components/TtlSelector';
+import TeamSelect from '../../components/TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
 import LoadingState from '../../components/LoadingState';
@@ -198,26 +199,7 @@ const Form = () => {
             )}
           </TextField>
 
-          {showTeam && (
-            <TextField
-              label="Team"
-              value={teamValue}
-              onChange={(e) => setTeamChoice(e.target.value)}
-              select
-              fullWidth
-              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
-              helperText="Groups the stack for filtering. It gives no extra rights."
-            >
-              <MenuItem value="">
-                <em>No team</em>
-              </MenuItem>
-              {teams.map((t) => (
-                <MenuItem key={t.id} value={t.id}>
-                  {t.name}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
+          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
 
           <TextField
             label="Instance Name"

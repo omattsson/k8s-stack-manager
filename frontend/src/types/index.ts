@@ -89,6 +89,8 @@ export interface StackTemplate {
   charts?: TemplateChartConfig[];
   definition_count?: number;
   owner_username?: string;
+  /** ID of the team. Omitted when the entity has no team. */
+  team_id?: string;
   /** Name of the team. Omitted when the entity has no team. */
   team_name?: string;
   /** Version string of the latest release snapshot. Null when the template has no release. */
@@ -226,6 +228,8 @@ export interface CloneInstanceRequest {
   ttl_minutes?: number;
   /** Fixed stop time (ISO 8601). Do not send it with ttl_minutes. */
   expires_at?: string;
+  /** Team of the copy. Omit it for the team of the source; '' is no team. */
+  team_id?: string;
 }
 
 export interface DeploymentLog {
@@ -588,6 +592,8 @@ export interface QuickDeployRequest {
   /** Fixed stop time (ISO 8601). Do not send it with ttl_minutes. */
   expires_at?: string;
   branch_overrides?: Record<string, string>;
+  /** Team of the stack. Omit it for the team of the template, else the team of the caller; '' is no team. */
+  team_id?: string;
 }
 
 export interface QuickDeployResponse {

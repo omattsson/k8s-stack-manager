@@ -648,8 +648,8 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 **Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (template instantiate, template clone and definition import accept none):
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
-  The **Create Stack Instance** form shows this team in the **Team** field. The user can change it or pick **No team**. The form sends the shown value as `team_id`. It hides the field when a team list does not load or no team exists.
-- Clone of a stack: the team of the source.
+  The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
+- Clone of a stack: the team of the source. The **Clone Instance** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
 - Template instantiate and template clone: the team of the source template.
 - New template: no team.
