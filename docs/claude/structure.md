@@ -158,6 +158,7 @@ frontend/src/
     SetupWizard/               # First-run checklist (cluster, template, instance), can be dismissed
     StatusBadge/               # Colored status chip
     StopTimePicker/            # Stop time picker (datetime-local with min and max, time left); used by TtlSelector and ExtendTtlMenu
+    TeamBadge/                 # Team name chip, at most 200px wide; renders nothing without a team
     TemplateFieldDiffList/     # Template field changes of a version diff
     ThemedDiffViewer/          # Diff viewer in the app colour mode, with readable line numbers; use it instead of react-diff-viewer-continued directly
     TtlSelector/               # TTL presets and "Custom stop time" (fixed stop time, expires_at)

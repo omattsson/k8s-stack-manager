@@ -89,6 +89,8 @@ export interface StackTemplate {
   charts?: TemplateChartConfig[];
   definition_count?: number;
   owner_username?: string;
+  /** Name of the team. Omitted when the entity has no team. */
+  team_name?: string;
   /** Version string of the latest release snapshot. Null when the template has no release. */
   published_version?: string | null;
   /** ID of the latest release snapshot. Null when the template has no release. */
@@ -138,6 +140,8 @@ export interface StackDefinition {
   owner_id: string;
   /** Username of the owner. Omitted when the owner does not exist. */
   owner_username?: string;
+  /** Name of the team. Omitted when the entity has no team. */
+  team_name?: string;
   source_template_id?: string;
   source_template_version?: string;
   default_branch: string;
@@ -178,6 +182,8 @@ export interface StackInstance {
   values_drift?: boolean;
   /** Username of the owner. Omitted when the owner does not exist. */
   owner_username?: string;
+  /** Name of the team. Omitted when the entity has no team. */
+  team_name?: string;
   /** Name of the stack definition. Omitted when the definition does not exist. */
   definition_name?: string;
   /** Name of the target cluster. Omitted when the cluster no longer exists or `cluster_id` is empty (older instances). */

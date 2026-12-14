@@ -2347,4 +2347,20 @@ describe('Dashboard', () => {
       expect(listParams()).toEqual([{ owner: 'me' }]);
     });
   });
+
+  it('shows the team badge on a stack card', async () => {
+    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+      mockInstance({ team_name: 'platform' }),
+      mockInstance({ id: 'i-2', name: 'No Team Stack' }),
+    ]);
+    render(
+      <MemoryRouter>
+        <NotificationProvider>
+          <Dashboard />
+        </NotificationProvider>
+      </MemoryRouter>
+    );
+    expect(await screen.findByText('platform')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+  });
 });

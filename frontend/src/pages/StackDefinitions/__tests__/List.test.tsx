@@ -321,4 +321,19 @@ describe('Stack Definitions List', () => {
       expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
   });
+
+  it('shows the team badge in the definition row', async () => {
+    (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...mockDefinitions[0], team_name: 'platform' },
+      mockDefinitions[1],
+    ]);
+    render(
+      <MemoryRouter>
+        <List />
+      </MemoryRouter>
+    );
+    const badge = await screen.findByText('platform');
+    expect(badge.closest('tr')).toHaveTextContent('My Stack');
+    expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+  });
 });

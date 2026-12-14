@@ -883,6 +883,8 @@ export interface Seed {
   templateName: string;
   publishedTemplateId: string;
   publishedTemplateName: string;
+  teamId: string;
+  teamName: string;
 }
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -898,16 +900,26 @@ export async function createSeed(request: APIRequestContext): Promise<Seed> {
     expect(res.ok(), await res.text()).toBe(true);
     return (await res.json()).id;
   };
-  const createTemplate = async (name: string, category: string): Promise<string> => {
+  const createTemplate = async (name: string, category: string, teamId?: string): Promise<string> => {
     const res = await request.post(`${API_BASE}/api/v1/templates`, {
       headers,
-      data: { name, description: 'Template for the accessibility check', category, version: '1.0.0', default_branch: 'main' },
+      data: { name, description: 'Template for the accessibility check', category, version: '1.0.0', default_branch: 'main', team_id: teamId },
     });
     expect(res.ok(), await res.text()).toBe(true);
     return (await res.json()).id;
   };
 
-  const definitionId = await apiCreateDefinition(request, token, uniqueName('a11y-def'));
+  // A team on the first definition (its stack inherits it) and on the published template: axe measures the team badge.
+  const teamName = uniqueName('a11y-team');
+  const team = await request.post(`${API_BASE}/api/v1/teams`, { headers, data: { name: teamName } });
+  expect(team.ok(), await team.text()).toBe(true);
+  const teamId: string = (await team.json()).id;
+  const def = await request.post(`${API_BASE}/api/v1/stack-definitions`, {
+    headers,
+    data: { name: uniqueName('a11y-def'), description: 'Definition for the accessibility check', default_branch: 'main', team_id: teamId },
+  });
+  expect(def.ok(), await def.text()).toBe(true);
+  const definitionId: string = (await def.json()).id;
   await apiAddChart(request, token, definitionId, { chart_name: 'web', default_values: 'replicaCount: 1\n' });
   // A second definition with other values, so that Compare shows a difference.
   const definition2Id = await apiCreateDefinition(request, token, uniqueName('a11y-def2'));
@@ -922,7 +934,7 @@ export async function createSeed(request: APIRequestContext): Promise<Seed> {
   const templateId = await createTemplate(templateName, 'a11y');
   // A published template with a chart: the only kind that can be used.
   const publishedTemplateName = uniqueName('a11y-pub');
-  const publishedTemplateId = await createTemplate(publishedTemplateName, 'Web');
+  const publishedTemplateId = await createTemplate(publishedTemplateName, 'Web', teamId);
   const chart = await request.post(`${API_BASE}/api/v1/templates/${publishedTemplateId}/charts`, {
     headers,
     // With values: the preview page shows them in boxes of their own.
@@ -940,7 +952,7 @@ export async function createSeed(request: APIRequestContext): Promise<Seed> {
 
   return {
     token, definitionId, definition2Id, instanceId, instanceName, instance2Id, instance2Name,
-    templateId, templateName, publishedTemplateId, publishedTemplateName,
+    templateId, templateName, publishedTemplateId, publishedTemplateName, teamId, teamName,
   };
 }
 
@@ -955,6 +967,7 @@ export async function deleteSeed(request: APIRequestContext, seed: Partial<Seed>
     seed.publishedTemplateId && `/api/v1/templates/${seed.publishedTemplateId}`,
     seed.definitionId && `/api/v1/stack-definitions/${seed.definitionId}`,
     seed.definition2Id && `/api/v1/stack-definitions/${seed.definition2Id}`,
+    seed.teamId && `/api/v1/teams/${seed.teamId}`,
   ]) {
     if (url) await request.delete(`${API_BASE}${url}`, { headers }).catch(() => undefined);
   }

@@ -75,7 +75,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
   // The names must exist before the seed: Playwright lists the tests first.
   const PAGE_NAMES = pageList({
     token: '', definitionId: '', definition2Id: '', instanceId: '', instanceName: '', instance2Id: '', instance2Name: '',
-    templateId: '', templateName: '', publishedTemplateId: '', publishedTemplateName: '',
+    templateId: '', templateName: '', publishedTemplateId: '', publishedTemplateName: '', teamId: '', teamName: '',
   }).map((p) => p.name);
 
   for (const mode of MODES) {

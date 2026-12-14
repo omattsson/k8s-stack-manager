@@ -620,4 +620,18 @@ describe('Template Gallery', () => {
     });
     expect(screen.getByRole('button', { name: /create template/i })).toBeInTheDocument();
   });
+
+  it('shows the team badge on a template card', async () => {
+    (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...publishedTemplate, team_name: 'platform' },
+      apiTemplate,
+    ]);
+    render(
+      <MemoryRouter>
+        <Gallery />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText('platform')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+  });
 });

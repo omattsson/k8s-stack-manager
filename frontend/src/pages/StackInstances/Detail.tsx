@@ -65,6 +65,7 @@ import { successfulDeploys, currentDeployLogId, defaultRollbackTarget } from '..
 import { mergeInstanceUpdate } from '../../utils/instanceState';
 import CloneDialog from './CloneDialog';
 import RollbackDialog from './RollbackDialog';
+import TeamBadge from '../../components/TeamBadge';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
@@ -1056,9 +1057,12 @@ const Detail = () => {
             <Typography variant="body2" color="text.secondary">
               Namespace: {instance.namespace}
             </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Owner: {instance.owner_username || instance.owner_id}
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <Typography variant="body2" color="text.secondary">
+                Owner: {instance.owner_username || instance.owner_id}
+              </Typography>
+              <TeamBadge teamName={instance.team_name} />
+            </Box>
             {countdown && !countdown.isExpired && (
               (instance.status === 'running' || instance.status === 'partial') ||
               (hasFixedStopTime(instance) && instance.status !== 'stopped')

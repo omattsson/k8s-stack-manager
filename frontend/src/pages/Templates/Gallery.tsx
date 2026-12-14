@@ -42,6 +42,7 @@ import type { StackTemplate, BulkTemplateResponse } from '../../types';
 import LoadingState from '../../components/LoadingState';
 import EmptyState from '../../components/EmptyState';
 import { getRecentTemplates } from '../../utils/recentTemplates';
+import TeamBadge from '../../components/TeamBadge';
 
 const CATEGORIES = ['All', 'Web', 'API', 'Data', 'Infrastructure', 'Other'];
 
@@ -144,6 +145,7 @@ const TemplateCard = ({ template, isSelected, bulkSelectionEnabled, isFavorite, 
         </Typography>
       )}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <TeamBadge teamName={template.team_name} />
         {template.category && <Chip label={template.category} size="small" variant="outlined" />}
         {template.version && <Chip label={`v${template.version}`} size="small" variant="outlined" />}
         {template.charts && <Chip label={`${template.charts.length} charts`} size="small" variant="outlined" />}
