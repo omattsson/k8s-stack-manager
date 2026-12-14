@@ -11,11 +11,12 @@ import {
   DialogTitle,
   TextField,
 } from '@mui/material';
-import { templateService, teamService } from '../../api/client';
+import { templateService } from '../../api/client';
+import { useTeams } from '../../hooks/useTeams';
 import TeamSelect from '../../components/TeamSelect';
 import { defaultTeamId } from '../../utils/teamDefault';
 import { describeApiError } from '../../utils/apiError';
-import type { StackTemplate, Team } from '../../types';
+import type { StackTemplate } from '../../types';
 
 /** Longest template name the API stores. */
 export const TEMPLATE_NAME_MAX_LENGTH = 255;
@@ -38,9 +39,9 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // null: the list is not loaded or failed. The field is hidden and the
-  // request omits team_id, so the server keeps the team of the source (#120).
-  const [teams, setTeams] = useState<Team[] | null>(null);
+  // The field is hidden and the request leaves out team_id until the list loads, so the server
+  // keeps the team of the source (#120). A clone has no creator rule: no own teams.
+  const { teams, showTeam } = useTeams({ enabled: open, mine: false });
   // null: the user has not picked a team. The field shows the team of the source.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
 
@@ -52,22 +53,10 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
   }, [open, template.name]);
 
   useEffect(() => {
-    if (!open) return;
-    setTeamChoice(null);
-    // A kept-mounted dialog must not use the list of the last open.
-    setTeams(null);
-    let stale = false;
-    teamService.list().catch(() => null).then((list) => {
-      if (!stale) setTeams(list);
-    });
-    return () => {
-      stale = true;
-    };
+    if (open) setTeamChoice(null);
   }, [open]);
 
-  const showTeam = teams !== null && teams.length > 0;
-  // A clone has no creator rule: the empty list of own teams turns it off, as in the backend.
-  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(template.team_id, teams, []) : '');
+  const teamValue = teamChoice ?? (showTeam && teams ? defaultTeamId(template.team_id, teams, []) : '');
 
   const trimmed = name.trim();
   const tooLong = trimmed.length > TEMPLATE_NAME_MAX_LENGTH;
@@ -124,7 +113,7 @@ const CloneTemplateDialog = ({ open, template, onClose, onCloned }: CloneTemplat
           }
           disabled={submitting}
         />
-        {showTeam && (
+        {showTeam && teams && (
           <Box sx={{ mt: 2 }}>
             <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
           </Box>
