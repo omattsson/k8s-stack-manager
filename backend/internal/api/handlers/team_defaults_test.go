@@ -668,6 +668,59 @@ func TestCloneAndInstantiateTemplate_Team(t *testing.T) {
 	}
 }
 
+func TestCloneAndInstantiateTemplate_SentTeam(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		sent       string
+		wantStatus int
+		want       string
+	}{
+		{name: "sent team wins", sent: "b", wantStatus: 201, want: "b"},
+		{name: "empty team_id gives no team", sent: "-", wantStatus: 201},
+		{name: "null keeps the default", sent: "null", wantStatus: 201, want: "a"},
+		{name: "unknown team", sent: "gone", wantStatus: 400},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run("clone/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTeamStackEnv(t)
+			e.seedTemplate(t, "t-1", "a", true)
+			e.join(t, "uid-1", "b")
+			w := teamDo(e.templateRouter("uid-1", "devops"), http.MethodPost, "/api/v1/templates/t-1/clone", e.body(`"name":"copy"`, tt.sent))
+			require.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+			if tt.wantStatus != http.StatusCreated {
+				assert.Equal(t, "Unknown team_id", teamErrMsg(t, w))
+				return
+			}
+			list, _, err := e.tmpls.ListPaged(context.Background(), 10, 0, models.StackTemplateFilter{Name: "copy"})
+			require.NoError(t, err)
+			require.Len(t, list, 1)
+			assert.True(t, wantTeam(e, list[0].TeamID, tt.want))
+		})
+		t.Run("instantiate/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTeamStackEnv(t)
+			e.seedTemplate(t, "t-1", "a", true)
+			e.join(t, "uid-1", "b")
+			w := teamDo(e.templateRouter("uid-1", "user"), http.MethodPost, "/api/v1/templates/t-1/instantiate", e.body(`"name":"inst-def"`, tt.sent))
+			require.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+			if tt.wantStatus != http.StatusCreated {
+				assert.Equal(t, "Unknown team_id", teamErrMsg(t, w))
+				defs, err := e.defs.FindByName(context.Background(), "inst-def")
+				require.NoError(t, err)
+				assert.Empty(t, defs, "a rejected request must not create a definition")
+				return
+			}
+			defs, err := e.defs.FindByName(context.Background(), "inst-def")
+			require.NoError(t, err)
+			require.Len(t, defs, 1)
+			assert.True(t, wantTeam(e, defs[0].TeamID, tt.want))
+		})
+	}
+}
+
 // teamNamesByID maps the id of each list item to its team_name ("" when the
 // field is absent).
 func teamNamesByID(t *testing.T, w *httptest.ResponseRecorder) map[string]string {

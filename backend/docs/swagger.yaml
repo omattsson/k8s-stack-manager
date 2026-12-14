@@ -1306,6 +1306,10 @@ definitions:
       name:
         description: 'Name of the clone. Default: "<source name> (Copy)".'
         type: string
+      team_id:
+        description: 'TeamID of the clone (#120). Omitted or null: the team of the
+          source. "": no team.'
+        type: string
     type: object
   handlers.createChannelRequest:
     properties:
@@ -1492,6 +1496,11 @@ definitions:
       description:
         type: string
       name:
+        type: string
+      team_id:
+        description: |-
+          TeamID of the new definition (#120). Omitted or null: the team of the
+          template. "": no team.
         type: string
     type: object
   handlers.invokeActionRequest:
@@ -10112,7 +10121,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.
+        Create a new draft template that is a copy of the source (devops/admin only). The clone has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the source when that team still exists.
         The body is optional. name sets the name of the clone (trimmed, same rules as create); the default is "<source name> (Copy)".
       parameters:
       - description: Template ID
@@ -10170,7 +10179,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.
+        Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
         A template that is not published, or has no snapshot, gives 409 "Template has no published version".
         chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
       parameters:
@@ -10180,7 +10189,7 @@ paths:
         required: true
         type: string
       - description: Definition name, description and optional chart_overrides (default
-          values per chart)
+          values per chart) and optional team_id
         in: body
         name: body
         required: true

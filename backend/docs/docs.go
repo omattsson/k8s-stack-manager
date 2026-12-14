@@ -10003,7 +10003,7 @@ const docTemplate = `{
         },
         "/api/v1/templates/{id}/clone": {
             "post": {
-                "description": "Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.\nThe body is optional. name sets the name of the clone (trimmed, same rules as create); the default is \"\u003csource name\u003e (Copy)\".",
+                "description": "Create a new draft template that is a copy of the source (devops/admin only). The clone has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the source when that team still exists.\nThe body is optional. name sets the name of the clone (trimmed, same rules as create); the default is \"\u003csource name\u003e (Copy)\".",
                 "consumes": [
                     "application/json"
                 ],
@@ -10088,7 +10088,7 @@ const docTemplate = `{
         },
         "/api/v1/templates/{id}/instantiate": {
             "post": {
-                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
+                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10108,7 +10108,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Definition name, description and optional chart_overrides (default values per chart)",
+                        "description": "Definition name, description and optional chart_overrides (default values per chart) and optional team_id",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -13331,6 +13331,10 @@ const docTemplate = `{
                 "name": {
                     "description": "Name of the clone. Default: \"\u003csource name\u003e (Copy)\".",
                     "type": "string"
+                },
+                "team_id": {
+                    "description": "TeamID of the clone (#120). Omitted or null: the team of the source. \"\": no team.",
+                    "type": "string"
                 }
             }
         },
@@ -13562,6 +13566,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "team_id": {
+                    "description": "TeamID of the new definition (#120). Omitted or null: the team of the\ntemplate. \"\": no team.",
                     "type": "string"
                 }
             }
