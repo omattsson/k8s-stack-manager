@@ -1008,7 +1008,10 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'edit stack definition',
     spec: { path: `/stack-definitions/${seed.definitionId}/edit`, heading: 'Edit Stack Definition' },
   },
-  { name: 'new stack instance', spec: { path: '/stack-instances/new', heading: 'Create Stack Instance' } },
+  {
+    name: 'new stack instance',
+    spec: { path: `/stack-instances/new?definition=${seed.definitionId}`, heading: 'Create Stack Instance' },
+  },
   { name: 'stack instance', spec: { path: `/stack-instances/${seed.instanceId}`, heading: seed.instanceName } },
   {
     name: 'compare, with a difference',

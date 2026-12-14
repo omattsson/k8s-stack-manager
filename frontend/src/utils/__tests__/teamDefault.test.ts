@@ -30,4 +30,8 @@ describe('defaultTeamId', () => {
   it('is empty for a deleted definition team and a creator in two teams', () => {
     expect(defaultTeamId('gone', [t1, t2], [t1, t2])).toBe('');
   });
+
+  it('matches the team of the definition without case and returns the stored ID', () => {
+    expect(defaultTeamId('T-ALPHA', [team('t-alpha')], [])).toBe('t-alpha');
+  });
 });
