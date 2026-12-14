@@ -140,6 +140,8 @@ export interface StackDefinition {
   owner_id: string;
   /** Username of the owner. Omitted when the owner does not exist. */
   owner_username?: string;
+  /** ID of the team. Omitted when the entity has no team. */
+  team_id?: string;
   /** Name of the team. Omitted when the entity has no team. */
   team_name?: string;
   source_template_id?: string;
@@ -182,6 +184,8 @@ export interface StackInstance {
   values_drift?: boolean;
   /** Username of the owner. Omitted when the owner does not exist. */
   owner_username?: string;
+  /** ID of the team. Omitted when the entity has no team. */
+  team_id?: string;
   /** Name of the team. Omitted when the entity has no team. */
   team_name?: string;
   /** Name of the stack definition. Omitted when the definition does not exist. */
