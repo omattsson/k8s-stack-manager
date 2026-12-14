@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import QuickDeployDialog from '../index';
@@ -19,9 +19,13 @@ vi.mock('../../../api/client', () => ({
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
 }));
 
-import { templateService, clusterService } from '../../../api/client';
+import { templateService, clusterService, teamService } from '../../../api/client';
 
 const template: StackTemplate = {
   id: 'tpl-1',
@@ -286,6 +290,95 @@ describe('QuickDeployDialog', () => {
       await user.click(screen.getByRole('option', { name: 'No expiry' }));
       const body = await deploy(user);
       expect(body).toHaveProperty('ttl_minutes', 0);
+    }, 15_000);
+  });
+
+  describe('Team field', () => {
+    const team = (id: string, name: string) => ({ id, name, description: '', created_at: '', updated_at: '' });
+    const alpha = team('t-alpha', 'Alpha');
+    const beta = team('t-beta', 'Beta');
+    const mockDeploy = templateService.quickDeploy as ReturnType<typeof vi.fn>;
+    const mockList = teamService.list as ReturnType<typeof vi.fn>;
+    const mockMine = teamService.listMine as ReturnType<typeof vi.fn>;
+
+    afterEach(() => {
+      mockList.mockResolvedValue([]);
+      mockMine.mockResolvedValue([]);
+    });
+
+    const setup = (opts: { teams?: unknown; mine?: unknown; teamId?: string } = {}) => {
+      mockDeploy.mockResolvedValue({ instance: { id: 'inst-1' }, definition: { id: 'def-1' }, log_id: 'log-1' });
+      if (opts.teams instanceof Error) mockList.mockRejectedValue(opts.teams);
+      else mockList.mockResolvedValue(opts.teams ?? [alpha, beta]);
+      if (opts.mine instanceof Error) mockMine.mockRejectedValue(opts.mine);
+      else mockMine.mockResolvedValue(opts.mine ?? []);
+      const tpl = { ...template, team_id: opts.teamId } as StackTemplate;
+      render(
+        <MemoryRouter>
+          <QuickDeployDialog open={true} onClose={vi.fn()} template={tpl} />
+        </MemoryRouter>
+      );
+    };
+
+    const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
+
+    const deploy = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.type(screen.getByLabelText(/instance name/i), 'my-instance');
+      await user.click(screen.getByRole('button', { name: /deploy/i }));
+      await waitFor(() => expect(mockDeploy).toHaveBeenCalledTimes(1));
+      return mockDeploy.mock.calls[0][1];
+    };
+
+    it('prefills the team of the template and sends it', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      expect((await deploy(user)).team_id).toBe('t-beta');
+    }, 15_000);
+
+    it('falls back to the only team of the user when the template has no team', async () => {
+      const user = userEvent.setup();
+      setup({ mine: [alpha] });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      expect((await deploy(user)).team_id).toBe('t-alpha');
+    }, 15_000);
+
+    it('shows "No team" when the user is in two teams and the template has no team', async () => {
+      const user = userEvent.setup();
+      setup({ mine: [alpha, beta] });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+      expect((await deploy(user)).team_id).toBe('');
+    }, 15_000);
+
+    it('sends the team that the user picks', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+      expect((await deploy(user)).team_id).toBe('t-alpha');
+    }, 15_000);
+
+    it('sends an empty team_id when the user picks "No team"', async () => {
+      const user = userEvent.setup();
+      setup({ teamId: 't-beta' });
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: 'No team' }));
+      expect((await deploy(user)).team_id).toBe('');
+    }, 15_000);
+
+    it.each([
+      ['the team list fails', { teams: new Error('x') }],
+      ['the list of my teams fails', { mine: new Error('x') }],
+      ['no team exists', { teams: [] }],
+    ])('hides the field and omits team_id when %s', async (_label, opts) => {
+      const user = userEvent.setup();
+      setup({ ...opts, teamId: 't-beta' });
+      await waitFor(() => expect(mockMine).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+      expect(await deploy(user)).not.toHaveProperty('team_id');
     }, 15_000);
   });
 });

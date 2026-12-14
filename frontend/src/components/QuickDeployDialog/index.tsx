@@ -14,15 +14,17 @@ import {
   Typography,
 } from '@mui/material';
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
-import { templateService, clusterService } from '../../api/client';
+import { templateService, clusterService, teamService } from '../../api/client';
 import TtlSelector from '../TtlSelector';
+import TeamSelect from '../TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
-import type { Cluster, StackTemplate } from '../../types';
+import type { Cluster, StackTemplate, Team } from '../../types';
 import { trackRecentTemplate } from '../../utils/recentTemplates';
 import { isNoPublishedVersionError, NO_PUBLISHED_VERSION_MESSAGE } from '../../utils/templateVersion';
 import { INSTANCE_NAME_RULE, validateInstanceName } from '../../utils/instanceName';
 import { describeNameConflict } from '../../utils/apiError';
+import { defaultTeamId } from '../../utils/teamDefault';
 
 interface QuickDeployDialogProps {
   open: boolean;
@@ -49,6 +51,27 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
   const [deploying, setDeploying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
+  // null: a team list is not loaded or failed. The field is then hidden and the
+  // request leaves out team_id, so the server applies its own default (#120).
+  const [teams, setTeams] = useState<Team[] | null>(null);
+  const [myTeams, setMyTeams] = useState<Team[] | null>(null);
+  // null: the user has not picked a team. The field follows the template.
+  const [teamChoice, setTeamChoice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    Promise.all([teamService.list().catch(() => null), teamService.listMine().catch(() => null)]).then(
+      ([all, mine]) => {
+        if (stale) return;
+        setTeams(all);
+        setMyTeams(mine);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -57,6 +80,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
       setBranch(template?.default_branch || 'master');
       setTtlChoice(null);
       setStopTime(undefined);
+      setTeamChoice(null);
       setClusterId('');
       setError(null);
       setNameError(null);
@@ -72,6 +96,9 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
       });
     }
   }, [open, template]);
+
+  const showTeam = teams !== null && myTeams !== null && teams.length > 0;
+  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(template?.team_id, teams, myTeams) : '');
 
   const handleDeploy = async () => {
     if (!template) return;
@@ -90,6 +117,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
         instance_description: description.trim() || undefined,
         branch: branch.trim() || undefined,
         cluster_id: clusterId || undefined,
+        ...(showTeam ? { team_id: teamValue } : {}),
         ...(stopTime ? { expires_at: stopTime } : ttlChoice !== null ? { ttl_minutes: ttlChoice } : {}),
       });
       // Track in recently used templates
@@ -153,6 +181,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
             size="small"
             helperText="Git branch to deploy"
           />
+          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} size="small" />}
           <TtlSelector
             value={ttlMinutes}
             onChange={setTtlChoice}

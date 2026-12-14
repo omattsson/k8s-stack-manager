@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CloneDialog from '../CloneDialog';
 import { instanceService, teamService } from '../../../api/client';
@@ -126,6 +126,7 @@ describe('CloneDialog', () => {
       const user = userEvent.setup();
       setup({ ...opts, teamId: 't-beta' });
       await waitFor(() => expect(teamService.list).toHaveBeenCalled());
+      await act(async () => {});
       expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
       expect(await submit(user)).not.toHaveProperty('team_id');
     });

@@ -26,6 +26,10 @@ vi.mock('../../../api/client', () => ({
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
   favoriteService: {
     list: vi.fn().mockResolvedValue([]),
     add: vi.fn().mockResolvedValue({}),
