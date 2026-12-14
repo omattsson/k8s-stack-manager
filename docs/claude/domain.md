@@ -36,7 +36,7 @@ Developers use this application to configure, store and deploy multi-service Hel
 - **List filters and names:**
   - `GET /stack-instances` filters by `name`, `status` (unknown value: 400), `cluster_id`, `definition_id`, `owner` (`me`, a username or a user ID) and `following` (only `me`: the instances that the caller follows; another value gives 400, no user gives 401). The filters combine with AND. `total` counts the matches.
   - `team`: a team ID or `mine` (`team_id IN` the caller's teams; no user gives 401, no team gives an empty list). `GET /stack-definitions` filters by `name`, `owner` and `team` the same way; `GET /templates` by `team`.
-  - Instance responses add `owner_username`, `definition_name` and `cluster_name`. Definition and template responses add `owner_username`. All three add `team_name`.
+  - Instance responses add `owner_username`, `definition_name` and `cluster_name`. Definition and template responses add `owner_username`. All three add `team_name`. Each side of `GET /stack-instances/compare` adds `team_id` and `team_name` (omitted without a team).
   - Each response uses one batch lookup for each kind. A missing owner, definition or cluster omits the field.
 - **Primary URL:** an Ingress with the annotation `k8s-stack-manager.io/primary-url: "true"` (`k8s.PrimaryURLAnnotation`) is the main entry point of the stack. `GET /stack-instances/:id/status` lists it first (`primary: true`), and the stack list card shows it. Without the annotation, the first Ingress by name is the primary URL.
 - **TTL auto-expiry:**

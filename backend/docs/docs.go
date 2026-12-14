@@ -11989,6 +11989,13 @@ const docTemplate = `{
                 },
                 "owner": {
                     "type": "string"
+                },
+                "team_id": {
+                    "description": "TeamID and TeamName are omitted when the stack has no team (#120).",
+                    "type": "string"
+                },
+                "team_name": {
+                    "type": "string"
                 }
             }
         },
