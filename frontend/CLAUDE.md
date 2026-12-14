@@ -2,7 +2,7 @@
 
 ## Project Setup
 - The frontend uses Vite 8, React 19 and TypeScript 6 (strict mode). It uses `@vitejs/plugin-react` (Vite 8 transforms JSX with Oxc).
-- Unit tests run on Vitest 5 with Testing Library. End-to-end tests run on Playwright (`e2e/`, 52 specs). `e2e/global-setup.ts` starts the test stub (`e2e/stub/`).
+- Unit tests run on Vitest 5 with Testing Library. End-to-end tests run on Playwright (`e2e/`, 54 specs). `e2e/global-setup.ts` starts the test stub (`e2e/stub/`).
 - Node 22 or later is required. The Dockerfile uses `node:26-alpine`.
 
 ## Architecture
@@ -48,7 +48,7 @@
     - `StackInstances/`: `Dashboard.tsx`, `Detail.tsx`, `Form.tsx`, `Compare.tsx`, `CloneDialog.tsx`, `RollbackDialog.tsx`, `ExpiryChip.tsx`, `widgets/`.
     - `StackDefinitions/`: `List.tsx`, `Form.tsx`, `ImportDefinitionDialog.tsx`, `UpgradeDialog.tsx`, `TemplateLinkDialog.tsx`.
     - `Templates/`: `Gallery.tsx`, `Builder.tsx`, `Instantiate.tsx`, `Preview.tsx`, `VersionHistory.tsx`, `PublishDialog.tsx`, `CloneTemplateDialog.tsx`.
-    - `Admin/`: `Clusters/`, `NotificationChannels/`, `OrphanedNamespaces/`, `Users/`.
+    - `Admin/`: `Clusters/`, `NotificationChannels/`, `OrphanedNamespaces/`, `Teams/`, `Users/`.
 - Shared components are in `src/components/`:
   - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusBadge, StopTimePicker, TtlSelector, YamlEditor.
   - ChartDiffList and TemplateFieldDiffList (template version diff).

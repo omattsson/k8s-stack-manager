@@ -57,7 +57,7 @@ All API calls go through the service objects in `client.ts`. The table shows the
 | `notificationService` | `/api/v1/notifications/*` | Notifications and preferences |
 | `notificationChannelService` | `/api/v1/admin/notification-channels/*` | Webhook notification channels |
 | `favoriteService` | `/api/v1/favorites` | Bookmarks |
-| `teamService` | `/api/v1/teams` | Teams of the current user |
+| `teamService` | `/api/v1/teams` | Teams and their members (writes and the member list are admin only) |
 | `analyticsService` | `/api/v1/analytics/*` | Usage statistics |
 | `dashboardService` | `/api/v1/dashboard` | Landing page overview |
 

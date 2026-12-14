@@ -14,6 +14,7 @@ import InstanceCompare from './pages/StackInstances/Compare';
 import InstanceDetail from './pages/StackInstances/Detail';
 import AuditLog from './pages/AuditLog';
 import AdminUsers from './pages/Admin/Users';
+import AdminTeams from './pages/Admin/Teams';
 import OrphanedNamespaces from './pages/Admin/OrphanedNamespaces';
 import Clusters from './pages/Admin/Clusters';
 import ClusterHealth from './pages/ClusterHealth';
@@ -44,6 +45,7 @@ const AppRoutes = () => {
       <Route path="/stack-instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
       <Route path="/audit-log" element={<ProtectedRoute requiredRole="devops"><AuditLog /></ProtectedRoute>} />
       <Route path="/admin/users" element={<ProtectedRoute requiredRole="admin"><AdminUsers /></ProtectedRoute>} />
+      <Route path="/admin/teams" element={<ProtectedRoute requiredRole="admin"><AdminTeams /></ProtectedRoute>} />
       <Route path="/admin/orphaned-namespaces" element={<ProtectedRoute requiredRole="admin"><OrphanedNamespaces /></ProtectedRoute>} />
       <Route path="/admin/clusters" element={<ProtectedRoute requiredRole="admin"><Clusters /></ProtectedRoute>} />
       <Route path="/admin/cluster-health" element={<ProtectedRoute requiredRole="devops"><ClusterHealth /></ProtectedRoute>} />

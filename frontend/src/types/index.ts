@@ -21,6 +21,21 @@ export interface Team {
   updated_at: string;
 }
 
+/** Fields of a team create or update. `oidc_group: ''` removes the mapping. */
+export interface TeamInput {
+  name?: string;
+  description?: string;
+  oidc_group?: string;
+}
+
+/** A member of a team; `managed_by_idp` marks a member synced from the OIDC group. */
+export interface TeamMember {
+  user_id: string;
+  username: string;
+  display_name: string;
+  managed_by_idp: boolean;
+}
+
 /** User role, lowest to highest permission. */
 export type UserRole = 'user' | 'devops' | 'admin';
 

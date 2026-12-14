@@ -168,6 +168,7 @@ describe('Layout', () => {
     );
 
     expect(screen.getByText('Users')).toBeInTheDocument();
+    expect(screen.getByText('Teams')).toBeInTheDocument();
     expect(screen.getByText('Clusters')).toBeInTheDocument();
   });
 
@@ -189,6 +190,7 @@ describe('Layout', () => {
     );
 
     expect(screen.queryByText('Users')).not.toBeInTheDocument();
+    expect(screen.queryByText('Teams')).not.toBeInTheDocument();
     expect(screen.queryByText('Clusters')).not.toBeInTheDocument();
   });
 
