@@ -9,7 +9,7 @@ export interface TeamLists {
   myTeams: Team[] | null;
   /** True when both lists loaded and at least one team exists. */
   showTeam: boolean;
-  /** True from the start of a load until both requests settle. */
+  /** True from the start of a load until both requests settle. Not while disabled. */
   loading: boolean;
 }
 
@@ -24,15 +24,22 @@ interface State {
   teams: Team[] | null;
   myTeams: Team[] | null;
   settled: boolean;
-  /** The `mine` option of the load. */
-  mine: boolean;
 }
 
-const EMPTY: State = { teams: null, myTeams: null, settled: false, mine: true };
+const EMPTY: State = { teams: null, myTeams: null, settled: false };
 
 /** Loads the team lists of the team field (#120). A failed request gives null, not an error (for example on a server without teams). */
 export function useTeams({ enabled = true, mine = true }: Options = {}): TeamLists {
   const [state, setState] = useState<State>(EMPTY);
+  const [prev, setPrev] = useState({ enabled, mine });
+
+  // A new load starts: drop the lists of the last one in this render, so no render shows them
+  // as loaded. While disabled the lists stay, so a closing dialog does not change in its exit
+  // transition.
+  if (prev.enabled !== enabled || prev.mine !== mine) {
+    setPrev({ enabled, mine });
+    if (enabled) setState(EMPTY);
+  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -41,21 +48,17 @@ export function useTeams({ enabled = true, mine = true }: Options = {}): TeamLis
       teamService.list().catch(() => null),
       mine ? teamService.listMine().catch(() => null) : Promise.resolve<Team[]>([]),
     ]).then(([teams, myTeams]) => {
-      if (!stale) setState({ teams, myTeams, settled: true, mine });
+      if (!stale) setState({ teams, myTeams, settled: true });
     });
     return () => {
       stale = true;
-      setState(EMPTY);
     };
   }, [enabled, mine]);
 
-  // The state of an earlier load (other `mine`, or before a disable) is not shown for one render.
-  const ready = enabled && state.settled && state.mine === mine;
-  const { teams, myTeams } = ready ? state : EMPTY;
   return {
-    teams,
-    myTeams,
-    showTeam: teams !== null && myTeams !== null && teams.length > 0,
-    loading: enabled && !ready,
+    teams: state.teams,
+    myTeams: state.myTeams,
+    showTeam: state.teams !== null && state.myTeams !== null && state.teams.length > 0,
+    loading: enabled && !state.settled,
   };
 }

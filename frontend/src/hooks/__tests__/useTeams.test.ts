@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useTeams } from '../useTeams';
@@ -115,7 +116,10 @@ describe('useTeams', () => {
     const { result, rerender } = renderHook(
       ({ enabled }) => {
         const r = useTeams({ enabled });
-        renders.push({ teams: r.teams, loading: r.loading });
+        // Committed renders only: a render that React discards is never shown.
+        useEffect(() => {
+          renders.push({ teams: r.teams, loading: r.loading });
+        });
         return r;
       },
       { initialProps: { enabled: true } },
@@ -130,15 +134,14 @@ describe('useTeams', () => {
     expect(renders.slice(before).every((r) => r.teams === null && r.loading)).toBe(true);
   });
 
-  it('returns no lists while disabled', async () => {
+  it('keeps the loaded lists while disabled', async () => {
     list.mockResolvedValue([team('a')]);
     listMine.mockResolvedValue([]);
     const { result, rerender } = renderHook(({ enabled }) => useTeams({ enabled }), { initialProps: { enabled: true } });
     await waitFor(() => expect(result.current.showTeam).toBe(true));
     rerender({ enabled: false });
-    expect(result.current.teams).toBeNull();
-    expect(result.current.myTeams).toBeNull();
-    expect(result.current.showTeam).toBe(false);
+    expect(result.current.teams).toEqual([team('a')]);
+    expect(result.current.showTeam).toBe(true);
     expect(result.current.loading).toBe(false);
   });
 
@@ -149,7 +152,9 @@ describe('useTeams', () => {
     const { result, rerender } = renderHook(
       ({ mine }) => {
         const r = useTeams({ mine });
-        renders.push({ teams: r.teams, loading: r.loading });
+        useEffect(() => {
+          renders.push({ teams: r.teams, loading: r.loading });
+        });
         return r;
       },
       { initialProps: { mine: true } },
