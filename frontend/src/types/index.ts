@@ -749,6 +749,9 @@ export interface CompareInstanceSummary {
   definition_name: string;
   branch: string;
   owner: string;
+  /** Omitted when the stack has no team (#120). */
+  team_id?: string;
+  team_name?: string;
 }
 
 export interface CompareChartDiff {

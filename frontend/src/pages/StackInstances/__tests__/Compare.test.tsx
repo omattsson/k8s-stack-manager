@@ -188,6 +188,31 @@ describe('Compare', () => {
     expect(screen.getByRole('tab', { name: /backend-chart/i })).toBeInTheDocument();
   });
 
+  describe('Team (#120)', () => {
+    const open = () => renderCompare(['/stack-instances/compare?left=inst-1&right=inst-2']);
+
+    it('shows the team of each side next to the owner', async () => {
+      (instanceService.compareInstances as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockCompareResponse,
+        left: { ...mockCompareResponse.left, team_id: 't-a', team_name: 'Alpha' },
+        right: { ...mockCompareResponse.right, team_id: 't-b', team_name: 'Beta' },
+      });
+      open();
+      expect((await screen.findByText('Alpha')).closest('.MuiChip-root')).toHaveTextContent('Team: Alpha');
+      expect(screen.getByText('Beta').closest('.MuiChip-root')).toHaveTextContent('Team: Beta');
+    });
+
+    it('shows no team badge for a side without a team', async () => {
+      (instanceService.compareInstances as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockCompareResponse,
+        left: { ...mockCompareResponse.left, team_id: 't-a', team_name: 'Alpha' },
+      });
+      open();
+      expect(await screen.findByText('Alpha')).toBeInTheDocument();
+      expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+    });
+  });
+
   it('shows error alert when comparison fails', async () => {
     (instanceService.compareInstances as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Server error'));
     const user = userEvent.setup({ delay: null });
