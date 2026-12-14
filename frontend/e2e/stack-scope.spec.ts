@@ -5,6 +5,7 @@ import {
   apiCreateInstance,
   apiLogin,
   loginAsDevops,
+  loginAsUser,
   tokenFromPage,
   uniqueName,
 } from './helpers';
@@ -51,40 +52,88 @@ test.describe('Stack list scope', () => {
     }
   });
 
-  test('My team shows only the stacks of the team', async ({ page }) => {
+  test('My team shows only the stacks of my teams', async ({ page }) => {
     await loginAsDevops(page);
     await page.goto('/');
     const userToken = await tokenFromPage(page);
     const adminToken = await apiLogin(page.request);
     const admin = { Authorization: `Bearer ${adminToken}` };
 
-    // Create the definition before devops joins, so it and the other stack get no team.
     const defId = await apiCreateDefinition(page.request, userToken, uniqueName('team-def'));
-    const teamRes = await page.request.post(`${API_BASE}/api/v1/teams`, { headers: admin, data: { name: uniqueName('team') } });
-    expect(teamRes.ok(), `create team: ${teamRes.status()}`).toBe(true);
-    const teamId: string = (await teamRes.json()).id;
-    const me = await (await page.request.get(`${API_BASE}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${userToken}` } })).json();
+    const createTeam = async (name: string): Promise<string> => {
+      const res = await page.request.post(`${API_BASE}/api/v1/teams`, { headers: admin, data: { name } });
+      expect(res.ok(), `create team: ${res.status()}`).toBe(true);
+      return (await res.json()).id;
+    };
+    const teamAName = uniqueName('team-a');
+    const teamIds: string[] = [];
     const ids: string[] = [];
 
     try {
-      const addRes = await page.request.put(`${API_BASE}/api/v1/teams/${teamId}/members/${me.id}`, { headers: admin });
+      const teamAId = await createTeam(teamAName);
+      teamIds.push(teamAId);
+      const teamBId = await createTeam(uniqueName('team-b'));
+      teamIds.push(teamBId);
+      const me = await (await page.request.get(`${API_BASE}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${userToken}` } })).json();
+      const addRes = await page.request.put(`${API_BASE}/api/v1/teams/${teamAId}/members/${me.id}`, { headers: admin });
       expect(addRes.status(), 'add member').toBe(204);
-      const teamName = uniqueName('scope-team');
-      const otherName = uniqueName('scope-other');
-      ids.push(await apiCreateInstance(page.request, adminToken, defId, teamName, 'main', teamId));
-      ids.push(await apiCreateInstance(page.request, adminToken, defId, otherName));
+      const mineName = uniqueName('scope-mine');
+      const otherTeamName = uniqueName('scope-team-b');
+      const noTeamName = uniqueName('scope-no-team');
+      ids.push(await apiCreateInstance(page.request, adminToken, defId, mineName, 'main', teamAId));
+      ids.push(await apiCreateInstance(page.request, adminToken, defId, otherTeamName, 'main', teamBId));
+      // '' is no team. Without it the stack gets the team of its creator (admin may be in a team).
+      ids.push(await apiCreateInstance(page.request, adminToken, defId, noTeamName, 'main', ''));
 
-      await page.goto('/?scope=team');
+      // The list starts on All: the filter, not a load error, hides the other two stacks later.
+      await page.goto('/');
+      const heading = (name: string) => page.getByRole('heading', { level: 2, name });
+      await expect(heading(mineName)).toBeVisible();
+      await expect(heading(otherTeamName)).toBeVisible();
+      await expect(heading(noTeamName)).toBeVisible();
+
+      const teamRequest = page.waitForRequest((r) =>
+        r.method() === 'GET' && /\/api\/v1\/stack-instances\?/.test(r.url()) && new URL(r.url()).searchParams.get('team') === 'mine');
       const scope = page.getByRole('group', { name: 'Stack scope' });
-      await expect(scope.getByRole('button', { name: 'My team', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByRole('heading', { level: 2, name: teamName })).toBeVisible();
-      await expect(page.getByRole('heading', { level: 2, name: otherName })).toHaveCount(0);
+      const chip = scope.getByRole('button', { name: 'My team', exact: true });
+      await chip.click();
+      await teamRequest;
+
+      await expect(chip).toHaveAttribute('aria-pressed', 'true');
+      await expect(heading(mineName)).toBeVisible();
+      await expect(page.getByText(teamAName).first()).toBeVisible();
+      await expect(heading(otherTeamName)).toHaveCount(0);
+      await expect(heading(noTeamName)).toHaveCount(0);
+      await expect(page).toHaveURL(/[?&]scope=team/);
+
+      await page.reload();
+      await expect(chip).toHaveAttribute('aria-pressed', 'true');
+      await expect(heading(mineName)).toBeVisible();
+      await expect(heading(otherTeamName)).toHaveCount(0);
     } finally {
       for (const id of ids) {
         await page.request.delete(`${API_BASE}/api/v1/stack-instances/${id}`, { headers: admin }).catch(() => undefined);
       }
       await page.request.delete(`${API_BASE}/api/v1/stack-definitions/${defId}`, { headers: admin }).catch(() => undefined);
-      await page.request.delete(`${API_BASE}/api/v1/teams/${teamId}`, { headers: admin }).catch(() => undefined);
+      for (const id of teamIds) {
+        await page.request.delete(`${API_BASE}/api/v1/teams/${id}`, { headers: admin }).catch(() => undefined);
+      }
     }
+  });
+
+  test('A user in no team gets no My team chip', async ({ page }) => {
+    await loginAsUser(page);
+    await page.goto('/?scope=team');
+    // A failed team request would also hide the chip: prove that the user has no team.
+    const teamsRes = await page.request.get(`${API_BASE}/api/v1/teams?member=me`, {
+      headers: { Authorization: `Bearer ${await tokenFromPage(page)}` },
+    });
+    expect(teamsRes.ok(), `list my teams: ${teamsRes.status()}`).toBe(true);
+    expect(await teamsRes.json()).toEqual([]);
+
+    const scope = page.getByRole('group', { name: 'Stack scope' });
+    // No chip is pressed before the first load ends. The pressed chip is All, or Mine when this user owns a stack.
+    await expect(scope.getByRole('button', { pressed: true })).toHaveAccessibleName(/^(All|Mine)$/);
+    await expect(scope.getByRole('button', { name: 'My team', exact: true })).toHaveCount(0);
   });
 });

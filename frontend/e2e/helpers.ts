@@ -442,6 +442,7 @@ export async function apiAddChart(
  * Create a stack instance via the API. Returns the instance ID.
  * The instance owner is the user identified by the token, so pass the same
  * token the browser uses when the UI must later mutate the instance.
+ * `teamId`: omitted means the server default team; `''` means no team.
  */
 export async function apiCreateInstance(
   request: APIRequestContext,
@@ -453,7 +454,7 @@ export async function apiCreateInstance(
 ): Promise<string> {
   const res = await request.post(`${API_BASE}/api/v1/stack-instances`, {
     headers: { Authorization: `Bearer ${token}` },
-    data: { stack_definition_id: definitionId, name, branch, ...(teamId ? { team_id: teamId } : {}) },
+    data: { stack_definition_id: definitionId, name, branch, ...(teamId !== undefined ? { team_id: teamId } : {}) },
   });
   const body = await res.json();
   expect(res.ok(), `apiCreateInstance failed: ${res.status()} ${JSON.stringify(body)}`).toBe(true);
