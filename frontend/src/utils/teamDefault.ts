@@ -1,6 +1,9 @@
 import type { Team } from '../types';
 
-/** The team that POST /stack-instances picks when `team_id` is omitted (#120). '' is no team. */
+/**
+ * The team that the backend picks for a new stack when `team_id` is omitted (#120). '' is no team.
+ * Create passes the teams of the user. Clone passes none: it has no creator rule.
+ */
 export const defaultTeamId = (defTeamId: string | undefined, teams: Team[], myTeams: Team[]): string => {
   // MySQL compares IDs without case; return the stored spelling, as the backend does.
   const own = defTeamId ? teams.find((t) => t.id.toLowerCase() === defTeamId.toLowerCase()) : undefined;

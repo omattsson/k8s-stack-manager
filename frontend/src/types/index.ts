@@ -226,6 +226,8 @@ export interface CloneInstanceRequest {
   ttl_minutes?: number;
   /** Fixed stop time (ISO 8601). Do not send it with ttl_minutes. */
   expires_at?: string;
+  /** Team of the copy. Omit it for the team of the source; '' is no team. */
+  team_id?: string;
 }
 
 export interface DeploymentLog {
