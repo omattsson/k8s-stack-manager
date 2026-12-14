@@ -587,11 +587,11 @@ export const templateService = {
   /**
    * Clone a template, creating an independent copy.
    * @param id - Template ID to clone
-   * @param data - Optional name of the copy; the server uses "<name> (Copy)" when omitted
+   * @param data - Optional name and team_id of the copy; the server uses "<name> (Copy)" and the team of the source when omitted
    * @returns The cloned template
    * @see POST /api/v1/templates/:id/clone
    */
-  clone: async (id: string, data?: { name?: string }): Promise<StackTemplate> => {
+  clone: async (id: string, data?: { name?: string; team_id?: string }): Promise<StackTemplate> => {
     try {
       const response = await api.post(`/api/v1/templates/${id}/clone`, data ?? {});
       return response.data;

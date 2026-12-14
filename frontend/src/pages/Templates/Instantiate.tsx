@@ -12,8 +12,10 @@ import {
   FormControlLabel,
   Divider,
 } from '@mui/material';
-import { templateService } from '../../api/client';
-import type { StackTemplate, TemplateChartConfig } from '../../types';
+import { templateService, teamService } from '../../api/client';
+import type { StackTemplate, TemplateChartConfig, Team } from '../../types';
+import TeamSelect from '../../components/TeamSelect';
+import { defaultTeamId } from '../../utils/teamDefault';
 import YamlEditor from '../../components/YamlEditor';
 import { useEditorErrors, EDITOR_ERROR_HINT } from '../../hooks/useEditorErrors';
 import { describeApiError } from '../../utils/apiError';
@@ -48,6 +50,11 @@ const Instantiate = () => {
     (co, i) => co.enabled && co.values !== co.chart.default_values && Boolean(editorErrors[`${i}:values`]),
   );
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  // null: the list is not loaded or failed. The field is hidden and the
+  // request omits team_id, so the server keeps the team of the template (#120).
+  const [teams, setTeams] = useState<Team[] | null>(null);
+  // null: the user has not picked a team. The field shows the team of the template.
+  const [teamChoice, setTeamChoice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -86,6 +93,20 @@ const Instantiate = () => {
     };
   }, [id]);
 
+  useEffect(() => {
+    let stale = false;
+    teamService.list().catch(() => null).then((list) => {
+      if (!stale) setTeams(list);
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
+
+  const showTeam = teams !== null && teams.length > 0;
+  // An instantiate has no creator rule: the empty list of own teams turns it off, as in the backend.
+  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(template?.team_id, teams, []) : '');
+
   const updateOverride = (index: number, values: string) => {
     setChartOverrides((prev) =>
       prev.map((co, i) => (i === index ? { ...co, values } : co))
@@ -122,6 +143,7 @@ const Instantiate = () => {
         name: defName,
         description: defDescription,
         chart_overrides: Object.keys(overridesMap).length > 0 ? overridesMap : undefined,
+        ...(showTeam ? { team_id: teamValue } : {}),
       });
       // Track in recently used templates
       if (template) {
@@ -194,6 +216,7 @@ const Instantiate = () => {
             error={defDescription.length > 200}
             slotProps={{ htmlInput: { maxLength: 200 } }}
           />
+          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
         </Box>
       </Paper>
 

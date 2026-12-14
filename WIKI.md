@@ -651,7 +651,9 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
   The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
 - Clone of a stack: the team of the source. The **Clone Instance** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
+  The **Create Stack Definition** form shows this team in the **Team** field. The user can change it or pick **No team**. The **Edit Stack Definition** form shows the stored team and sends `team_id` only after a change. The form hides the field when a team list does not load or no team exists.
 - Template instantiate and template clone: the team of the source template. Both accept `team_id` (`""` is no team, an unknown team gives 400).
+  The **Use Template** page and the **Clone as Template** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when the team list does not load or no team exists.
 - New template: no team.
 
 The creator's team is the only team of the user. A user in no team or in more than one team gets no team. A deleted team counts as no team.

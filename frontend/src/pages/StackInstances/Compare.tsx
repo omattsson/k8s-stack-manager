@@ -26,6 +26,7 @@ import type {
   CompareChartDiff,
 } from '../../types';
 import ThemedDiffViewer from '../../components/ThemedDiffViewer';
+import TeamBadge from '../../components/TeamBadge';
 
 const Compare = () => {
   // Side by side needs the width of a desktop; a phone gets one column.
@@ -204,6 +205,7 @@ const Compare = () => {
                 <Typography variant="body2" color="text.secondary">
                   Owner: {result.left.owner}
                 </Typography>
+                <TeamBadge teamName={result.left.team_name} sx={{ mt: 0.5 }} />
               </CardContent>
             </Card>
             <Card variant="outlined" sx={{ flex: 1, minWidth: 250 }}>
@@ -221,6 +223,7 @@ const Compare = () => {
                 <Typography variant="body2" color="text.secondary">
                   Owner: {result.right.owner}
                 </Typography>
+                <TeamBadge teamName={result.right.team_name} sx={{ mt: 0.5 }} />
               </CardContent>
             </Card>
           </Box>

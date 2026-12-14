@@ -19,11 +19,13 @@ import LockIcon from '@mui/icons-material/Lock';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import LinkIcon from '@mui/icons-material/Link';
-import { definitionService, templateService } from '../../api/client';
+import { definitionService, templateService, teamService } from '../../api/client';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { hasAtLeastRole } from '../../utils/roles';
-import type { StackDefinition, ChartConfig, TemplateChartConfig } from '../../types';
+import type { StackDefinition, ChartConfig, TemplateChartConfig, Team } from '../../types';
+import TeamSelect from '../../components/TeamSelect';
+import { defaultTeamId } from '../../utils/teamDefault';
 import YamlEditor from '../../components/YamlEditor';
 import { useEditorErrors, EDITOR_ERROR_HINT } from '../../hooks/useEditorErrors';
 import { describeApiError } from '../../utils/apiError';
@@ -146,12 +148,39 @@ const Form = () => {
   const [baseline, setBaseline] = useState<string>(() =>
     serializeFormValues({ name: '', description: '', defaultBranch: 'master', charts: [] }),
   );
+  // null: a team list is not loaded or failed. The field is then hidden and
+  // the request omits team_id (#120).
+  const [teams, setTeams] = useState<Team[] | null>(null);
+  const [myTeams, setMyTeams] = useState<Team[] | null>(null);
+  const [storedTeamId, setStoredTeamId] = useState<string | undefined>();
+  // null: the user has not picked a team. The field shows baseTeam.
+  const [teamChoice, setTeamChoice] = useState<string | null>(null);
+  const showTeam = teams !== null && myTeams !== null && teams.length > 0;
+  // Create: the creator's only team. Edit: the stored team, without the creator rule.
+  const baseTeam = showTeam ? defaultTeamId(isEdit ? storedTeamId : undefined, teams, myTeams) : '';
+  const teamValue = teamChoice ?? baseTeam;
+  const teamChanged = teamChoice !== null && teamChoice !== baseTeam;
   const isDirty = useMemo(
-    () => serializeFormValues({ name, description, defaultBranch, charts }) !== baseline,
-    [name, description, defaultBranch, charts, baseline],
+    () => serializeFormValues({ name, description, defaultBranch, charts }) !== baseline || teamChanged,
+    [name, description, defaultBranch, charts, baseline, teamChanged],
   );
 
   useUnsavedChanges(isDirty && !saving);
+
+  useEffect(() => {
+    let stale = false;
+    Promise.all([
+      teamService.list().catch(() => null),
+      isEdit ? Promise.resolve<Team[]>([]) : teamService.listMine().catch(() => null),
+    ]).then(([all, mine]) => {
+      if (stale) return;
+      setTeams(all);
+      setMyTeams(mine);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [isEdit]);
 
   useEffect(() => {
     if (!id) return;
@@ -169,6 +198,7 @@ const Form = () => {
         setDefaultBranch(data.default_branch ?? '');
         setSourceTemplateId(data.source_template_id);
         setSourceTemplateVersion(data.source_template_version);
+        setStoredTeamId(data.team_id);
         storedValues.current = Object.fromEntries(loadedCharts.map((c) => [c.id, c.default_values]));
         setCharts(loadedCharts);
         setBaseline(serializeFormValues({
@@ -246,12 +276,16 @@ const Form = () => {
         name,
         description,
         default_branch: defaultBranch,
+        // An update keeps the stored team unless the user changed it.
+        ...(showTeam && (!isEdit || teamChanged) ? { team_id: teamValue } : {}),
       };
 
       const targetId = (isEdit && id) || createdId.current;
       let saved: StackDefinition;
       if (targetId) {
         saved = await definitionService.update(targetId, defData);
+        // The stored team is now the sent one: a retry after a failed chart step compares with it.
+        if ('team_id' in defData) setStoredTeamId(defData.team_id);
       } else {
         saved = await definitionService.create(defData);
         createdId.current = saved.id;
@@ -413,6 +447,11 @@ const Form = () => {
             slotProps={{ htmlInput: { maxLength: 200 } }}
           />
           <TextField label="Default Branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} sx={{ maxWidth: 300 }} />
+          {showTeam && (
+            <Box sx={{ maxWidth: 300 }}>
+              <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
+            </Box>
+          )}
         </Box>
       </Paper>
 

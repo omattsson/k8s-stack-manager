@@ -10,7 +10,7 @@ interface TeamSelectProps {
   size?: TextFieldProps['size'];
 }
 
-/** The Team field of the forms that create a stack (#120). It gives no rights. */
+/** The Team field of the forms that create a stack, definition or template (#120). It gives no rights. */
 const TeamSelect = ({ teams, value, onChange, size }: TeamSelectProps) => (
   <TextField
     label="Team"
@@ -20,7 +20,7 @@ const TeamSelect = ({ teams, value, onChange, size }: TeamSelectProps) => (
     fullWidth
     size={size}
     slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
-    helperText="Groups the stack for filtering. It gives no extra rights."
+    helperText="Used for filtering. It gives no extra rights."
   >
     <MenuItem value="">
       <em>No team</em>
