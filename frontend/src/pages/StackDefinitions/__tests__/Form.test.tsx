@@ -46,6 +46,10 @@ vi.mock('../../../api/client', () => ({
     listAll: vi.fn(),
     listVersions: vi.fn(),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 vi.mock('../../../components/YamlEditor', async () => {
@@ -85,7 +89,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   return { default: MockYamlEditor };
 });
 
-import { definitionService, templateService } from '../../../api/client';
+import { definitionService, templateService, teamService } from '../../../api/client';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 
 const mockDefinitionWithCharts = {
@@ -804,6 +808,203 @@ describe('StackDefinitions Form', () => {
       expect(definitionService.deleteChart).toHaveBeenCalledWith('new-def', 'c1');
       expect(definitionService.updateChart).not.toHaveBeenCalled();
       expect(definitionService.addChart).toHaveBeenLastCalledWith('new-def', expect.objectContaining({ chart_name: 'b' }));
+    });
+  });
+
+  describe('Team field (#120)', () => {
+    const team = (id: string, name: string) => ({ id, name, description: '', created_at: '', updated_at: '' });
+    const alpha = team('t-alpha', 'Alpha');
+    const beta = team('t-beta', 'Beta');
+    const mockList = teamService.list as ReturnType<typeof vi.fn>;
+    const mockMine = teamService.listMine as ReturnType<typeof vi.fn>;
+    const mockCreate = definitionService.create as ReturnType<typeof vi.fn>;
+    const mockUpdate = definitionService.update as ReturnType<typeof vi.fn>;
+
+    const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
+    const pick = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: option }));
+    };
+    const save = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('button', { name: /save definition/i }));
+    };
+    const failing = () => new Error('x');
+
+    const setupCreate = async (opts: { teams?: unknown; mine?: unknown } = {}) => {
+      mockCreate.mockResolvedValue({ id: 'new-id', name: 'D' });
+      if (opts.teams instanceof Error) mockList.mockRejectedValue(opts.teams);
+      else mockList.mockResolvedValue(opts.teams ?? [alpha, beta]);
+      if (opts.mine instanceof Error) mockMine.mockRejectedValue(opts.mine);
+      else mockMine.mockResolvedValue(opts.mine ?? []);
+      render(
+        <MemoryRouter initialEntries={['/stack-definitions/new']}>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/stack-definitions/new" element={<Form />} />
+            </Routes>
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+      await userEvent.type(screen.getByRole('textbox', { name: /^name$/i }), 'D');
+    };
+
+    const setupEdit = async (opts: { teams?: unknown; teamId?: string } = {}) => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockDefinitionWithCharts,
+        charts: [],
+        team_id: opts.teamId,
+      });
+      mockUpdate.mockResolvedValue({ id: '123', name: 'Test Def' });
+      if (opts.teams instanceof Error) mockList.mockRejectedValue(opts.teams);
+      else mockList.mockResolvedValue(opts.teams ?? [alpha, beta]);
+      render(
+        <MemoryRouter initialEntries={['/stack-definitions/123/edit']}>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/stack-definitions/:id/edit" element={<Form />} />
+            </Routes>
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+      await screen.findByText('Edit Stack Definition');
+    };
+
+    describe('create', () => {
+      it('prefills the only team of the creator and sends it', async () => {
+        const user = userEvent.setup();
+        await setupCreate({ mine: [beta] });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await save(user);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(mockCreate.mock.calls[0][0].team_id).toBe('t-beta');
+      });
+
+      it('shows "No team" when the creator is in no team or in more than one', async () => {
+        const user = userEvent.setup();
+        await setupCreate({ mine: [alpha, beta] });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+        await save(user);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(mockCreate.mock.calls[0][0].team_id).toBe('');
+      });
+
+      it('sends the team that the user picks', async () => {
+        const user = userEvent.setup();
+        await setupCreate({ mine: [beta] });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await pick(user, 'Alpha');
+        await save(user);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(mockCreate.mock.calls[0][0].team_id).toBe('t-alpha');
+      });
+
+      it('sends an empty team_id when the user picks "No team"', async () => {
+        const user = userEvent.setup();
+        await setupCreate({ mine: [beta] });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await pick(user, 'No team');
+        await save(user);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(mockCreate.mock.calls[0][0].team_id).toBe('');
+      });
+
+      it.each([
+        ['the team list fails', { teams: failing() }],
+        ['the own team list fails', { mine: failing() }],
+        ['no team exists', { teams: [] }],
+      ])('hides the field and omits team_id when %s', async (_label, opts) => {
+        const user = userEvent.setup();
+        await setupCreate(opts);
+        await waitFor(() => expect(mockMine).toHaveBeenCalled());
+        await act(async () => {});
+        expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+        await save(user);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(mockCreate.mock.calls[0][0]).not.toHaveProperty('team_id');
+      });
+
+      it('is not dirty because of the prefilled team', async () => {
+        await setupCreate({ mine: [beta] });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        expect(lastDirtyFlag()).toBe(true); // the typed name
+        await userEvent.clear(screen.getByRole('textbox', { name: /^name$/i }));
+        await waitFor(() => expect(lastDirtyFlag()).toBe(false));
+      });
+    });
+
+    describe('edit', () => {
+      it('shows the stored team, does not load the own teams, and omits team_id when the user does not change it', async () => {
+        const user = userEvent.setup();
+        mockMine.mockClear();
+        await setupEdit({ teamId: 't-beta' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        expect(mockMine).not.toHaveBeenCalled();
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
+      });
+
+      it('sends the team that the user picks', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teamId: 't-beta' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await pick(user, 'Alpha');
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1].team_id).toBe('t-alpha');
+      });
+
+      it('sends an empty team_id when the user picks "No team"', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teamId: 't-beta' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await pick(user, 'No team');
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1].team_id).toBe('');
+      });
+
+      it('shows "No team" when the stored team no longer exists, and keeps the stored value on save', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teamId: 't-gone' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
+      });
+
+      it('sends no team_id when the user picks a team and then goes back to the shown value', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teamId: 't-gone' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+        await pick(user, 'Alpha');
+        await pick(user, 'No team');
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
+      });
+
+      it('is dirty after a team change only', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teamId: 't-beta' });
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        expect(lastDirtyFlag()).toBe(false);
+        await pick(user, 'Alpha');
+        await waitFor(() => expect(lastDirtyFlag()).toBe(true));
+        await pick(user, 'Beta');
+        await waitFor(() => expect(lastDirtyFlag()).toBe(false));
+      });
+
+      it('hides the field and omits team_id when the team list fails', async () => {
+        const user = userEvent.setup();
+        await setupEdit({ teams: failing(), teamId: 't-beta' });
+        await waitFor(() => expect(mockList).toHaveBeenCalled());
+        await act(async () => {});
+        expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
+      });
     });
   });
 });
