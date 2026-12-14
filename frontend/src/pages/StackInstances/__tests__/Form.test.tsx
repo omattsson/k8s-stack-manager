@@ -30,9 +30,13 @@ vi.mock('../../../api/client', () => ({
   gitService: {
     branches: vi.fn().mockResolvedValue([]),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
 }));
 
-import { instanceService, definitionService, clusterService } from '../../../api/client';
+import { instanceService, definitionService, clusterService, teamService } from '../../../api/client';
 
 const mockDefinitions = [
   {
@@ -659,5 +663,100 @@ describe('StackInstances Form', () => {
     await act(async () => resolveFirst(mockDefinitions));
     expect(select).toHaveTextContent('API Stack');
     expect(branch).toHaveValue('feature/x');
+  });
+
+  describe('Team field', () => {
+    const team = (id: string, name: string) => ({ id, name, description: '', created_at: '', updated_at: '' });
+    afterEach(() => {
+      (teamService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      (teamService.listMine as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    });
+    const alpha = team('t-alpha', 'Alpha');
+    const beta = team('t-beta', 'Beta');
+    const defs = [
+      { ...mockDefinitions[0], team_id: 't-beta' },
+      { ...mockDefinitions[1] },
+    ];
+
+    const setup = async (opts: { teams?: unknown; mine?: unknown; url?: string } = {}) => {
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(defs);
+      (instanceService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'inst-new', name: 'my-app' });
+      const mockList = teamService.list as ReturnType<typeof vi.fn>;
+      const mockMine = teamService.listMine as ReturnType<typeof vi.fn>;
+      if (opts.teams instanceof Error) mockList.mockRejectedValue(opts.teams);
+      else mockList.mockResolvedValue(opts.teams ?? [alpha, beta]);
+      if (opts.mine instanceof Error) mockMine.mockRejectedValue(opts.mine);
+      else mockMine.mockResolvedValue(opts.mine ?? []);
+      render(
+        <MemoryRouter initialEntries={[opts.url ?? '/stack-instances/new']}>
+          <Form />
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(screen.getByText('Create Stack Instance')).toBeInTheDocument());
+    };
+
+    const pickDefinition = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+      await user.click(screen.getByRole('combobox', { name: /stack definition/i }));
+      await user.click(screen.getByRole('option', { name }));
+    };
+
+    const submit = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'my-app');
+      await user.click(screen.getByRole('button', { name: /create instance/i }));
+      await waitFor(() => expect(instanceService.create).toHaveBeenCalledTimes(1));
+      return (instanceService.create as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    };
+
+    it('prefills the team of the definition and sends it', async () => {
+      const user = userEvent.setup();
+      await setup({ url: '/stack-instances/new?definition=def1' });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('Beta'));
+      expect((await submit(user)).team_id).toBe('t-beta');
+    });
+
+    it('falls back to the only team of the user when the definition has no team', async () => {
+      const user = userEvent.setup();
+      await setup({ mine: [alpha], url: '/stack-instances/new?definition=def2' });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('Alpha'));
+      expect((await submit(user)).team_id).toBe('t-alpha');
+    });
+
+    it('shows "No team" when the user is in two teams and the definition has no team', async () => {
+      const user = userEvent.setup();
+      await setup({ mine: [alpha, beta], url: '/stack-instances/new?definition=def2' });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('No team'));
+      expect((await submit(user)).team_id).toBe('');
+    });
+
+    it('keeps the team that the user picked when the definition changes', async () => {
+      const user = userEvent.setup();
+      await setup({ url: '/stack-instances/new?definition=def1' });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('Beta'));
+      await user.click(screen.getByRole('combobox', { name: /^team/i }));
+      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+      await pickDefinition(user, /API Stack/);
+      expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('Alpha');
+      expect((await submit(user)).team_id).toBe('t-alpha');
+    });
+
+    it('sends an empty team_id when the user picks "No team"', async () => {
+      const user = userEvent.setup();
+      await setup({ url: '/stack-instances/new?definition=def1' });
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /^team/i })).toHaveTextContent('Beta'));
+      await user.click(screen.getByRole('combobox', { name: /^team/i }));
+      await user.click(screen.getByRole('option', { name: 'No team' }));
+      expect((await submit(user)).team_id).toBe('');
+    });
+
+    it.each([
+      ['the team list fails', { teams: new Error('x') }],
+      ['the list of my teams fails', { mine: new Error('x') }],
+      ['no team exists', { teams: [] }],
+    ])('hides the field and omits team_id when %s', async (_label, opts) => {
+      const user = userEvent.setup();
+      await setup({ ...opts, url: '/stack-instances/new?definition=def1' });
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+      expect(await submit(user)).not.toHaveProperty('team_id');
+    });
   });
 });
