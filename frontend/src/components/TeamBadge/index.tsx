@@ -14,7 +14,8 @@ const TeamBadge = ({ teamName, sx }: TeamBadgeProps) =>
       size="small"
       variant="outlined"
       icon={<GroupsOutlinedIcon />}
-      sx={sx}
+      // A team name has up to 100 characters; the label ends in an ellipsis.
+      sx={[{ maxWidth: 200 }, ...(Array.isArray(sx) ? sx : [sx])]}
       label={
         <>
           <Box component="span" sx={visuallyHidden}>

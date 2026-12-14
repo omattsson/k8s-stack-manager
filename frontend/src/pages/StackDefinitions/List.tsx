@@ -30,6 +30,7 @@ import UpgradeDialog from './UpgradeDialog';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { hasAtLeastRole } from '../../utils/roles';
+import TeamBadge from '../../components/TeamBadge';
 
 const List = () => {
   const [definitions, setDefinitions] = useState<StackDefinition[]>([]);
@@ -136,6 +137,7 @@ const List = () => {
                       <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                         {def.name}
                       </Typography>
+                      <TeamBadge teamName={def.team_name} />
                     </Box>
                   </TableCell>
                   <TableCell>

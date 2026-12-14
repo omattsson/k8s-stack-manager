@@ -58,6 +58,7 @@ import { useAuth } from '../../context/AuthContext';
 import { canModifyInstance, hasAtLeastRole } from '../../utils/roles';
 import { isSetupWizardDismissed, dismissSetupWizard } from '../../utils/setupWizard';
 import { describeApiError } from '../../utils/apiError';
+import TeamBadge from '../../components/TeamBadge';
 
 
 // Delay before the list reloads for an instance that is not in it yet.
@@ -231,6 +232,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           {url}
         </Link>
       )}
+      <TeamBadge teamName={instance.team_name} sx={{ mt: 0.5, mr: 0.5 }} />
       <ExpiryChip instance={instance} />
       {instance.last_deployed_at && (
         <Tooltip title={new Date(instance.last_deployed_at).toLocaleString()} arrow>

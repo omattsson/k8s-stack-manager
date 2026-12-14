@@ -3807,4 +3807,12 @@ describe('Detail exec hints from getPods and the watcher', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(instanceService.getPods).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the team next to the owner', async () => {
+    setupMocks({ owner_username: 'owner-name', team_name: 'platform' } as Partial<typeof mockInstance>);
+    renderDetail();
+
+    expect(await screen.findByText('platform')).toBeInTheDocument();
+    expect(screen.getByText('platform').closest('.MuiChip-root')).toHaveTextContent('Team: platform');
+  });
 });
