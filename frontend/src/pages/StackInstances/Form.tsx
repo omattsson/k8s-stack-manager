@@ -11,8 +11,9 @@ import {
   Chip,
 } from '@mui/material';
 import axios from 'axios';
-import { instanceService, definitionService, clusterService, teamService } from '../../api/client';
-import type { StackDefinition, Cluster, Team } from '../../types';
+import { instanceService, definitionService, clusterService } from '../../api/client';
+import { useTeams } from '../../hooks/useTeams';
+import type { StackDefinition, Cluster } from '../../types';
 import TtlSelector from '../../components/TtlSelector';
 import TeamSelect from '../../components/TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
@@ -48,10 +49,9 @@ const Form = () => {
   const { defaultTtlMinutes, maxTtlDays } = useBranding();
   const [ttlChoice, setTtlChoice] = useState<number | null>(null);
   const ttlMinutes = ttlChoice ?? defaultTtlMinutes;
-  // null: a team list failed to load. The field is then hidden and the request
-  // leaves out team_id, so the server applies its own default (#120).
-  const [teams, setTeams] = useState<Team[] | null>(null);
-  const [myTeams, setMyTeams] = useState<Team[] | null>(null);
+  // The field is hidden and the request leaves out team_id until the lists load, so the server
+  // applies its own default (#120). The form waits for the lists, so the field never appears late.
+  const { teams, myTeams, showTeam, loading: teamsLoading } = useTeams();
   // null: the user has not picked a team. The field follows the definition.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
   // "Custom stop time": a fixed stop time (expires_at) instead of a TTL.
@@ -68,15 +68,8 @@ const Form = () => {
     let stale = false;
     const fetchData = async () => {
       try {
-        const [defs, cls, allTeams, mine] = await Promise.all([
-          definitionService.listAll(),
-          clusterService.list(),
-          teamService.list().catch(() => null),
-          teamService.listMine().catch(() => null),
-        ]);
+        const [defs, cls] = await Promise.all([definitionService.listAll(), clusterService.list()]);
         if (stale) return;
-        setTeams(allTeams);
-        setMyTeams(mine);
         const list = defs || [];
         setDefinitions(list);
         setClusters(cls || []);
@@ -103,8 +96,7 @@ const Form = () => {
   }, [selectedDefId, definitions]);
 
   const selectedDef = definitions.find((d) => d.id === selectedDefId);
-  const showTeam = teams !== null && myTeams !== null && teams.length > 0;
-  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(selectedDef?.team_id, teams, myTeams) : '');
+  const teamValue = teamChoice ?? (showTeam && teams && myTeams ? defaultTeamId(selectedDef?.team_id, teams, myTeams) : '');
 
   // Show the rule violation only after the user has typed something.
   const nameError = name ? validateInstanceName(name) : null;
@@ -146,7 +138,7 @@ const Form = () => {
     setError(null);
   };
 
-  if (loading) {
+  if (loading || teamsLoading) {
     return <LoadingState label="Loading..." />;
   }
 
@@ -199,7 +191,7 @@ const Form = () => {
             )}
           </TextField>
 
-          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
+          {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
 
           <TextField
             label="Instance Name"
