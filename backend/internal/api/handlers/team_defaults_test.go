@@ -136,6 +136,7 @@ func (e *teamStackEnv) instanceRouter(callerID, role string, extra ...gin.Handle
 	g.GET("/:id", h.GetInstance)
 	g.PUT("/:id", h.UpdateInstance)
 	g.POST("/:id/clone", h.CloneInstance)
+	g.GET("/compare", h.CompareInstances)
 	return r
 }
 
@@ -666,6 +667,86 @@ func TestCloneAndInstantiateTemplate_Team(t *testing.T) {
 			assert.True(t, wantTeam(e, defs[0].TeamID, tt.want))
 		})
 	}
+}
+
+func TestCloneAndInstantiateTemplate_SentTeam(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		sent       string
+		wantStatus int
+		want       string
+	}{
+		{name: "sent team wins", sent: "b", wantStatus: 201, want: "b"},
+		{name: "empty team_id gives no team", sent: "-", wantStatus: 201},
+		{name: "null keeps the default", sent: "null", wantStatus: 201, want: "a"},
+		{name: "unknown team", sent: "gone", wantStatus: 400},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run("clone/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTeamStackEnv(t)
+			e.seedTemplate(t, "t-1", "a", true)
+			e.join(t, "uid-1", "b")
+			w := teamDo(e.templateRouter("uid-1", "devops"), http.MethodPost, "/api/v1/templates/t-1/clone", e.body(`"name":"copy"`, tt.sent))
+			require.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+			if tt.wantStatus != http.StatusCreated {
+				assert.Equal(t, "Unknown team_id", teamErrMsg(t, w))
+				return
+			}
+			list, _, err := e.tmpls.ListPaged(context.Background(), 10, 0, models.StackTemplateFilter{Name: "copy"})
+			require.NoError(t, err)
+			require.Len(t, list, 1)
+			assert.True(t, wantTeam(e, list[0].TeamID, tt.want))
+		})
+		t.Run("instantiate/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTeamStackEnv(t)
+			e.seedTemplate(t, "t-1", "a", true)
+			e.join(t, "uid-1", "b")
+			w := teamDo(e.templateRouter("uid-1", "user"), http.MethodPost, "/api/v1/templates/t-1/instantiate", e.body(`"name":"inst-def"`, tt.sent))
+			require.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+			if tt.wantStatus != http.StatusCreated {
+				assert.Equal(t, "Unknown team_id", teamErrMsg(t, w))
+				defs, err := e.defs.FindByName(context.Background(), "inst-def")
+				require.NoError(t, err)
+				assert.Empty(t, defs, "a rejected request must not create a definition")
+				return
+			}
+			defs, err := e.defs.FindByName(context.Background(), "inst-def")
+			require.NoError(t, err)
+			require.Len(t, defs, 1)
+			assert.True(t, wantTeam(e, defs[0].TeamID, tt.want))
+		})
+	}
+}
+
+func TestCompareInstances_TeamNames(t *testing.T) {
+	t.Parallel()
+	e := newTeamStackEnv(t)
+	e.seedDefinition(t, "d1", "")
+	e.seedInstance(t, "i-a", "a")
+	e.seedInstance(t, "i-none", "")
+	e.seedInstance(t, "i-gone", "gone")
+	w := teamDo(e.instanceRouter("uid-1", "user"), http.MethodGet, "/api/v1/stack-instances/compare?left=i-a&right=i-none", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Left, Right map[string]any
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, e.a, resp.Left["team_id"])
+	assert.Equal(t, "team-a", resp.Left["team_name"])
+	assert.NotContains(t, resp.Right, "team_id")
+	assert.NotContains(t, resp.Right, "team_name")
+
+	// A deleted team has no name; the ID stays.
+	w = teamDo(e.instanceRouter("uid-1", "user"), http.MethodGet, "/api/v1/stack-instances/compare?left=i-gone&right=i-none", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	resp.Left, resp.Right = nil, nil
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, e.id("gone"), resp.Left["team_id"])
+	assert.NotContains(t, resp.Left, "team_name")
 }
 
 // teamNamesByID maps the id of each list item to its team_name ("" when the

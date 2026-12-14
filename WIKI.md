@@ -150,7 +150,7 @@ The instance **status** is one of `draft`, `queued`, `deploying`, `stabilizing`,
 
 Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). With `owner=me`, `following=me`, `name` or `team`, `total` is the real number of matches, not the page size.
 
-**Names in responses.** Instance responses include `owner_username`, `definition_name`, and `cluster_name`. Definition and template responses include `owner_username`. All three include `team_name`. The API omits a field when the owner, definition, or cluster no longer exists (for example after a delete). It also omits `cluster_name` when `cluster_id` is empty (older instances).
+**Names in responses.** Instance responses include `owner_username`, `definition_name`, and `cluster_name`. Definition and template responses include `owner_username`. All three include `team_name`. Each side of the instance compare (`GET /stack-instances/compare`) includes `team_id` and `team_name`; both are omitted when the stack has no team, and `team_name` is omitted when the team no longer exists. The API omits a field when the owner, definition, or cluster no longer exists (for example after a delete). It also omits `cluster_name` when `cluster_id` is empty (older instances).
 
 **Access URLs.** The instance status (`GET /stack-instances/:id/status`) lists the URLs of all Ingresses in the namespace. A chart marks the main entry point of the stack (for example the web application, not a database or mail tool) with the Ingress annotation `k8s-stack-manager.io/primary-url: "true"`. Primary Ingresses come first in `ingresses` (field `primary: true`), and the stack list shows the first URL. Without the annotation, the order is the Ingress name order. The web UI also lists a `kubectl port-forward` command for each ClusterIP service, only for the roles `devops` and `admin`. With `?exec_hints=true` the status and `/pods` also list, for a caller who may exec, the containers that `stackctl stack exec` accepts for each chart and the pod it picks for each one (`exec_containers`, `exec_default_container`, `exec_pods`; `exec_hints: true` marks that the server checked).
 
@@ -645,13 +645,13 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 - A team delete removes its members and clears `team_id` on stacks, definitions and templates.
 - An `admin` manages teams and members on **Admin > Teams**. The member list marks the rows that the OIDC group sync manages (**SSO group**). The next SSO login can add or remove these rows again.
 
-**Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (template instantiate, template clone and definition import accept none):
+**Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (definition import accepts none):
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
   The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
 - Clone of a stack: the team of the source. The **Clone Instance** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
-- Template instantiate and template clone: the team of the source template.
+- Template instantiate and template clone: the team of the source template. Both accept `team_id` (`""` is no team, an unknown team gives 400).
 - New template: no team.
 
 The creator's team is the only team of the user. A user in no team or in more than one team gets no team. A deleted team counts as no team.

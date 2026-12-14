@@ -933,18 +933,21 @@ type instantiateTemplateRequest struct {
 	// (mapped by chart name) or a chart name. Keys for charts that are not in
 	// the published snapshot are ignored.
 	ChartOverrides map[string]string `json:"chart_overrides"`
+	// TeamID of the new definition (#120). Omitted or null: the team of the
+	// template. "": no team.
+	TeamID *string `json:"team_id"`
 }
 
 // InstantiateTemplate godoc
 // @Summary     Instantiate a template
-// @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team of the template when that team still exists.
+// @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
 // @Description A template that is not published, or has no snapshot, gives 409 "Template has no published version".
 // @Description chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
 // @Tags        templates
 // @Accept      json
 // @Produce     json
 // @Param       id   path     string                true "Template ID"
-// @Param       body body     instantiateTemplateRequest true "Definition name, description and optional chart_overrides (default values per chart)"
+// @Param       body body     instantiateTemplateRequest true "Definition name, description and optional chart_overrides (default values per chart) and optional team_id"
 // @Success     201  {object} DefinitionWithChartsResponse
 // @Failure     400  {object} map[string]string
 // @Failure     401  {object} map[string]string
@@ -968,6 +971,10 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 	}
 	if input.Name == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Name is required"})
+		return
+	}
+	teamID, teamOK := resolveTeamID(c, h.teamRepo, input.TeamID, tmpl.TeamID, false)
+	if !teamOK {
 		return
 	}
 
@@ -1023,7 +1030,7 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 		SourceTemplateID:      tmpl.ID,
 		SourceTemplateVersion: release.Version.Version,
 		DefaultBranch:         release.Snapshot.Template.DefaultBranch,
-		TeamID:                liveTeamID(c.Request.Context(), h.teamRepo, tmpl.TeamID),
+		TeamID:                teamID,
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -1091,11 +1098,13 @@ func copyTemplateChartsToDefinitionTx(ctx context.Context, templateCharts []mode
 type cloneTemplateRequest struct {
 	// Name of the clone. Default: "<source name> (Copy)".
 	Name *string `json:"name"`
+	// TeamID of the clone (#120). Omitted or null: the team of the source. "": no team.
+	TeamID *string `json:"team_id"`
 }
 
 // CloneTemplate godoc
 // @Summary     Clone a stack template
-// @Description Create a new draft template that is a copy of the source (devops/admin only). The clone has the team of the source when that team still exists.
+// @Description Create a new draft template that is a copy of the source (devops/admin only). The clone has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the source when that team still exists.
 // @Description The body is optional. name sets the name of the clone (trimmed, same rules as create); the default is "<source name> (Copy)".
 // @Tags        templates
 // @Accept      json
@@ -1132,6 +1141,11 @@ func (h *TemplateHandler) CloneTemplate(c *gin.Context) {
 		name = strings.TrimSpace(*req.Name)
 	}
 
+	teamID, teamOK := resolveTeamID(c, h.teamRepo, req.TeamID, source.TeamID, false)
+	if !teamOK {
+		return
+	}
+
 	now := time.Now().UTC()
 	clone := &models.StackTemplate{
 		ID:            uuid.New().String(),
@@ -1142,7 +1156,7 @@ func (h *TemplateHandler) CloneTemplate(c *gin.Context) {
 		OwnerID:       middleware.GetUserIDFromContext(c),
 		DefaultBranch: source.DefaultBranch,
 		IsPublished:   false,
-		TeamID:        liveTeamID(c.Request.Context(), h.teamRepo, source.TeamID),
+		TeamID:        teamID,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}

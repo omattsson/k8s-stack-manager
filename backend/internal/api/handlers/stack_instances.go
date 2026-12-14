@@ -2824,6 +2824,9 @@ type CompareInstanceSummary struct {
 	DefinitionName string `json:"definition_name"`
 	Branch         string `json:"branch"`
 	Owner          string `json:"owner"`
+	// TeamID and TeamName are omitted when the stack has no team (#120).
+	TeamID   string `json:"team_id,omitempty"`
+	TeamName string `json:"team_name,omitempty"`
 }
 
 // CompareChartDiff holds per-chart comparison data.
@@ -2946,6 +2949,7 @@ func (h *InstanceHandler) CompareInstances(c *gin.Context) {
 	// Resolve owner names for the summaries.
 	leftOwner := resolveOwnerName(c.Request.Context(), h.userRepo, leftInst.OwnerID)
 	rightOwner := resolveOwnerName(c.Request.Context(), h.userRepo, rightInst.OwnerID)
+	setInstanceTeamNames(c.Request.Context(), h.teamRepo, leftInst, rightInst)
 
 	// Collect all chart names from both sides.
 	allChartNames := make(map[string]bool)
@@ -2995,6 +2999,8 @@ func (h *InstanceHandler) CompareInstances(c *gin.Context) {
 			DefinitionName: leftDef.Name,
 			Branch:         leftInst.Branch,
 			Owner:          leftOwner,
+			TeamID:         teamIDValue(leftInst.TeamID),
+			TeamName:       leftInst.TeamName,
 		},
 		Right: CompareInstanceSummary{
 			ID:             rightInst.ID,
@@ -3002,6 +3008,8 @@ func (h *InstanceHandler) CompareInstances(c *gin.Context) {
 			DefinitionName: rightDef.Name,
 			Branch:         rightInst.Branch,
 			Owner:          rightOwner,
+			TeamID:         teamIDValue(rightInst.TeamID),
+			TeamName:       rightInst.TeamName,
 		},
 		Charts: charts,
 	}
