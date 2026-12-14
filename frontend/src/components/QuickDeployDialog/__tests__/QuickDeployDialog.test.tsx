@@ -368,6 +368,26 @@ describe('QuickDeployDialog', () => {
       expect((await deploy(user)).team_id).toBe('');
     }, 15_000);
 
+    it('omits team_id on reopen until the fresh team lists have loaded', async () => {
+      const user = userEvent.setup();
+      mockDeploy.mockResolvedValue({ instance: { id: 'inst-1' }, definition: { id: 'def-1' }, log_id: 'log-1' });
+      mockList.mockResolvedValueOnce([alpha]);
+      mockMine.mockResolvedValueOnce([alpha]);
+      const ui = (open: boolean) => (
+        <MemoryRouter>
+          <QuickDeployDialog open={open} onClose={vi.fn()} template={template} />
+        </MemoryRouter>
+      );
+      const { rerender } = render(ui(true));
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      rerender(ui(false));
+      mockList.mockReturnValueOnce(new Promise(() => {}));
+      mockMine.mockReturnValueOnce(new Promise(() => {}));
+      rerender(ui(true));
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+      expect(await deploy(user)).not.toHaveProperty('team_id');
+    }, 15_000);
+
     it.each([
       ['the team list fails', { teams: new Error('x') }],
       ['the list of my teams fails', { mine: new Error('x') }],

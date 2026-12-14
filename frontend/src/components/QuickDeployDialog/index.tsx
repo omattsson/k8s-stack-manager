@@ -60,6 +60,10 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
 
   useEffect(() => {
     if (!open) return;
+    // A kept-mounted dialog must not use the lists of the last open: their
+    // default could differ from the server default.
+    setTeams(null);
+    setMyTeams(null);
     let stale = false;
     Promise.all([teamService.list().catch(() => null), teamService.listMine().catch(() => null)]).then(
       ([all, mine]) => {

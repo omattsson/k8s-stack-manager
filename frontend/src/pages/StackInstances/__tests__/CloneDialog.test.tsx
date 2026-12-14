@@ -131,6 +131,20 @@ describe('CloneDialog', () => {
       expect(await submit(user)).not.toHaveProperty('team_id');
     });
 
+    it('omits team_id on reopen until the fresh team list has loaded', async () => {
+      const user = userEvent.setup();
+      const src = { ...source, team_id: 't-beta' } as StackInstance;
+      mockClone.mockResolvedValue({ id: 'inst-2', name: 'demo-copy' });
+      mockList.mockResolvedValueOnce([alpha]);
+      const { rerender } = render(<CloneDialog open={true} source={src} onClose={vi.fn()} onCloned={vi.fn()} />);
+      await waitFor(() => expect(teamBox()).toHaveTextContent('No team'));
+      rerender(<CloneDialog open={false} source={src} onClose={vi.fn()} onCloned={vi.fn()} />);
+      mockList.mockReturnValueOnce(new Promise(() => {}));
+      rerender(<CloneDialog open={true} source={src} onClose={vi.fn()} onCloned={vi.fn()} />);
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+      expect(await submit(user)).not.toHaveProperty('team_id');
+    });
+
     it('shows the team of the source again when the dialog opens again', async () => {
       const user = userEvent.setup();
       const src = { ...source, team_id: 't-beta' } as StackInstance;

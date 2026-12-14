@@ -77,6 +77,9 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
   useEffect(() => {
     if (!open) return;
     setTeamChoice(null);
+    // A kept-mounted dialog must not use the list of the last open: its
+    // default could differ from the server default.
+    setTeams(null);
     let stale = false;
     teamService.list().catch(() => null).then((list) => {
       if (!stale) setTeams(list);
