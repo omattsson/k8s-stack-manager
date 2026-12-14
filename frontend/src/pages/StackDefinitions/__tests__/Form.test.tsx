@@ -984,6 +984,39 @@ describe('StackDefinitions Form', () => {
         expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
       });
 
+      it('sends the team again after a partial save, when the user picks the first team back', async () => {
+        const user = userEvent.setup();
+        (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+          ...mockDefinitionWithCharts,
+          team_id: 't-beta',
+        });
+        mockUpdate.mockResolvedValue({ id: '123', name: 'Test Def' });
+        (definitionService.updateChart as ReturnType<typeof vi.fn>)
+          .mockRejectedValueOnce({ response: { status: 500, data: { error: 'boom' } } })
+          .mockResolvedValue({});
+        mockList.mockResolvedValue([alpha, beta]);
+        render(
+          <MemoryRouter initialEntries={['/stack-definitions/123/edit']}>
+            <NotificationProvider>
+              <Routes>
+                <Route path="/stack-definitions/:id/edit" element={<Form />} />
+              </Routes>
+            </NotificationProvider>
+          </MemoryRouter>,
+        );
+        await screen.findByText('Edit Stack Definition');
+        await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+        await pick(user, 'Alpha');
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+        expect(mockUpdate.mock.calls[0][1].team_id).toBe('t-alpha');
+        await screen.findByText(/boom|Failed to save definition/);
+        await pick(user, 'Beta');
+        await save(user);
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(2));
+        expect(mockUpdate.mock.calls[1][1].team_id).toBe('t-beta');
+      });
+
       it('is dirty after a team change only', async () => {
         const user = userEvent.setup();
         await setupEdit({ teamId: 't-beta' });

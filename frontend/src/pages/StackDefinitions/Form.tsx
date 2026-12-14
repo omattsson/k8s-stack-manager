@@ -284,6 +284,8 @@ const Form = () => {
       let saved: StackDefinition;
       if (targetId) {
         saved = await definitionService.update(targetId, defData);
+        // The stored team is now the sent one: a retry after a failed chart step compares with it.
+        if ('team_id' in defData) setStoredTeamId(defData.team_id);
       } else {
         saved = await definitionService.create(defData);
         createdId.current = saved.id;
