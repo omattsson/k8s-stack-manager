@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -64,14 +64,20 @@ const Teams = () => {
   const [membersOpen, setMembersOpen] = useState(false);
   const { showSuccess, showError } = useNotification();
 
+  // Only the latest list request may set the state.
+  const fetchSeq = useRef(0);
   const fetchTeams = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     try {
-      setTeams(await teamService.list());
+      const list = await teamService.list();
+      if (seq !== fetchSeq.current) return;
+      setTeams(list);
       setError(null);
     } catch (err) {
-      setError(await describeApiError(err, 'Failed to load teams'));
+      const msg = await describeApiError(err, 'Failed to load teams');
+      if (seq === fetchSeq.current) setError(msg);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeq.current) setLoading(false);
     }
   }, []);
 

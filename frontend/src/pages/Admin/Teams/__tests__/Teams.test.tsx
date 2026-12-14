@@ -279,4 +279,21 @@ describe('Teams admin page', () => {
     expect(await screen.findByText(/Failed to load the members/)).toBeInTheDocument();
     expect(screen.queryByText('Alice A')).not.toBeInTheDocument();
   });
+
+  it('keeps a new team when an older list request ends last', async () => {
+    let resolveFirst!: (v: unknown) => void;
+    mocked.list
+      .mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }))
+      .mockResolvedValueOnce([...teams, { id: 't3', name: 'Infra', description: '', created_at: '', updated_at: '' }]);
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'New team' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Name/), 'Infra');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Infra')).toBeInTheDocument();
+
+    resolveFirst(teams);
+    await waitFor(() => expect(screen.getByText('Payments')).toBeInTheDocument());
+    expect(screen.getByText('Infra')).toBeInTheDocument();
+  });
 });

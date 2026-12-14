@@ -336,7 +336,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         before: (p) => p.route(/\/api\/v1\/audit-logs(\?.*)?$/, (route) => route.fulfill({
           json: { data: logs, total: logs.length, limit: 50, offset: 0 } satisfies PaginatedAuditLogs,
         })),
-        ready: (p) => focusRingSweep(p, `long audit log (${mode})`, { maxStops: 90 }),
+        ready: (p) => focusRingSweep(p, `long audit log (${mode})`, { maxStops: 200 }),
       });
     });
 

@@ -113,7 +113,7 @@ const MembersDialog = ({ open, team, onClose }: MembersDialogProps) => {
   const candidates = users.filter((u) => !memberIds.has(u.id));
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="team-members-title">
+    <Dialog open={open} onClose={() => !busy && onClose()} maxWidth="sm" fullWidth aria-labelledby="team-members-title">
       <DialogTitle id="team-members-title">Members of {team?.name}</DialogTitle>
       <DialogContent>
         {error && (
@@ -181,7 +181,9 @@ const MembersDialog = ({ open, team, onClose }: MembersDialogProps) => {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose} disabled={busy}>
+          Close
+        </Button>
       </DialogActions>
     </Dialog>
   );

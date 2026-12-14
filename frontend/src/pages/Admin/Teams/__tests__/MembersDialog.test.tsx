@@ -170,4 +170,20 @@ describe('MembersDialog', () => {
 
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('blocks Close while a change runs', async () => {
+    let resolve!: () => void;
+    teamApi.addMember.mockReturnValue(new Promise<void>((r) => { resolve = r; }));
+    const onClose = vi.fn();
+    renderDialog(onClose);
+    await screen.findByText('Alice A');
+    await pickUser(/Carol C/);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    resolve();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled());
+  });
 });
