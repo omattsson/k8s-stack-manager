@@ -50,7 +50,7 @@ const Form = () => {
   const [ttlChoice, setTtlChoice] = useState<number | null>(null);
   const ttlMinutes = ttlChoice ?? defaultTtlMinutes;
   // The field is hidden and the request leaves out team_id until the lists load, so the server
-  // applies its own default (#120). The form waits for the lists, so the field never appears late.
+  // applies its own default (#120). The form waits for the lists (a load error shows at once), so the field does not appear late.
   const { teams, myTeams, showTeam, loading: teamsLoading } = useTeams();
   // null: the user has not picked a team. The field follows the definition.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
@@ -138,7 +138,7 @@ const Form = () => {
     setError(null);
   };
 
-  if (loading || teamsLoading) {
+  if (loading || (teamsLoading && !error)) {
     return <LoadingState label="Loading..." />;
   }
 

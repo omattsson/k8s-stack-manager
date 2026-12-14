@@ -772,5 +772,28 @@ describe('StackInstances Form', () => {
       expect(screen.getByRole('progressbar')).toBeInTheDocument();
       expect(screen.queryByText('Create Stack Instance')).not.toBeInTheDocument();
     });
+
+    it('shows the load error without waiting for a slow team list', async () => {
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      (teamService.list as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      render(
+        <MemoryRouter>
+          <Form />
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Failed to load form data')).toBeInTheDocument();
+    });
+
+    it('shows the team field next to the load error when the definitions fail', async () => {
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      (teamService.list as ReturnType<typeof vi.fn>).mockResolvedValue([alpha, beta]);
+      render(
+        <MemoryRouter>
+          <Form />
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Failed to load form data')).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /^team/i })).toBeInTheDocument();
+    });
   });
 });
