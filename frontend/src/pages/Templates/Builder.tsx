@@ -75,7 +75,7 @@ const Builder = () => {
   const [publishedVersion, setPublishedVersion] = useState<string | null>(null);
   const { teams, showTeam } = useTeams({ mine: false });
   const [storedTeamId, setStoredTeamId] = useState('');
-  // null: the user has not picked a team. The field shows the stored team.
+  // null: the user has not picked a team. The field shows the stored team. The server keeps an unchanged team.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
   const teamValue = teamChoice ?? storedTeamId;
   const [publishTarget, setPublishTarget] = useState<StackTemplate | null>(null);
@@ -174,7 +174,7 @@ const Builder = () => {
         category: categoryVal,
         version,
         default_branch: defaultBranch,
-        ...(showTeam && teamChoice !== null && teamChoice !== storedTeamId ? { team_id: teamChoice } : {}),
+        ...(showTeam && teamChoice !== null ? { team_id: teamChoice } : {}),
       };
 
       const chartPayload = (chart: ChartFormData) => ({

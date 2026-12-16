@@ -639,11 +639,11 @@ describe('Templates Builder', () => {
       await userEvent.type(screen.getByRole('textbox', { name: /^name$/i }), 'T');
     };
 
-    const setupEdit = async (teamId?: string) => {
+    const setupEdit = async (teamId?: string, charts: unknown[] = []) => {
       mockList.mockResolvedValue([alpha, beta]);
       (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 't1', name: 'T', description: '', category: 'Web', version: '1.0.0', default_branch: 'main',
-        is_published: false, charts: [], team_id: teamId,
+        is_published: false, charts, team_id: teamId,
       });
       (templateService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', name: 'T' });
       render(
@@ -698,6 +698,23 @@ describe('Templates Builder', () => {
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
       expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1].team_id).toBe('t-beta');
+    });
+
+    it('sends the stored team again after a save that stopped at a chart request', async () => {
+      const user = userEvent.setup();
+      const chart = { id: 'c1', chart_name: 'a', repository_url: '', source_repo_url: '', chart_path: '', chart_version: '', default_values: '', locked_values: '', deploy_order: 0, required: false };
+      await setupEdit('t-alpha', [chart]);
+      (templateService.deleteChart as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('x'));
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await pick(user, 'Beta');
+      await save(user);
+      await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
+      await screen.findByRole('alert');
+      await pick(user, 'Alpha');
+      await save(user);
+      await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(2));
+      expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[1][1].team_id).toBe('t-alpha');
     });
 
     it('sends an empty team_id to remove the team on edit', async () => {
