@@ -18,17 +18,17 @@ interface PageHeaderProps {
 
 const PageHeader = ({ title, description, breadcrumbs, actions }: PageHeaderProps) => (
   <Box component="header" sx={{ mb: 3 }}>
-    {breadcrumbs && (
+    {breadcrumbs?.length ? (
       <Breadcrumbs aria-label="Breadcrumb" sx={{ mb: 1 }}>
-        {breadcrumbs.map((c) =>
+        {breadcrumbs.map((c, i) =>
           c.to ? (
-            <MuiLink key={c.label} component={Link} to={c.to} underline="hover" color="inherit">{c.label}</MuiLink>
+            <MuiLink key={`${i}-${c.label}`} component={Link} to={c.to} underline="hover" color="inherit">{c.label}</MuiLink>
           ) : (
-            <Typography key={c.label} color="text.primary" aria-current="page">{c.label}</Typography>
+            <Typography key={`${i}-${c.label}`} color="text.primary" aria-current="page">{c.label}</Typography>
           ),
         )}
       </Breadcrumbs>
-    )}
+    ) : null}
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>

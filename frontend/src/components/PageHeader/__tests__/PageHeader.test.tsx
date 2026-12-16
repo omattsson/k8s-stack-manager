@@ -23,6 +23,11 @@ describe('PageHeader', () => {
     expect(screen.queryByRole('link', { name: 'dev-east' })).not.toBeInTheDocument();
   });
 
+  it('renders no breadcrumb navigation for an empty list', () => {
+    render(<PageHeader title="Clusters" breadcrumbs={[]} />, { wrapper: MemoryRouter });
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
   it('renders the actions', () => {
     render(<PageHeader title="Clusters" actions={<Button>Add cluster</Button>} />, { wrapper: MemoryRouter });
     expect(screen.getByRole('button', { name: 'Add cluster' })).toBeInTheDocument();
