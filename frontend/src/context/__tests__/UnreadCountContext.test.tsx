@@ -18,12 +18,12 @@ import { notificationService } from '../../api/client';
 const countUnread = notificationService.countUnread as ReturnType<typeof vi.fn>;
 
 const Probe = () => {
-  const { unreadCount, unreadCapped, setUnread, markOneRead } = useUnreadCount();
+  const { unreadCount, unreadCapped, markAllRead, markOneRead } = useUnreadCount();
   return (
     <>
       <span data-testid="count">{unreadCount}</span>
       <span data-testid="capped">{String(unreadCapped)}</span>
-      <button onClick={() => setUnread(7, true)}>set</button>
+      <button onClick={markAllRead}>read all</button>
       <button onClick={markOneRead}>read one</button>
     </>
   );
@@ -75,44 +75,74 @@ describe('UnreadCountContext', () => {
     expect(screen.getByTestId('count')).toHaveTextContent('3');
   });
 
-  it('adds 1 for each notification.new message', async () => {
+  const pending = () => {
+    let answer!: (v: { unread_count: number; unread_count_capped?: boolean }) => void;
+    countUnread.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    return (v: { unread_count: number; unread_count_capped?: boolean }) => act(async () => answer(v));
+  };
+
+  it('fetches the count again for each notification.new message', async () => {
     renderProbe();
     await flush();
-    act(() => wsCallback?.({ type: 'notification.new' }));
-    act(() => wsCallback?.({ type: 'deployment.status' }));
+    countUnread.mockResolvedValue({ unread_count: 4 });
+    await act(async () => wsCallback?.({ type: 'notification.new' }));
+    await act(async () => wsCallback?.({ type: 'deployment.status' }));
+    expect(countUnread).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('count')).toHaveTextContent('4');
   });
 
-  it('takes a count from setUnread and lowers it with markOneRead', async () => {
+  it('keeps the newest answer when a message comes during the first fetch', async () => {
+    const first = pending();
+    const second = pending();
     renderProbe();
-    await flush();
-    act(() => screen.getByText('set').click());
-    expect(screen.getByTestId('count')).toHaveTextContent('7');
-    expect(screen.getByTestId('capped')).toHaveTextContent('true');
-
-    act(() => screen.getByText('read one').click());
+    act(() => wsCallback?.({ type: 'notification.new' }));
+    await second({ unread_count: 6 });
+    await first({ unread_count: 5 });
     expect(screen.getByTestId('count')).toHaveTextContent('6');
-    expect(screen.getByTestId('capped')).toHaveTextContent('true');
   });
 
-  it('does not add to a capped count', async () => {
+  it('asks once more after a burst of messages, not once per message', async () => {
+    const first = pending();
+    countUnread.mockResolvedValue({ unread_count: 8 });
+    renderProbe();
+    for (let i = 0; i < 3; i++) act(() => wsCallback?.({ type: 'notification.new' }));
+    expect(countUnread).toHaveBeenCalledTimes(1);
+    await first({ unread_count: 5 });
+    await flush();
+    expect(countUnread).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('count')).toHaveTextContent('8');
+  });
+
+  it('lowers the count with markOneRead and keeps the cap', async () => {
     countUnread.mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
     renderProbe();
     await flush();
-    act(() => wsCallback?.({ type: 'notification.new' }));
-    expect(screen.getByTestId('count')).toHaveTextContent('1000');
+    act(() => screen.getByText('read one').click());
+    expect(screen.getByTestId('count')).toHaveTextContent('999');
+    expect(screen.getByTestId('capped')).toHaveTextContent('true');
   });
 
-  it('ignores a poll answer that started before a local change', async () => {
+  it('sets the count to 0 with markAllRead', async () => {
+    countUnread.mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
     renderProbe();
     await flush();
-    let answer!: (v: { unread_count: number }) => void;
-    countUnread.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    act(() => screen.getByText('read all').click());
+    expect(screen.getByTestId('count')).toHaveTextContent('0');
+    expect(screen.getByTestId('capped')).toHaveTextContent('false');
+  });
+
+  it('asks again when a local change comes during a request', async () => {
+    renderProbe();
+    await flush();
+    const stale = pending();
+    countUnread.mockResolvedValue({ unread_count: 2 });
     await act(async () => {
       vi.advanceTimersByTime(30_000);
     });
-    act(() => screen.getByText('read one').click());
-    await act(async () => answer({ unread_count: 3 }));
+    act(() => screen.getByText('read all').click());
+    await stale({ unread_count: 3 });
+    await flush();
+    expect(countUnread).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId('count')).toHaveTextContent('2');
   });
 

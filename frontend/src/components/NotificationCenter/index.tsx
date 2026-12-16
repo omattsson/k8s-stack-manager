@@ -40,7 +40,7 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
   const navigate = useNavigate();
   const { showInfo } = useNotification();
   const { user } = useAuth();
-  const { unreadCount, unreadCapped, setUnread, markOneRead } = useUnreadCount();
+  const { unreadCount, unreadCapped, markAllRead, markOneRead } = useUnreadCount();
 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -51,15 +51,14 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
     try {
       const data = await notificationService.list(false, POPOVER_LIMIT, 0);
       setNotifications(data.notifications || []);
-      setUnread(data.unread_count, data.unread_count_capped === true);
     } catch {
       // Error is non-blocking for the popover
     } finally {
       setLoading(false);
     }
-  }, [setUnread]);
+  }, []);
 
-  // UnreadCountProvider counts the message; this adds it to the list and shows a toast.
+  // UnreadCountProvider refetches the count; this adds the message to the list and shows a toast.
   useWebSocket(useCallback((msg) => {
     if (msg.type === 'notification.new') {
       const notification = msg.payload as unknown as Notification;
@@ -106,7 +105,7 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
     try {
       await notificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnread(0);
+      markAllRead();
     } catch {
       // Non-blocking
     }

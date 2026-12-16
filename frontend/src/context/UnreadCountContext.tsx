@@ -8,8 +8,9 @@ interface UnreadCountContextType {
   unreadCount: number;
   /** True when the backend stopped counting: more than `unreadCount` are unread. */
   unreadCapped: boolean;
-  setUnread: (count: number, capped?: boolean) => void;
-  /** Lowers the count by 1; a functional update, so a concurrent notification.new is kept. */
+  /** Call after the backend marked all read. */
+  markAllRead: () => void;
+  /** Call after the backend marked one read; a functional update keeps the cap. */
   markOneRead: () => void;
 }
 
@@ -18,24 +19,39 @@ const UnreadCountContext = createContext<UnreadCountContextType | undefined>(und
 /** One unread count for the signed-in shell and the Notifications page (#823). */
 export const UnreadCountProvider = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState({ count: 0, capped: false });
-  // Counts local changes, so a poll answer that started before one cannot undo it.
+  const inFlight = useRef(false);
+  const askAgain = useRef(false);
   const changes = useRef(0);
 
-  const setUnread = useCallback((count: number, capped = false) => {
-    changes.current += 1;
-    setState({ count: Math.max(0, count), capped });
-  }, []);
-
+  // One request at a time; a call during it asks once more when it ends.
+  // An answer that started before a local change is dropped and asked again.
   const refresh = useCallback(async () => {
-    const before = changes.current;
+    if (inFlight.current) {
+      askAgain.current = true;
+      return;
+    }
+    inFlight.current = true;
     try {
-      const data = await notificationService.countUnread();
-      if (changes.current === before) {
-        setState({ count: Math.max(0, data.unread_count), capped: data.unread_count_capped === true });
-      }
+      do {
+        askAgain.current = false;
+        const before = changes.current;
+        const data = await notificationService.countUnread();
+        if (changes.current === before) {
+          setState({ count: Math.max(0, data.unread_count), capped: data.unread_count_capped === true });
+        } else {
+          askAgain.current = true;
+        }
+      } while (askAgain.current);
     } catch {
       // Keep the last count; the next poll tries again.
+    } finally {
+      inFlight.current = false;
     }
+  }, []);
+
+  const markAllRead = useCallback(() => {
+    changes.current += 1;
+    setState({ count: 0, capped: false });
   }, []);
 
   const markOneRead = useCallback(() => {
@@ -51,17 +67,13 @@ export const UnreadCountProvider = ({ children }: { children: ReactNode }) => {
 
   useWebSocket(
     useCallback((msg) => {
-      // A capped count is already the backend's upper bound.
-      if (msg.type === 'notification.new') {
-        changes.current += 1;
-        setState((prev) => (prev.capped ? prev : { ...prev, count: prev.count + 1 }));
-      }
-    }, []),
+      if (msg.type === 'notification.new') refresh();
+    }, [refresh]),
   );
 
   const value = useMemo(
-    () => ({ unreadCount: state.count, unreadCapped: state.capped, setUnread, markOneRead }),
-    [state, setUnread, markOneRead],
+    () => ({ unreadCount: state.count, unreadCapped: state.capped, markAllRead, markOneRead }),
+    [state, markAllRead, markOneRead],
   );
 
   return <UnreadCountContext.Provider value={value}>{children}</UnreadCountContext.Provider>;
