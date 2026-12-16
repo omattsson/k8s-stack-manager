@@ -53,7 +53,7 @@
   - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusChip (the status word of a stack or deploy log, `kind="deploy"`), StopTimePicker, TeamBadge (the team chip of a stack, definition or template), TtlSelector, YamlEditor.
   - Design A parts (#822); build pages from these, not page-local copies:
     - PageHeader (one `h1`, one line of purpose, breadcrumbs, actions that wrap on a phone).
-    - BottomBar (the dark bar for save, create and bulk actions: a named region, sticky at the bottom, `scroll-padding-bottom` while it shows; below 900 px the other actions go into More).
+    - BottomBar (the inverted bar for save, create and bulk actions: a named region, sticky at the bottom, `scroll-padding-bottom` while it shows; below 900 px the other actions go into More).
     - RowAction (a labelled text action; the accessible name is "<label> <row>", for example "Edit dev-east"; `destructive` for the error colour).
     - Note (a quiet bordered line: neutral, warning, error; the tone is in hidden text and an icon, not only colour).
     - TableScrollBox (a wide table scrolls sideways in its own box; a named region and a Tab stop).

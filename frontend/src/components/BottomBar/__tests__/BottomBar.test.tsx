@@ -82,6 +82,46 @@ describe('BottomBar', () => {
     expect(document.documentElement.style.scrollPaddingBottom).toBe('');
   });
 
+  it('updates scroll-padding-bottom when the bar changes height', () => {
+    let resized: () => void = () => {};
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { resized = cb; }
+      observe() {}
+      disconnect() {}
+    });
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+    const { unmount } = render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} />);
+    height.mockReturnValue(96);
+    resized();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('96px');
+    unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps scroll-padding-bottom while another bar still shows', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+    const first = render(<BottomBar label="Bulk actions" summary="2 selected" actions={others} />);
+    const second = render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} />);
+    second.unmount();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('64px');
+    first.unmount();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+  });
+
+  it('tells a screen reader whether the More menu is open', async () => {
+    const restore = phone();
+    try {
+      render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} actions={others} />);
+      const more = screen.getByRole('button', { name: 'More' });
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      await userEvent.click(more);
+      expect(more).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('menu', { name: 'More' })).toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
   it.each(['light', 'dark'] as const)('reaches 4.5:1 for the summary and the warning in %s mode', (mode) => {
     render(
       <ThemeProvider theme={createAppTheme(mode)}>

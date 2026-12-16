@@ -1,5 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Menu, MenuItem, Typography, useMediaQuery, useTheme } from '@mui/material';
+
+// Bars on the page; the last one to unmount clears the scroll padding.
+let mountedBars = 0;
 
 interface BarAction {
   label: string;
@@ -18,7 +21,7 @@ interface BottomBarProps {
 }
 
 /**
- * The dark bar for save, create and bulk actions. Mount it only while there is
+ * The inverted bar (dark on a light page, light on a dark page) for save, create and bulk actions. Mount it only while there is
  * something to act on. It sticks to the bottom of the content column and comes
  * after the page content in the Tab order.
  */
@@ -27,13 +30,26 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
   const phone = useMediaQuery(theme.breakpoints.down('md'));
   const ref = useRef<HTMLDivElement>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const menuId = useId();
+  const moreId = useId();
+  // The More button is gone on a wide screen: forget its anchor, so the menu does not reopen later.
+  if (!phone && menuAnchor) setMenuAnchor(null);
 
   // A focused control scrolled into view stays above the bar (WCAG 2.4.11).
-  // shortcut: measured on each render, not on a viewport resize; add a ResizeObserver if the bar wraps.
   useLayoutEffect(() => {
-    document.documentElement.style.scrollPaddingBottom = `${ref.current?.offsetHeight ?? 0}px`;
-  });
-  useLayoutEffect(() => () => { document.documentElement.style.scrollPaddingBottom = ''; }, []);
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => { document.documentElement.style.scrollPaddingBottom = `${el.offsetHeight}px`; };
+    measure();
+    mountedBars += 1;
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      mountedBars -= 1;
+      if (mountedBars === 0) document.documentElement.style.scrollPaddingBottom = '';
+    };
+  }, []);
 
   const outlinedSx = { color: 'inherit', borderColor: theme.palette.tokens.barLine };
   const mainSx = {
@@ -59,10 +75,24 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
       </Box>
       {phone && actions.length > 0 && (
         <>
-          <Button variant="outlined" sx={outlinedSx} aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+          <Button
+            id={moreId}
+            variant="outlined"
+            sx={outlinedSx}
+            aria-haspopup="menu"
+            aria-expanded={!!menuAnchor}
+            aria-controls={menuAnchor ? menuId : undefined}
+            onClick={(e) => setMenuAnchor(e.currentTarget)}
+          >
             More
           </Button>
-          <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
+          <Menu
+            id={menuId}
+            anchorEl={menuAnchor}
+            open={!!menuAnchor}
+            onClose={() => setMenuAnchor(null)}
+            slotProps={{ list: { 'aria-labelledby': moreId } }}
+          >
             {actions.map((a) => (
               <MenuItem key={a.label} onClick={() => { setMenuAnchor(null); a.onClick(); }}>{a.label}</MenuItem>
             ))}
