@@ -30,7 +30,7 @@ annotations:
     - kind: added
       description: Teams group stacks, definitions and templates. An admin creates teams and manages their members on the Teams page. The stack, definition and template lists filter by team and show team badges. The create, clone, quick deploy, instantiate and template forms have a Team field. Teams give no access rights.
     - kind: added
-      description: backup.enabled runs a scheduled database backup (CronJob) and a backup before each upgrade (pre-upgrade Job) to a PVC. docs/backup-restore.md describes the restore.
+      description: backup.enabled runs a scheduled database backup (CronJob) to a PVC. backup.preUpgrade.enabled (default false) also takes a backup before an upgrade, but not on the first upgrade that turns backups on, because the PVC and the scripts do not exist yet. docs/backup-restore.md describes the restore.
     - kind: added
       description: The stack list has All, Mine, Following, Favorites and My team scope chips.
     - kind: added
