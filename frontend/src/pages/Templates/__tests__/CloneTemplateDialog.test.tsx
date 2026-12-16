@@ -117,4 +117,30 @@ describe('CloneTemplateDialog Team field (#120)', () => {
     rerender(ui(true));
     await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
   });
+
+  it('omits team_id on reopen until the fresh team list has loaded', async () => {
+    const user = userEvent.setup();
+    const tpl = { ...source, team_id: 't-beta' } as StackTemplate;
+    const ui = (open: boolean) => (
+      <CloneTemplateDialog open={open} template={tpl} onClose={vi.fn()} onCloned={vi.fn()} />
+    );
+    const { rerender } = render(ui(true));
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+    rerender(ui(false));
+    mockList.mockReturnValueOnce(new Promise(() => {}));
+    rerender(ui(true));
+    expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+    expect(await submit(user)).not.toHaveProperty('team_id');
+  });
+
+  it('keeps the team field while the dialog closes', async () => {
+    const tpl = { ...source, team_id: 't-beta' } as StackTemplate;
+    const ui = (open: boolean) => (
+      <CloneTemplateDialog open={open} template={tpl} onClose={vi.fn()} onCloned={vi.fn()} />
+    );
+    const { rerender } = render(ui(true));
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
+    rerender(ui(false));
+    expect(screen.getByRole('combobox', { name: /^team/i, hidden: true })).toHaveTextContent('Beta');
+  });
 });

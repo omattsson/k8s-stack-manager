@@ -14,12 +14,13 @@ import {
   Typography,
 } from '@mui/material';
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
-import { templateService, clusterService, teamService } from '../../api/client';
+import { templateService, clusterService } from '../../api/client';
+import { useTeams } from '../../hooks/useTeams';
 import TtlSelector from '../TtlSelector';
 import TeamSelect from '../TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
-import type { Cluster, StackTemplate, Team } from '../../types';
+import type { Cluster, StackTemplate } from '../../types';
 import { trackRecentTemplate } from '../../utils/recentTemplates';
 import { isNoPublishedVersionError, NO_PUBLISHED_VERSION_MESSAGE } from '../../utils/templateVersion';
 import { INSTANCE_NAME_RULE, validateInstanceName } from '../../utils/instanceName';
@@ -51,31 +52,10 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
   const [deploying, setDeploying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
-  // null: a team list is not loaded or failed. The field is then hidden and the
-  // request leaves out team_id, so the server applies its own default (#120).
-  const [teams, setTeams] = useState<Team[] | null>(null);
-  const [myTeams, setMyTeams] = useState<Team[] | null>(null);
+  // The field is hidden and the request leaves out team_id until both lists load (#120).
+  const { teams, myTeams, showTeam } = useTeams({ enabled: open });
   // null: the user has not picked a team. The field follows the template.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    // A kept-mounted dialog must not use the lists of the last open: their
-    // default could differ from the server default.
-    setTeams(null);
-    setMyTeams(null);
-    let stale = false;
-    Promise.all([teamService.list().catch(() => null), teamService.listMine().catch(() => null)]).then(
-      ([all, mine]) => {
-        if (stale) return;
-        setTeams(all);
-        setMyTeams(mine);
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -101,8 +81,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
     }
   }, [open, template]);
 
-  const showTeam = teams !== null && myTeams !== null && teams.length > 0;
-  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(template?.team_id, teams, myTeams) : '');
+  const teamValue = teamChoice ?? (showTeam && teams && myTeams ? defaultTeamId(template?.team_id, teams, myTeams) : '');
 
   const handleDeploy = async () => {
     if (!template) return;
@@ -185,7 +164,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
             size="small"
             helperText="Git branch to deploy"
           />
-          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} size="small" />}
+          {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} size="small" />}
           <TtlSelector
             value={ttlMinutes}
             onChange={setTtlChoice}

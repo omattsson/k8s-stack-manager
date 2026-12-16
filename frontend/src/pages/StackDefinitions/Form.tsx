@@ -19,11 +19,12 @@ import LockIcon from '@mui/icons-material/Lock';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import LinkIcon from '@mui/icons-material/Link';
-import { definitionService, templateService, teamService } from '../../api/client';
+import { definitionService, templateService } from '../../api/client';
+import { useTeams } from '../../hooks/useTeams';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { hasAtLeastRole } from '../../utils/roles';
-import type { StackDefinition, ChartConfig, TemplateChartConfig, Team } from '../../types';
+import type { StackDefinition, ChartConfig, TemplateChartConfig } from '../../types';
 import TeamSelect from '../../components/TeamSelect';
 import { defaultTeamId } from '../../utils/teamDefault';
 import YamlEditor from '../../components/YamlEditor';
@@ -148,16 +149,14 @@ const Form = () => {
   const [baseline, setBaseline] = useState<string>(() =>
     serializeFormValues({ name: '', description: '', defaultBranch: 'master', charts: [] }),
   );
-  // null: a team list is not loaded or failed. The field is then hidden and
-  // the request omits team_id (#120).
-  const [teams, setTeams] = useState<Team[] | null>(null);
-  const [myTeams, setMyTeams] = useState<Team[] | null>(null);
+  // The field is hidden and the request omits team_id until the lists load (#120).
+  // Edit has no creator rule, so it does not load the own teams.
+  const { teams, myTeams, showTeam } = useTeams({ mine: !isEdit });
   const [storedTeamId, setStoredTeamId] = useState<string | undefined>();
   // null: the user has not picked a team. The field shows baseTeam.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
-  const showTeam = teams !== null && myTeams !== null && teams.length > 0;
   // Create: the creator's only team. Edit: the stored team, without the creator rule.
-  const baseTeam = showTeam ? defaultTeamId(isEdit ? storedTeamId : undefined, teams, myTeams) : '';
+  const baseTeam = showTeam && teams && myTeams ? defaultTeamId(isEdit ? storedTeamId : undefined, teams, myTeams) : '';
   const teamValue = teamChoice ?? baseTeam;
   const teamChanged = teamChoice !== null && teamChoice !== baseTeam;
   const isDirty = useMemo(
@@ -166,21 +165,6 @@ const Form = () => {
   );
 
   useUnsavedChanges(isDirty && !saving);
-
-  useEffect(() => {
-    let stale = false;
-    Promise.all([
-      teamService.list().catch(() => null),
-      isEdit ? Promise.resolve<Team[]>([]) : teamService.listMine().catch(() => null),
-    ]).then(([all, mine]) => {
-      if (stale) return;
-      setTeams(all);
-      setMyTeams(mine);
-    });
-    return () => {
-      stale = true;
-    };
-  }, [isEdit]);
 
   useEffect(() => {
     if (!id) return;
@@ -447,7 +431,7 @@ const Form = () => {
             slotProps={{ htmlInput: { maxLength: 200 } }}
           />
           <TextField label="Default Branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} sx={{ maxWidth: 300 }} />
-          {showTeam && (
+          {showTeam && teams && (
             <Box sx={{ maxWidth: 300 }}>
               <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
             </Box>

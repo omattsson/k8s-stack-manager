@@ -10,10 +10,11 @@ import {
   DialogTitle,
   TextField,
 } from '@mui/material';
-import { instanceService, teamService } from '../../api/client';
+import { instanceService } from '../../api/client';
+import { useTeams } from '../../hooks/useTeams';
 import TtlSelector from '../../components/TtlSelector';
 import TeamSelect from '../../components/TeamSelect';
-import type { StackInstance, Team } from '../../types';
+import type { StackInstance } from '../../types';
 import { defaultTeamId } from '../../utils/teamDefault';
 import { useBranding } from '../../context/BrandingContext';
 import { hasFixedStopTime, stopTimeBounds, stopTimeError } from '../../utils/stopTime';
@@ -55,10 +56,9 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
     && stopTimeError(stopTime, stopTimeBounds(maxTtlDays)) !== null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // null: the team list is not loaded or failed. The field is then hidden and
-  // the request leaves out team_id, so the server applies the team of the
-  // source (#120).
-  const [teams, setTeams] = useState<Team[] | null>(null);
+  // The field is hidden and the request leaves out team_id until the list loads, so the server
+  // applies the team of the source (#120). A clone has no creator rule: no own teams.
+  const { teams, showTeam } = useTeams({ enabled: open, mine: false });
   // null: the user has not picked a team. The field shows the team of the source.
   const [teamChoice, setTeamChoice] = useState<string | null>(null);
 
@@ -75,23 +75,10 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
   }, [open, source.id, source.name, source.branch, source.ttl_minutes, sourceStopTime]);
 
   useEffect(() => {
-    if (!open) return;
-    setTeamChoice(null);
-    // A kept-mounted dialog must not use the list of the last open: its
-    // default could differ from the server default.
-    setTeams(null);
-    let stale = false;
-    teamService.list().catch(() => null).then((list) => {
-      if (!stale) setTeams(list);
-    });
-    return () => {
-      stale = true;
-    };
+    if (open) setTeamChoice(null);
   }, [open]);
 
-  const showTeam = teams !== null && teams.length > 0;
-  // A clone has no creator rule: the empty list of own teams turns it off, as in the backend.
-  const teamValue = teamChoice ?? (showTeam ? defaultTeamId(source.team_id, teams, []) : '');
+  const teamValue = teamChoice ?? (showTeam && teams ? defaultTeamId(source.team_id, teams, []) : '');
 
   const nameError = validateInstanceName(name);
   // When the user keeps the suggested name, the server picks a free `<name>-copy[-N]`.
@@ -146,7 +133,7 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
             fullWidth
             helperText="Leave empty to use the branch of the source"
           />
-          {showTeam && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
+          {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
           <TtlSelector
             value={ttlMinutes}
             onChange={setTtlMinutes}
