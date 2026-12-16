@@ -370,7 +370,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().hover();
+          // The expanded sidebar shows the bell as a row with text; the rail bell has the tooltip.
+          await p.getByRole('button', { name: 'Collapse sidebar' }).click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().hover();
           await expectTooltipContrast(p, `bell tooltip (${mode})`);
         },
       });
@@ -459,7 +461,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
           })
         )),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const list = p.locator('.MuiPopover-paper ul');
           await expect(list.getByRole('button', { name: /, unread/ })).toBeVisible();
           const overflow = await list.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -473,7 +475,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('dashboard'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           await expectUnreadSignal(p);

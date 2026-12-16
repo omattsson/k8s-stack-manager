@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MenuItem, Select, TextField, ThemeProvider } from '@mui/material';
+import { MenuItem, Select, TextField, ThemeProvider, type Theme } from '@mui/material';
 import { getComponentOverrides } from '../components';
 import { createAppTheme } from '../index';
 
@@ -8,7 +8,8 @@ describe('getComponentOverrides', () => {
   it('returns component overrides for light mode', () => {
     const overrides = getComponentOverrides('light');
     expect(overrides).toBeDefined();
-    expect(overrides?.MuiButton?.styleOverrides?.root).toEqual(
+    const buttonRoot = overrides?.MuiButton?.styleOverrides?.root as (props: { theme: Theme }) => object;
+    expect(buttonRoot({ theme: createAppTheme('light') })).toEqual(
       expect.objectContaining({ borderRadius: 8, textTransform: 'none' }),
     );
     expect(overrides?.MuiButton?.defaultProps?.disableElevation).toBe(true);
@@ -114,5 +115,54 @@ describe('outlined input border (#821)', () => {
     const off = render(<ThemeProvider theme={theme}><TextField label="D" disabled /></ThemeProvider>);
     expect(rgba(borderOf(off.container))).toEqual(rgba(theme.palette.action.disabled));
     expect(rgba(borderOf(off.container))).not.toEqual(rgba(theme.palette.tokens.lineStrong));
+  });
+});
+
+describe('44 px targets below md (#823)', () => {
+  const theme = createAppTheme('light');
+  const phone = theme.breakpoints.down('md');
+  const style = (name: string, slot = 'root') => {
+    const overrides = (theme.components as Record<string, { styleOverrides?: Record<string, unknown> }>)[name]
+      ?.styleOverrides?.[slot];
+    return (typeof overrides === 'function' ? overrides({ theme, ownerState: {} }) : overrides) as
+      Record<string, Record<string, unknown>> | undefined;
+  };
+
+  it.each(['MuiButton', 'MuiToggleButton', 'MuiListItemButton', 'MuiInputBase'])(
+    '%s is at least 44 px high',
+    (name) => {
+      expect(style(name)?.[phone]).toEqual(expect.objectContaining({ minHeight: 44 }));
+    },
+  );
+
+  it('MuiMenuItem is at least 44 px high from sm to md (MUI gives 48 px below sm)', () => {
+    expect(style('MuiMenuItem')?.[theme.breakpoints.between('sm', 'md')]).toEqual({ minHeight: 44 });
+  });
+
+  it('MuiIconButton is at least 44 x 44 px, except the Autocomplete buttons', () => {
+    expect(style('MuiIconButton')?.[phone]).toEqual({
+      '&:not(.MuiAutocomplete-clearIndicator):not(.MuiAutocomplete-popupIndicator)': { minHeight: 44, minWidth: 44 },
+    });
+  });
+
+  it('centres the label of a small field in the taller field', () => {
+    expect(style('MuiInputLabel', 'sizeSmall')?.[phone]).toEqual(
+      expect.objectContaining({ '&:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 11px) scale(1)' } }),
+    );
+  });
+
+  it('gives a switch a 44 x 44 px target', () => {
+    expect(style('MuiSwitch')?.[phone]?.['&:not(.MuiSwitch-sizeSmall)']).toEqual(
+      expect.objectContaining({ width: 64, height: 44, padding: 15 }),
+    );
+    expect(style('MuiSwitch', 'sizeSmall')?.[phone]).toEqual(expect.objectContaining({ width: 44, height: 44 }));
+  });
+
+  it('pads a checkbox to 44 px and draws a small one at 22 px', () => {
+    expect(style('MuiCheckbox')?.[phone]).toEqual({ padding: 10 });
+    expect(style('MuiCheckbox', 'sizeSmall')?.[phone]).toEqual({
+      padding: 11,
+      '& .MuiSvgIcon-root': { fontSize: '1.375rem' },
+    });
   });
 });

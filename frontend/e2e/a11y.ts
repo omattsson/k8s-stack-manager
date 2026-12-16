@@ -551,7 +551,7 @@ export async function checkPage(page: Page, mode: Mode, spec: PageCheck): Promis
     } else {
       const nav = page.getByRole('navigation', { name: 'Main navigation' });
       await expect(nav, `${what}: sidebar "Main navigation" is not visible`).toBeVisible();
-      await expect(nav, `${what}: sidebar has no "Administration" section`).toContainText('Administration');
+      await expect(nav.getByText('Admin', { exact: true }), `${what}: sidebar has no "Admin" section`).toBeVisible();
     }
   }
   await expect(page.locator('body'), `${what}: the ${mode} mode did not take effect`)

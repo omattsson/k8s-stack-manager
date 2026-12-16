@@ -657,7 +657,7 @@ test.describe('Session lifecycle', () => {
     const logoutResponse = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url() === `${API_BASE}/api/v1/auth/logout`,
     );
-    await page.getByRole('button', { name: 'Logout' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
     expect((await logoutRequest).headers()['authorization']).toBe(`Bearer ${current}`);
     expect((await logoutResponse).status()).toBe(200);
     await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });

@@ -155,7 +155,7 @@ frontend/src/
     PageHeader/                # Design A page header: one h1, purpose line, breadcrumbs, actions
     PodStatusDisplay/          # Kubernetes pod status display
     ProtectedRoute/            # Auth-gated route wrapper (optional requiredRole)
-    NotificationCenter/        # Notification bell dropdown in the app bar; NotificationTitle.tsx: row title that also says "unread" to a screen reader
+    NotificationCenter/        # Notification bell and popover: row (expanded sidebar), rail (collapsed sidebar, badge), bar (phone app bar); NotificationTitle.tsx: row title that also says "unread" to a screen reader
     QuickDeployDialog/         # One-click template deploy modal
     QuotaConfigDialog/         # Resource quota configuration modal; quotaFields.ts has the field list and validation (shared with InstanceQuota)
     RowAction/                 # Labelled row action; name "<label> <row>"
@@ -187,6 +187,7 @@ frontend/src/
     AuthContext.tsx            # Authentication state and JWT management
     BrandingContext.tsx        # Renders the cached ui-config (localStorage) or the built-in defaults at once; loads GET /api/v1/ui-config once (5s timeout), swaps the values in and caches them; sets document.title and the favicon
     NotificationContext.tsx    # Toast and snackbar provider
+    UnreadCountContext.tsx     # Unread notification count for the signed-in shell: 30 s poll of GET /api/v1/notifications/count, refetch on WebSocket notification.new
     ThemeContext.tsx           # Light and dark theme toggle provider
   hooks/
     useCountdown.ts            # Countdown timer hook (for example TTL display)
@@ -197,7 +198,7 @@ frontend/src/
     index.ts                   # MUI theme export (palette, typography, components)
     palette.ts                 # Color palette definitions
     typography.ts              # Typography variant overrides
-    components.ts              # MUI component default prop and style overrides
+    components.ts              # MUI component default prop and style overrides; 44 px tap targets below md
   types/                       # Shared TypeScript type definitions
   utils/                       # roles, timeAgo, expiry, instanceName, instanceState, jwt, quantity, apiError, download, deployHistory, actionRuns, templateVersion, notificationEventTypes, notificationHelpers, recentTemplates, setupWizard, stopTime
 ```

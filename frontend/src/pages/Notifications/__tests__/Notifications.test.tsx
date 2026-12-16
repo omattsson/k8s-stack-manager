@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, within, act } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { UnreadCountProvider, useUnreadCount } from '../../../context/UnreadCountContext';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Notifications from '../index';
@@ -17,9 +19,14 @@ vi.mock('react-router-dom', async () => {
 vi.mock('../../../api/client', () => ({
   notificationService: {
     list: vi.fn(),
+    countUnread: vi.fn(),
     markAsRead: vi.fn(),
     markAllAsRead: vi.fn(),
   },
+}));
+
+vi.mock('../../../hooks/useWebSocket', () => ({
+  useWebSocket: vi.fn(),
 }));
 
 vi.mock('../../../context/AuthContext', () => ({
@@ -27,6 +34,8 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 import { notificationService } from '../../../api/client';
+
+const render = (ui: ReactElement) => rtlRender(<UnreadCountProvider>{ui}</UnreadCountProvider>);
 
 const mockNotifications = [
   {
@@ -75,6 +84,7 @@ describe('Notifications Page', () => {
       total: 2,
       unread_count: 1,
     });
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 1 });
     (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockResolvedValue({});
     (notificationService.markAllAsRead as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
   });
@@ -218,6 +228,43 @@ describe('Notifications Page', () => {
     });
   });
 
+  it('shares the unread count with the rest of the shell', async () => {
+    const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Bell />
+        <Notifications />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('1'));
+    await user.click(screen.getByRole('button', { name: /mark all read/i }));
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('0'));
+  });
+
+  it('ignores a list answer for a filter that is no longer selected', async () => {
+    let answerAll!: (v: unknown) => void;
+    const listMock = notificationService.list as ReturnType<typeof vi.fn>;
+    listMock.mockImplementation((unread: boolean) =>
+      unread
+        ? Promise.resolve({ notifications: [], total: 0, unread_count: 0 })
+        : new Promise((resolve) => { answerAll = resolve; }),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Notifications />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /^unread/i }));
+    expect(await screen.findByText('No unread notifications')).toBeInTheDocument();
+    await act(async () => answerAll({ notifications: mockNotifications, total: 2, unread_count: 1 }));
+    expect(screen.queryByText('Deploy succeeded')).not.toBeInTheDocument();
+    expect(screen.getByText('No unread notifications')).toBeInTheDocument();
+  });
+
   it('navigates to entity URL when notification is clicked', async () => {
     const user = userEvent.setup();
     render(
@@ -337,6 +384,7 @@ describe('Notifications Page', () => {
 
   describe('capped unread count (#654)', () => {
     const listMock = () => notificationService.list as ReturnType<typeof vi.fn>;
+    const countMock = () => notificationService.countUnread as ReturnType<typeof vi.fn>;
 
     it('shows "Unread (1000+)" and clears it on mark all read', async () => {
       listMock().mockResolvedValue({
@@ -346,6 +394,7 @@ describe('Notifications Page', () => {
         unread_count: 1000,
         unread_count_capped: true,
       });
+      countMock().mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
       const user = userEvent.setup();
       render(
         <MemoryRouter>
@@ -369,6 +418,7 @@ describe('Notifications Page', () => {
         unread_count: 1000,
         unread_count_capped: true,
       });
+      countMock().mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
       const user = userEvent.setup();
       render(
         <MemoryRouter>
@@ -388,6 +438,7 @@ describe('Notifications Page', () => {
         total: 30,
         unread_count: 1000,
       });
+      countMock().mockResolvedValue({ unread_count: 1000 });
       render(
         <MemoryRouter>
           <Notifications />

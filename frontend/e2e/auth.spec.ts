@@ -41,7 +41,7 @@ test.describe('Authentication', () => {
     await loginAsAdmin(page);
     await page.goto('/');
     // Click logout button in the nav bar
-    await page.getByRole('button', { name: 'Logout' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/login/, { timeout: 10_000 });
     await expect(page.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible();
   });

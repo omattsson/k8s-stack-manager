@@ -287,7 +287,7 @@ test.describe('User role change (#585)', () => {
       // The user's app, before the change: no devops navigation.
       const page = await openApp(context, rotatedToken);
       await expect(mainNav(page).getByRole('link', { name: 'Definitions', exact: true })).toBeVisible();
-      await expect(mainNav(page).getByRole('link', { name: 'Audit Log', exact: true })).toHaveCount(0);
+      await expect(mainNav(page).getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
 
       const res = await changeRole(request, adminToken, target.id, 'devops');
       expect(res.status()).toBe(200);
@@ -318,7 +318,7 @@ test.describe('User role change (#585)', () => {
       await page.getByRole('button', { name: 'Sign In' }).click();
       expect((await login).status()).toBe(200);
       await expect(page).not.toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });
-      const auditLink = mainNav(page).getByRole('link', { name: 'Audit Log', exact: true });
+      const auditLink = mainNav(page).getByRole('link', { name: 'Audit log', exact: true });
       await expect(auditLink).toBeVisible({ timeout: 10_000 });
       const newToken = await page.evaluate(() => localStorage.getItem('token'));
       const me = await request.get(ME_URL, { headers: bearer(newToken!) });

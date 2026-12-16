@@ -115,7 +115,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
           await p.route(/\/api\/v1\/notifications\/count$/, (route) => route.fulfill({ json: { unread_count: 1 } satisfies UnreadNotificationCount }));
         },
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           const scope = '.MuiPopover-paper';

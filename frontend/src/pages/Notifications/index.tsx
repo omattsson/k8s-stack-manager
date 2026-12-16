@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -21,6 +21,7 @@ import LoadingState from '../../components/LoadingState';
 import NotificationMeta from '../../components/NotificationCenter/NotificationMeta';
 import NotificationTitle from '../../components/NotificationCenter/NotificationTitle';
 import { useAuth } from '../../context/AuthContext';
+import { useUnreadCount } from '../../context/UnreadCountContext';
 import { notificationIcon, entityPath } from '../../utils/notificationHelpers';
 import type { Notification } from '../../types';
 
@@ -29,21 +30,23 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const Notifications = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { unreadCount, unreadCapped, markAllRead, markOneRead } = useUnreadCount();
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
   // True when the backend stopped counting: more than `total` notifications exist.
   const [totalCapped, setTotalCapped] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  // True when the backend stopped counting: more than `unreadCount` are unread.
-  const [unreadCapped, setUnreadCapped] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
 
+  const latestFetch = useRef(0);
+
   const fetchNotifications = useCallback(async () => {
+    // A slower answer for an earlier filter or page must not replace the current one.
+    const request = ++latestFetch.current;
     setLoading(true);
     setError(null);
     try {
@@ -52,15 +55,14 @@ const Notifications = () => {
         rowsPerPage,
         page * rowsPerPage,
       );
+      if (request !== latestFetch.current) return;
       setNotifications(data.notifications || []);
       setTotal(data.total);
       setTotalCapped(data.total_capped === true);
-      setUnreadCount(data.unread_count);
-      setUnreadCapped(data.unread_count_capped === true);
     } catch {
-      setError('Failed to load notifications');
+      if (request === latestFetch.current) setError('Failed to load notifications');
     } finally {
-      setLoading(false);
+      if (request === latestFetch.current) setLoading(false);
     }
   }, [filter, page, rowsPerPage]);
 
@@ -82,7 +84,7 @@ const Notifications = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
         );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
+        markOneRead();
       } catch {
         // Non-blocking
       }
@@ -98,8 +100,7 @@ const Notifications = () => {
     try {
       await notificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-      setUnreadCapped(false);
+      markAllRead();
     } catch {
       setError('Failed to mark all as read');
     }
