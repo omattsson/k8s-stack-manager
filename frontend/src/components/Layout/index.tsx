@@ -64,25 +64,25 @@ interface NavItem {
 }
 
 const mainNav: NavItem[] = [
-  { label: 'Dashboard', path: '/', icon: <DashboardOutlined /> },
+  { label: 'Stacks', path: '/', icon: <DashboardOutlined /> },
   { label: 'Templates', path: '/templates', icon: <ViewModuleOutlined /> },
   { label: 'Definitions', path: '/stack-definitions', icon: <DescriptionOutlined /> },
-  { label: 'Audit Log', path: '/audit-log', icon: <HistoryOutlined />, minRole: 'devops' },
+  { label: 'Audit log', path: '/audit-log', icon: <HistoryOutlined />, minRole: 'devops' },
 ];
 
 const operationsNav: NavItem[] = [
-  { label: 'Cluster Health', path: '/admin/cluster-health', icon: <MonitorHeartOutlined /> },
+  { label: 'Cluster health', path: '/admin/cluster-health', icon: <MonitorHeartOutlined /> },
   { label: 'Analytics', path: '/admin/analytics', icon: <BarChartOutlined /> },
-  { label: 'Notification Channels', path: '/admin/notification-channels', icon: <NotificationsActiveOutlined /> },
+  { label: 'Notification channels', path: '/admin/notification-channels', icon: <NotificationsActiveOutlined /> },
 ];
 
 const adminNav: NavItem[] = [
   { label: 'Users', path: '/admin/users', icon: <PeopleOutlined /> },
   { label: 'Teams', path: '/admin/teams', icon: <GroupsOutlined /> },
-  { label: 'Orphaned NS', path: '/admin/orphaned-namespaces', icon: <DeleteSweepOutlined /> },
   { label: 'Clusters', path: '/admin/clusters', icon: <CloudOutlined /> },
-  { label: 'Shared Values', path: '/admin/shared-values', icon: <TuneOutlined /> },
-  { label: 'Cleanup Policies', path: '/admin/cleanup-policies', icon: <CleaningServicesOutlined /> },
+  { label: 'Shared values', path: '/admin/shared-values', icon: <TuneOutlined /> },
+  { label: 'Cleanup policies', path: '/admin/cleanup-policies', icon: <CleaningServicesOutlined /> },
+  { label: 'Orphaned namespaces', path: '/admin/orphaned-namespaces', icon: <DeleteSweepOutlined /> },
 ];
 
 const isRouteActive = (pathname: string, itemPath: string): boolean => {
@@ -157,6 +157,7 @@ const Layout = ({ children }: LayoutProps) => {
             component={RouterLink}
             to={item.path}
             selected={active}
+            aria-label={open ? undefined : item.label}
             // "page" only on the page itself. On a child route, the link is the current
             // section, for example Definitions on /stack-definitions/:id/edit.
             aria-current={location.pathname === item.path ? 'page' : active ? 'true' : undefined}
@@ -293,7 +294,7 @@ const Layout = ({ children }: LayoutProps) => {
           sx={{ borderRadius: 1, py: 0.5, flex: 1, justifyContent: 'center' }}
         >
           <ListItemText
-            primary="Logout"
+            primary="Sign out"
             slotProps={{ primary: { variant: 'body2', sx: { textAlign: 'center' } } }}
           />
         </ListItemButton>
@@ -314,8 +315,8 @@ const Layout = ({ children }: LayoutProps) => {
           <AccountCircleOutlined />
         </IconButton>
       </Tooltip>
-      <Tooltip title="Logout" placement="right" arrow>
-        <IconButton onClick={logout} size="small" aria-label="Logout">
+      <Tooltip title="Sign out" placement="right" arrow>
+        <IconButton onClick={logout} size="small" aria-label="Sign out">
           <LogoutIcon />
         </IconButton>
       </Tooltip>
@@ -330,13 +331,13 @@ const Layout = ({ children }: LayoutProps) => {
       <List component="nav" aria-label="Main navigation" sx={{ flex: 1, overflow: 'auto', pt: 1 }}>
         {renderNavSection(
           mainNav.filter((item) => !item.minRole || hasAtLeastRole(user?.role, item.minRole)),
-          'Main',
+          'Stacks',
           open,
         )}
         {hasAtLeastRole(user?.role, 'devops') &&
           renderNavSection(operationsNav, 'Operations', open)}
         {user?.role === 'admin' &&
-          renderNavSection(adminNav, 'Administration', open)}
+          renderNavSection(adminNav, 'Admin', open)}
       </List>
 
       <Divider />
@@ -346,7 +347,7 @@ const Layout = ({ children }: LayoutProps) => {
       <Box sx={{ p: open ? 2 : 1, display: 'flex', flexDirection: 'column', alignItems: open ? 'stretch' : 'center', gap: 1 }}>
         {!isMobile && (
           <Box sx={{ display: 'flex', justifyContent: open ? 'flex-start' : 'center', pl: open ? 0.5 : 0 }}>
-            <NotificationCenter />
+            <NotificationCenter variant={open ? 'row' : 'rail'} />
           </Box>
         )}
         {open ? renderUserSectionExpanded() : renderUserSectionCollapsed()}
@@ -407,7 +408,7 @@ const Layout = ({ children }: LayoutProps) => {
                   {appTitle}
                 </Typography>
               </Box>
-              <NotificationCenter />
+              <NotificationCenter variant="bar" />
             </Toolbar>
           </AppBar>
         )}
@@ -469,7 +470,7 @@ const Layout = ({ children }: LayoutProps) => {
             ...(isMobile && { mt: '64px' }),
           }}
         >
-          <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+          <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, mt: { xs: 2, md: 4 }, mb: 4 }}>
             {children}
           </Container>
         </Box>

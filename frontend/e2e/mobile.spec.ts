@@ -94,7 +94,7 @@ test.describe('Mobile layout', () => {
       expect(overflow, `page is ${overflow}px wider than the screen: ${(await overflowingElements(page)).join('; ')}`).toBeLessThanOrEqual(1);
 
       // The app bar controls are inside the screen and can be tapped.
-      const bell = page.locator('header').getByRole('button', { name: 'Open notifications' });
+      const bell = page.locator('header').getByRole('button', { name: /^Notifications/ });
       const box = await bell.boundingBox();
       expect(box, 'notification bell').not.toBeNull();
       expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE_WIDTH);

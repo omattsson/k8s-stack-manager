@@ -241,7 +241,7 @@ async function openPolicyNotification(page: Page, from: 'page' | 'bell menu') {
     await page.goto('/notifications');
   } else {
     await page.goto('/');
-    await page.getByRole('button', { name: /^Open notifications/ }).click();
+    await page.getByRole('button', { name: /^Notifications/ }).click();
   }
   await page.getByText(policyNotification.title).click();
 }
@@ -294,7 +294,7 @@ async function expectTriggerLines(list: Locator, policyName = 'nightly') {
 
 /** The bell popover (the bell is in the drawer on a desktop and in the app bar on a phone). */
 async function openBell(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Open notifications' }).click();
+  await page.getByRole('button', { name: /^Notifications/ }).click();
   const popover = page.locator('.MuiPopover-paper').filter({ hasText: 'View all notifications' });
   await expect(popover).toBeVisible();
   return popover;

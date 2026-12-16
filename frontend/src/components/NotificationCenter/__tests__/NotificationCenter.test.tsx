@@ -108,7 +108,7 @@ describe('NotificationCenter', () => {
         <NotificationCenter />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('button', { name: /open notifications/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^notifications/i })).toBeInTheDocument();
   });
 
   it('fetches and displays unread count badge', async () => {
@@ -130,7 +130,66 @@ describe('NotificationCenter', () => {
         <NotificationCenter />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: 'Open notifications, 3 unread' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Notifications, 3 new' })).toBeInTheDocument();
+  });
+
+  it('names the button "Notifications" when nothing is unread', async () => {
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 0 });
+    render(
+      <MemoryRouter>
+        <NotificationCenter />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(notificationService.countUnread).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it('gives the exact count over 99 in the name and keeps the "+" of a capped count', async () => {
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({
+      unread_count: 1000,
+      unread_count_capped: true,
+    });
+    render(
+      <MemoryRouter>
+        <NotificationCenter />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'Notifications, 1000+ new' })).toBeInTheDocument();
+    expect(screen.getByText('99+')).toBeInTheDocument();
+  });
+
+  it('shows "Notifications" and "3 new" as text in the row variant', async () => {
+    render(
+      <MemoryRouter>
+        <NotificationCenter variant="row" />
+      </MemoryRouter>,
+    );
+    // The name comes from the visible text (WCAG 2.5.3), so no aria-label.
+    const row = await screen.findByRole('button', { name: /^Notifications\s*3 new$/ });
+    expect(within(row).getByText('Notifications')).toBeVisible();
+    expect(within(row).getByText('3 new')).toBeVisible();
+  });
+
+  it('shows "150 new" as text in the bar variant', async () => {
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 150 });
+    render(
+      <MemoryRouter>
+        <NotificationCenter variant="bar" />
+      </MemoryRouter>,
+    );
+    const button = await screen.findByRole('button', { name: 'Notifications, 150 new' });
+    expect(within(button).getByText('150 new')).toBeVisible();
+  });
+
+  it('opens the popover from the row variant', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <NotificationCenter variant="row" />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: /^notifications/i }));
+    expect(await screen.findByText('Deploy succeeded')).toBeInTheDocument();
   });
 
   it('opens popover with notifications on click', async () => {
@@ -141,7 +200,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Notifications')).toBeInTheDocument();
@@ -164,7 +223,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('No notifications yet')).toBeInTheDocument();
@@ -179,7 +238,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Mark all read')).toBeInTheDocument();
@@ -200,7 +259,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /view all notifications/i })).toBeInTheDocument();
@@ -218,7 +277,7 @@ describe('NotificationCenter', () => {
 
     // Should not crash, bell button still visible
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /open notifications/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^notifications/i })).toBeInTheDocument();
     });
   });
 
@@ -230,7 +289,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();
@@ -252,7 +311,7 @@ describe('NotificationCenter', () => {
         <NotificationCenter />
       </MemoryRouter>,
     );
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
     const row = (await screen.findByText('Deploy succeeded')).closest('[role=button]') as HTMLElement;
     const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules)).map((r) => r.cssText);
     const classes = Array.from(row.classList).filter((c) => c.startsWith('css-'));
@@ -271,7 +330,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();
@@ -293,7 +352,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Deploy failed')).toBeInTheDocument();
@@ -323,7 +382,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     const item = async (title: string) =>
       within((await screen.findByText(title)).closest('li') as HTMLElement);
@@ -344,7 +403,7 @@ describe('NotificationCenter', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /open notifications/i }));
+    await user.click(screen.getByRole('button', { name: /^notifications/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();

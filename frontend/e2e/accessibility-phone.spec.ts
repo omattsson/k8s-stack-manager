@@ -138,7 +138,7 @@ test.describe('Accessibility: phone layout', () => {
         ...dashboard(),
         phone: true,
         ready: async (p, runAxe) => {
-          await p.locator('header').getByRole('button', { name: /^Open notifications/ }).tap();
+          await p.locator('header').getByRole('button', { name: /^Notifications/ }).tap();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           await runAxe({ selector: '.MuiPopover-paper', checked: popover.getByRole('heading', { name: 'Notifications' }) });
@@ -176,7 +176,7 @@ test.describe('Accessibility: phone layout', () => {
             await expect(p.getByText(`Stack ${name} has been created`)).toBeVisible();
             if (unread) await expect(p.getByRole('button', { name: 'Mark all read' })).toBeVisible();
             expect(await p.evaluate(() => window.innerWidth), 'the layout stays as wide as the phone').toBe(iPhone.viewport.width);
-            const bell = await p.locator('header').getByRole('button', { name: /^Open notifications/ }).boundingBox();
+            const bell = await p.locator('header').getByRole('button', { name: /^Notifications/ }).boundingBox();
             expect((bell?.x ?? Infinity) + (bell?.width ?? 0), 'the bell stays on the screen').toBeLessThanOrEqual(iPhone.viewport.width);
             await runAxe();
           },

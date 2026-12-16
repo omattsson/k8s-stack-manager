@@ -155,7 +155,7 @@ frontend/src/
     PageHeader/                # Design A page header: one h1, purpose line, breadcrumbs, actions
     PodStatusDisplay/          # Kubernetes pod status display
     ProtectedRoute/            # Auth-gated route wrapper (optional requiredRole)
-    NotificationCenter/        # Notification bell dropdown in the app bar; NotificationTitle.tsx: row title that also says "unread" to a screen reader
+    NotificationCenter/        # Notification bell and popover: row (expanded sidebar), rail (collapsed sidebar, badge), bar (phone app bar); NotificationTitle.tsx: row title that also says "unread" to a screen reader
     QuickDeployDialog/         # One-click template deploy modal
     QuotaConfigDialog/         # Resource quota configuration modal; quotaFields.ts has the field list and validation (shared with InstanceQuota)
     RowAction/                 # Labelled row action; name "<label> <row>"

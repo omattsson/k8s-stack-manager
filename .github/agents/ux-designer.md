@@ -63,7 +63,7 @@ The theme is in `src/theme/`:
 - `DeploymentHistory`, `PodStatusDisplay`, `BranchSelector`, `TtlSelector`, `ExtendTtlMenu`, `FavoriteButton`, `FollowButton`, `EntityLink`, `AccessUrls`, `InstanceActionsMenu`, `JsonResultView`, `ChartDiffList`, `TemplateFieldDiffList`.
 - `ProtectedRoute`: login and role guard (`requiredRole`).
 - `LoadingState`, `EmptyState`, `ErrorBoundary`: shared states.
-- `NotificationCenter`: bell menu with unread badge.
+- `NotificationCenter`: bell menu; "3 new" as text in the sidebar row and the phone bar, a badge in the collapsed rail.
 - `QuickDeployDialog`, `QuotaConfigDialog`, `DeployPreviewDialog`: task dialogs.
 - `SetupWizard`: first-run checklist (cluster, template, instance), dismissible.
 

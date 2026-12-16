@@ -31,13 +31,18 @@ import NotificationTitle from './NotificationTitle';
 const POPOVER_LIMIT = 10;
 const MAX_BADGE = 99;
 
-const NotificationCenter = () => {
+interface NotificationCenterProps {
+  /** row: expanded sidebar; rail: collapsed sidebar; bar: phone top bar. */
+  variant?: 'row' | 'rail' | 'bar';
+}
+
+const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
   const navigate = useNavigate();
   const { showInfo } = useNotification();
   const { user } = useAuth();
-  const { unreadCount, setUnread, markOneRead } = useUnreadCount();
+  const { unreadCount, unreadCapped, setUnread, markOneRead } = useUnreadCount();
 
-  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -63,7 +68,10 @@ const NotificationCenter = () => {
     }
   }, [showInfo]));
 
-  const handleOpen = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const newText = unreadCount > 0 ? `${unreadCount}${unreadCapped ? '+' : ''} new` : '';
+  const name = newText ? `Notifications, ${newText}` : 'Notifications';
+
+  const handleOpen = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
     fetchNotifications();
   };
@@ -182,19 +190,40 @@ const NotificationCenter = () => {
 
   return (
     <>
-      <Tooltip title="Notifications">
-        <IconButton
+      {variant === 'row' && (
+        <ListItemButton onClick={handleOpen} sx={{ borderRadius: 1, py: 0.5 }}>
+          <ListItemIcon sx={{ minWidth: 0, mr: 2, color: 'text.secondary' }}>
+            <NotificationsIcon />
+          </ListItemIcon>
+          <ListItemText primary="Notifications" slotProps={{ primary: { variant: 'body2' } }} />
+          {newText && (
+            <Typography variant="body2" component="span" sx={{ fontWeight: 600, color: 'tokens.errInk' }}>
+              {newText}
+            </Typography>
+          )}
+        </ListItemButton>
+      )}
+      {variant === 'rail' && (
+        <Tooltip title="Notifications" placement="right" arrow>
+          <IconButton color="inherit" onClick={handleOpen} aria-label={name} size="small">
+            <Badge badgeContent={unreadCount} color="error" max={MAX_BADGE}>
+              <NotificationsIcon />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+      )}
+      {variant === 'bar' && (
+        <Button
           color="inherit"
           onClick={handleOpen}
-          // The name holds the number in the badge, so that it matches what is on screen.
-          aria-label={`Open notifications, ${unreadCount > MAX_BADGE ? `${MAX_BADGE}+` : unreadCount} unread`}
-          size="small"
+          aria-label={name}
+          startIcon={<NotificationsIcon />}
+          // The theme gives colorInherit the page ink; on the app bar it must stay the bar ink.
+          sx={{ color: 'inherit', ...(newText ? {} : { minWidth: 0, '& .MuiButton-startIcon': { mx: 0 } }) }}
         >
-          <Badge badgeContent={unreadCount} color="error" max={MAX_BADGE}>
-            <NotificationsIcon />
-          </Badge>
-        </IconButton>
-      </Tooltip>
+          {newText}
+        </Button>
+      )}
 
       <Popover
         open={open}

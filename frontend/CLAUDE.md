@@ -64,7 +64,7 @@
   - DeployPreviewDialog (merged values before deploy, `GET /stack-instances/:id/deploy-preview`).
   - DeploymentHistory (pinned rows, filters, compact rows, folded deploy runs, "Show more", output loaded on open), PodStatusDisplay, QuickDeployDialog, QuotaConfigDialog (`quotaFields.ts`: field list and validation).
   - InstanceQuota (Resource quota section of the instance page: effective values, source chips, override dialog).
-  - ExtendTtlMenu, FavoriteButton, FollowButton, NotificationCenter (`NotificationTitle.tsx`: row title that also says "unread" to a screen reader).
+  - ExtendTtlMenu, FavoriteButton, FollowButton, NotificationCenter (`variant`: `row` in the expanded sidebar, `rail` with a badge in the collapsed sidebar, `bar` in the phone app bar; the name is "Notifications, 3 new"; `NotificationTitle.tsx`: row title that also says "unread" to a screen reader).
   - InstanceActionsMenu (custom actions of the instance "Actions" menu; `useJobLog`, `JobLogPanel`, `JobLogDialog`), JsonResultView.
   - ActionRunHistory (Action runs of the instance page: result chips, parameters, "Show more", "Show log").
   - SetupWizard (first-run checklist: cluster, template, instance).
