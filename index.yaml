@@ -5,6 +5,76 @@ entries:
       artifacthub.io/category: integration-delivery
       artifacthub.io/changes: |
         - kind: added
+          description: Teams group stacks, definitions and templates. An admin creates teams and manages their members on the Teams page. The stack, definition and template lists filter by team and show team badges. The create, clone, quick deploy, instantiate and template forms have a Team field. Teams give no access rights.
+        - kind: added
+          description: backup.enabled runs a scheduled database backup (CronJob) to a PVC. backup.preUpgrade.enabled (default false) also takes a backup before an upgrade, but not on the first upgrade that turns backups on, because the PVC and the scripts do not exist yet. docs/backup-restore.md describes the restore.
+        - kind: added
+          description: The stack list has All, Mine, Following, Favorites and My team scope chips.
+        - kind: added
+          description: The template function imageDigest renders the digest of an image in values.
+        - kind: changed
+          description: Database migrations 69 (image digests in deployment logs), 70 (teams and team_members) and 71 (nullable team_id on stack instances, definitions and templates). Old rows keep a NULL team.
+        - kind: fixed
+          description: Writes of a stack instance change only the targeted fields, so a parallel write no longer overwrites another change.
+        - kind: fixed
+          description: The audit log date filter accepts plain dates, and the frontend decodes the JWT payload as UTF-8.
+        - kind: security
+          description: The backend is built with Go 1.27.5 and golang.org/x/net 0.64.0 (new govulncheck findings).
+        - kind: changed
+          description: Dependency updates (Go and npm packages, alpine 3.25).
+      artifacthub.io/images: |
+        - name: backend
+          image: ghcr.io/omattsson/k8s-stack-manager/backend:0.19.0
+        - name: frontend
+          image: ghcr.io/omattsson/k8s-stack-manager/frontend:0.19.0
+        - name: mysql
+          image: mysql:8.4.13
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/omattsson/k8s-stack-manager#readme
+        - name: Getting Started
+          url: https://github.com/omattsson/k8s-stack-manager/blob/main/docs/getting-started.md
+        - name: stackctl (CLI)
+          url: https://github.com/omattsson/stackctl
+      artifacthub.io/screenshots: |
+        - title: Dashboard
+          url: https://raw.githubusercontent.com/omattsson/k8s-stack-manager/main/docs/screenshots/dashboard.png
+        - title: Port-forward and exec commands on the stack page
+          url: https://raw.githubusercontent.com/omattsson/k8s-stack-manager/main/docs/screenshots/access-urls.png
+        - title: Template gallery
+          url: https://raw.githubusercontent.com/omattsson/k8s-stack-manager/main/docs/screenshots/templates.png
+    apiVersion: v2
+    appVersion: 0.19.0
+    created: "2026-12-16T09:17:10.491470297Z"
+    description: Self-service environments for multi-service Helm applications on
+      your own Kubernetes clusters (web UI, API, MySQL)
+    digest: be204ee99bd5a73443aeefe98996cda274e23666848f74067055b36554ff6259
+    home: https://github.com/omattsson/k8s-stack-manager
+    icon: https://raw.githubusercontent.com/omattsson/k8s-stack-manager/main/frontend/public/logo.svg
+    keywords:
+    - kubernetes
+    - helm
+    - stack-manager
+    - argo-rollouts
+    - platform-engineering
+    - ephemeral-environments
+    - preview-environments
+    - self-service
+    maintainers:
+    - name: omattsson
+      url: https://github.com/omattsson
+    name: k8s-stack-manager
+    sources:
+    - https://github.com/omattsson/k8s-stack-manager
+    type: application
+    urls:
+    - https://github.com/omattsson/k8s-stack-manager/releases/download/k8s-stack-manager-0.18.0/k8s-stack-manager-0.18.0.tgz
+    version: 0.18.0
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/changes: |
+        - kind: added
           description: The audit log records sign-in events (login, failed login with the reason, OIDC login, logout, refresh token reuse), the request context of each entry (client IP, request ID, trace ID, auth method, API key ID), the changed fields of an update and the entity name. Secret fields are redacted.
         - kind: added
           description: The Audit Log page filters by username, links each entity and shows the context and the changes of an entry. The instance, definition and template pages have an Audit history section.
@@ -888,4 +958,4 @@ entries:
     urls:
     - https://github.com/omattsson/k8s-stack-manager/releases/download/k8s-stack-manager-0.2.0/k8s-stack-manager-0.2.0.tgz
     version: 0.2.0
-generated: "2026-11-18T11:03:32.543054034Z"
+generated: "2026-12-16T09:17:10.49167915Z"
