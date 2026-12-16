@@ -62,4 +62,68 @@ describe('ConfirmDialog', () => {
     expect(confirmButton).toHaveClass('MuiButton-contained');
     expect(confirmButton).toHaveClass('MuiButton-colorError');
   });
+
+  describe('requireText', () => {
+    const typed = { ...defaultProps, requireText: 'dev-east', confirmText: 'Delete' };
+    const field = () => screen.getByRole('textbox', { name: 'Type "dev-east" to confirm' });
+    const confirm = () => screen.getByRole('button', { name: 'Delete' });
+
+    it('keeps confirm disabled until the text matches exactly', async () => {
+      const user = userEvent.setup();
+      render(<ConfirmDialog {...typed} />);
+      expect(confirm()).toBeDisabled();
+      await user.type(field(), 'dev-eas');
+      expect(confirm()).toBeDisabled();
+      await user.clear(field());
+      await user.type(field(), 'DEV-EAST');
+      expect(confirm()).toBeDisabled();
+      await user.clear(field());
+      await user.type(field(), 'dev-east');
+      expect(confirm()).toBeEnabled();
+      await user.click(confirm());
+      expect(typed.onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the text after cancel, so a reopened dialog starts disabled', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<ConfirmDialog {...typed} />);
+      await user.type(field(), 'dev-east');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      rerender(<ConfirmDialog {...typed} open={false} />);
+      rerender(<ConfirmDialog {...typed} open />);
+      expect(field()).toHaveValue('');
+      expect(confirm()).toBeDisabled();
+    });
+
+    it('shows no text field without requireText', () => {
+      render(<ConfirmDialog {...defaultProps} />);
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+  });
+
+  it('is full screen below 900 px', () => {
+    // MUI useMediaQuery(theme.breakpoints.down('md')) asks for max-width.
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      render(<ConfirmDialog {...defaultProps} />);
+      expect(document.querySelector('.MuiDialog-paperFullScreen')).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('is not full screen on a wide screen', () => {
+    render(<ConfirmDialog {...defaultProps} />);
+    expect(document.querySelector('.MuiDialog-paperFullScreen')).not.toBeInTheDocument();
+  });
 });
