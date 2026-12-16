@@ -32,6 +32,29 @@ const overflowingElements = (page: Page) =>
     return out.slice(-5);
   }, PHONE_WIDTH);
 
+/** Visible tap targets under 44 x 44 px (#823), and checkbox icons under 22 px. */
+const smallTargets = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const describe = (el: Element, r: DOMRect) =>
+      `${el.tagName.toLowerCase()}${el.getAttribute('aria-label') ? `[${el.getAttribute('aria-label')}]` : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`;
+    const check = (selector: string, min: number) => {
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        // The field around an Autocomplete input and its buttons is the target; Monaco draws its own gutter.
+        if (el.closest('.monaco-editor, .MuiAutocomplete-endAdornment') || el.matches('input')) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+        if (r.width < min || r.height < min) out.push(describe(el, r));
+      }
+    };
+    const controls = 'button, [role=button]:not(.MuiChip-root), [role=tab], [role=combobox], .MuiInputBase-root';
+    check(['main', 'header', 'nav'].map((s) => controls.split(', ').map((c) => `${s} ${c}`).join(', ')).join(', '), 44);
+    // Breadcrumb and other page links are left to the page issues (#824-#842).
+    check('header a, nav[aria-label="Main navigation"] a', 44);
+    check('main .MuiCheckbox-root svg', 22);
+    return out;
+  });
+
 test.describe('Mobile layout', () => {
   const ids: Record<string, string> = {};
 
@@ -92,6 +115,9 @@ test.describe('Mobile layout', () => {
 
       const overflow = await pageOverflow(page);
       expect(overflow, `page is ${overflow}px wider than the screen: ${(await overflowingElements(page)).join('; ')}`).toBeLessThanOrEqual(1);
+
+      const small = await smallTargets(page);
+      expect(small, `targets under 44 px: ${small.join('; ')}`).toEqual([]);
 
       // The app bar controls are inside the screen and can be tapped.
       const bell = page.locator('header').getByRole('button', { name: /^Notifications/ });

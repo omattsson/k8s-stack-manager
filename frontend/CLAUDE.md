@@ -21,7 +21,7 @@
   - `UnreadCountContext.tsx`: one unread notification count for the signed-in shell (30 s poll, WebSocket `notification.new`).
   - `ThemeContext.tsx`: light and dark toggle.
 - **Hooks** (`src/hooks/`): `useCountdown.ts` (countdown timer), `useUnsavedChanges.ts` (unsaved changes warning), `useDeployHistory.ts` (Deployment History paging, filters and highlights; `useRollbackTargets`), `useWebSocket.ts` (real-time updates).
-- **Theme** (`src/theme/`): `index.ts` (MUI theme export), `palette.ts`, `typography.ts`, `components.ts` (default props and style overrides, focus rings). `__tests__/contrast.test.ts` checks the palette ratios.
+- **Theme** (`src/theme/`): `index.ts` (MUI theme export), `palette.ts`, `typography.ts`, `components.ts` (default props and style overrides, focus rings, 44 px tap targets below md for buttons, icon buttons, toggle buttons, menu items, list buttons, fields and selects; `e2e/mobile.spec.ts` measures them on each page). `__tests__/contrast.test.ts` checks the palette ratios.
 - **Types:** `src/types/index.ts` has the shared TypeScript types.
 - **Utils** (`src/utils/`):
   - `roles.ts`: role ranking (`hasAtLeastRole`) and `canModifyInstance`.

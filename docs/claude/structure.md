@@ -198,7 +198,7 @@ frontend/src/
     index.ts                   # MUI theme export (palette, typography, components)
     palette.ts                 # Color palette definitions
     typography.ts              # Typography variant overrides
-    components.ts              # MUI component default prop and style overrides
+    components.ts              # MUI component default prop and style overrides; 44 px tap targets below md
   types/                       # Shared TypeScript type definitions
   utils/                       # roles, timeAgo, expiry, instanceName, instanceState, jwt, quantity, apiError, download, deployHistory, actionRuns, templateVersion, notificationEventTypes, notificationHelpers, recentTemplates, setupWizard, stopTime
 ```

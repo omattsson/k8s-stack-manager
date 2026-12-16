@@ -49,7 +49,7 @@ The theme is in `src/theme/`:
 
 - `palette.ts`: colors (primary, secondary, error, warning, info, success, background).
 - `typography.ts`: font sizes, weights, and line heights.
-- `components.ts`: default props and style overrides of MUI components.
+- `components.ts`: default props and style overrides of MUI components. Below md, the theme makes controls 44 px; do not set a smaller height in `sx`.
 - `index.ts`: builds the MUI theme.
 - Light and dark mode: `ThemeContext` (`src/context/ThemeContext.tsx`).
 - Branding (title, logo, favicon): `BrandingContext` and `BrandLogo`.

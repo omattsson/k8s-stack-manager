@@ -202,7 +202,7 @@ const Layout = ({ children }: LayoutProps) => {
         <Box
           component={RouterLink}
           to="/"
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: 44, color: 'inherit', textDecoration: 'none' }}
         >
           <BrandLogo size={28} />
           <Typography variant="h6" noWrap component="span" sx={{ fontWeight: 700 }}>

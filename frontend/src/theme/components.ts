@@ -1,4 +1,9 @@
-import type { ThemeOptions } from '@mui/material';
+import type { Theme, ThemeOptions } from '@mui/material';
+
+/** Tap targets of 44 px below md (#823, WCAG 2.5.5). */
+const phoneTarget = (theme: Theme, extra: Record<string, unknown> = {}) => ({
+  [theme.breakpoints.down('md')]: { minHeight: 44, ...extra },
+});
 
 export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['components'] {
   const dividerColor = mode === 'light' ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.12)';
@@ -6,10 +11,11 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
   return {
     MuiButton: {
       styleOverrides: {
-        root: {
+        root: ({ theme }) => ({
           borderRadius: 8,
           textTransform: 'none' as const,
-        },
+          ...phoneTarget(theme),
+        }),
         // color="inherit" has no palette colour: MUI would fall back to the
         // parent's text colour. Give each variant the theme text colour.
         colorInherit: ({ theme }) => ({
@@ -48,6 +54,7 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         root: ({ theme }) => ({
           color: theme.palette.text.primary,
           backgroundColor: theme.palette.background.paper,
+          ...phoneTarget(theme),
         }),
         // iOS Safari zooms the page when a field with a font size under
         // 16px gets focus. Use 16px on phones (body1 is 14px).
@@ -190,11 +197,53 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
     },
     MuiMenuItem: {
       styleOverrides: {
-        root: {
+        root: ({ theme }) => ({
           '&.Mui-focusVisible, &:focus-visible': {
             outlineOffset: -2,
           },
-        },
+          ...phoneTarget(theme),
+        }),
+      },
+    },
+    MuiIconButton: {
+      styleOverrides: {
+        root: ({ theme }) => phoneTarget(theme, { minWidth: 44 }),
+      },
+    },
+    // Only the select box opens the menu, not the field around it. Padding keeps the
+    // text in the middle and the ellipsis of a long value (block layout).
+    MuiSelect: {
+      styleOverrides: {
+        select: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            '&.MuiSelect-select': {
+              boxSizing: 'border-box',
+              minHeight: 44,
+              paddingTop: 'calc((44px - 1.4375em) / 2)',
+              paddingBottom: 'calc((44px - 1.4375em) / 2)',
+            },
+          },
+        }),
+      },
+    },
+    // The taller small field below md: move the resting label down to its middle.
+    MuiInputLabel: {
+      styleOverrides: {
+        sizeSmall: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            '&:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 11px) scale(1)' },
+          },
+        }),
+      },
+    },
+    // The padding stays as the space around the box; the box itself is 22 px.
+    MuiCheckbox: {
+      styleOverrides: {
+        sizeSmall: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            '& .MuiSvgIcon-root': { fontSize: '1.375rem' },
+          },
+        }),
       },
     },
     MuiTab: {
@@ -244,7 +293,8 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
           '&:focus-visible': {
             outline: '2px solid',
             outlineColor: theme.palette.primary.main,
-            outlineOffset: 1,
+            // Inside the box: at 44 px (below md) it fills the row, which clips what is outside.
+            outlineOffset: -2,
           },
         }),
       },
@@ -266,6 +316,7 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
     MuiListItemButton: {
       styleOverrides: {
         root: ({ theme }) => ({
+          ...phoneTarget(theme),
           // The bar marks the current page by shape, not by the tint alone.
           '&.Mui-selected': {
             backgroundColor: theme.palette.primary.main + '14',
@@ -282,6 +333,7 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         // The default action.active renders as #717171 on #f5f5f5 (4.47:1).
         root: ({ theme }) => ({
           color: theme.palette.text.secondary,
+          ...phoneTarget(theme, { minWidth: 44 }),
         }),
       },
     },
