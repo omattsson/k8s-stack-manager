@@ -18,7 +18,9 @@ vi.mock('../../../hooks/useWebSocket', () => ({
 }));
 
 vi.mock('../../NotificationCenter', () => ({
-  default: () => <div data-testid="notification-center">NotificationCenter</div>,
+  default: ({ variant }: { variant?: string }) => (
+    <div data-testid="notification-center" data-variant={variant}>NotificationCenter</div>
+  ),
 }));
 
 vi.mock('../../../context/ThemeContext', () => ({
@@ -322,6 +324,7 @@ describe('Layout', () => {
     renderShell();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByText('Logout')).not.toBeInTheDocument();
+    expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'row');
     expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
   });
 
@@ -331,6 +334,7 @@ describe('Layout', () => {
     renderShell();
     expect(navLinks()).toContain('Orphaned namespaces');
     expect(navLinks().every((name) => name)).toBe(true);
+    expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'rail');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
@@ -356,6 +360,7 @@ describe('Layout', () => {
       const user = userEvent.setup();
       signIn('user');
       renderShell();
+      expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'bar');
       const opener = screen.getByRole('button', { name: 'Open navigation' });
       await user.click(opener);
       expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();

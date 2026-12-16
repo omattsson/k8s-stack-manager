@@ -144,7 +144,7 @@ describe('NotificationCenter', () => {
     expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   });
 
-  it('gives the exact count over 99 in the name and keeps the "+" of a capped count', async () => {
+  it('gives the full count, not 99+, in the name and keeps the "+" of a capped count', async () => {
     (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({
       unread_count: 1000,
       unread_count_capped: true,
