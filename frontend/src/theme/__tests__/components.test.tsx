@@ -151,6 +151,13 @@ describe('44 px targets below md (#823)', () => {
     );
   });
 
+  it('gives a switch a 44 x 44 px target', () => {
+    expect(style('MuiSwitch')?.[phone]?.['&:not(.MuiSwitch-sizeSmall)']).toEqual(
+      expect.objectContaining({ width: 64, height: 44, padding: 15 }),
+    );
+    expect(style('MuiSwitch', 'sizeSmall')?.[phone]).toEqual(expect.objectContaining({ width: 44, height: 44 }));
+  });
+
   it('pads a checkbox to 44 px and draws a small one at 22 px', () => {
     expect(style('MuiCheckbox')?.[phone]).toEqual({ padding: 10 });
     expect(style('MuiCheckbox', 'sizeSmall')?.[phone]).toEqual({

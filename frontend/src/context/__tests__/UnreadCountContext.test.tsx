@@ -103,6 +103,19 @@ describe('UnreadCountContext', () => {
     expect(screen.getByTestId('count')).toHaveTextContent('1000');
   });
 
+  it('ignores a poll answer that started before a local change', async () => {
+    renderProbe();
+    await flush();
+    let answer!: (v: { unread_count: number }) => void;
+    countUnread.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    act(() => screen.getByText('read one').click());
+    await act(async () => answer({ unread_count: 3 }));
+    expect(screen.getByTestId('count')).toHaveTextContent('2');
+  });
+
   it('throws when used outside the provider', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Probe />)).toThrow(/UnreadCountProvider/);

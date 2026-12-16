@@ -265,8 +265,28 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         },
       },
     },
+    // A switch in a table has no label to tap: the switch is the whole target.
+    // Below md: 44 px high, the track and the thumb keep MUI's sizes and stay centred.
     MuiSwitch: {
       styleOverrides: {
+        root: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            '&:not(.MuiSwitch-sizeSmall)': {
+              width: 64,
+              height: 44,
+              padding: 15,
+              '& .MuiSwitch-switchBase': { padding: 12 },
+            },
+          },
+        }),
+        sizeSmall: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            width: 44,
+            height: 44,
+            padding: '17px 9px',
+            '& .MuiSwitch-switchBase': { padding: '14px 6px' },
+          },
+        }),
         switchBase: {
           '&.Mui-focusVisible': {
             outlineOffset: -2,

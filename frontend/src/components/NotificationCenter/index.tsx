@@ -70,6 +70,8 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
 
   const newText = unreadCount > 0 ? `${unreadCount}${unreadCapped ? '+' : ''} new` : '';
   const name = newText ? `Notifications, ${newText}` : 'Notifications';
+  // The rail shows the badge, so its name has the badge text (WCAG 2.5.3).
+  const railName = unreadCount > MAX_BADGE ? `Notifications, ${MAX_BADGE}+ new` : name;
 
   const handleOpen = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -205,7 +207,7 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
       )}
       {variant === 'rail' && (
         <Tooltip title="Notifications" placement="right" arrow>
-          <IconButton color="inherit" onClick={handleOpen} aria-label={name} size="small">
+          <IconButton color="inherit" onClick={handleOpen} aria-label={railName} size="small">
             <Badge badgeContent={unreadCount} color="error" max={MAX_BADGE}>
               <NotificationsIcon />
             </Badge>
@@ -219,7 +221,7 @@ const NotificationCenter = ({ variant = 'rail' }: NotificationCenterProps) => {
           aria-label={name}
           startIcon={<NotificationsIcon />}
           // The theme gives colorInherit the page ink; on the app bar it must stay the bar ink.
-          sx={{ color: 'inherit', ...(newText ? {} : { minWidth: 0, '& .MuiButton-startIcon': { mx: 0 } }) }}
+          sx={{ color: 'inherit', ...(newText ? {} : { minWidth: 44, '& .MuiButton-startIcon': { mx: 0 } }) }}
         >
           {newText}
         </Button>

@@ -144,7 +144,7 @@ describe('NotificationCenter', () => {
     expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   });
 
-  it('gives the full count, not 99+, in the name and keeps the "+" of a capped count', async () => {
+  it('names the rail bell with its badge text over 99', async () => {
     (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({
       unread_count: 1000,
       unread_count_capped: true,
@@ -154,7 +154,8 @@ describe('NotificationCenter', () => {
         <NotificationCenter />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: 'Notifications, 1000+ new' })).toBeInTheDocument();
+    // WCAG 2.5.3: the rail shows "99+", so its name says "99+" too.
+    expect(await screen.findByRole('button', { name: 'Notifications, 99+ new' })).toBeInTheDocument();
     expect(screen.getByText('99+')).toBeInTheDocument();
   });
 
@@ -168,6 +169,17 @@ describe('NotificationCenter', () => {
     const row = await screen.findByRole('button', { name: /^Notifications\s*3 new$/ });
     expect(within(row).getByText('Notifications')).toBeVisible();
     expect(within(row).getByText('3 new')).toBeVisible();
+  });
+
+  it('keeps the bar bell 44 px wide when nothing is unread', async () => {
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 0 });
+    render(
+      <MemoryRouter>
+        <NotificationCenter variant="bar" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(notificationService.countUnread).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveStyle({ minWidth: '44px' });
   });
 
   it('shows "150 new" as text in the bar variant', async () => {
