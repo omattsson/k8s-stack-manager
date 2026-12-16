@@ -36,8 +36,16 @@ interface StatusChipProps {
   kind?: 'stack' | 'deploy';
 }
 
+const lookup = (status: string, kind: StatusChipProps['kind']): [string, Tone] => {
+  const map = kind === 'deploy' ? DEPLOY : STACK;
+  return Object.prototype.hasOwnProperty.call(map, status) ? map[status] : [status, 'neutral'];
+};
+
+/** The visible word of a status, for accessible names that repeat the chip text (WCAG 2.5.3). */
+export const statusWord = (status: string, kind: StatusChipProps['kind'] = 'stack') => lookup(status, kind)[0];
+
 const StatusChip = ({ status, kind = 'stack' }: StatusChipProps) => {
-  const [word, tone] = (kind === 'deploy' ? DEPLOY : STACK)[status] ?? [status, 'neutral'];
+  const [word, tone] = lookup(status, kind);
   const [ink, bg] = TONE_COLORS[tone];
   return (
     <Chip

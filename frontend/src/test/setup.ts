@@ -3,7 +3,7 @@ import { StrictMode, createElement, isValidElement, type ComponentType, type Rea
 import { vi } from 'vitest';
 
 // The app always renders inside the app theme, and the design A parts read
-// `theme.palette.tokens`. Every test render gets that theme; a test's own ThemeProvider still wins.
+// `theme.palette.tokens`. Every `render` gets that theme (`renderHook` does not); a test's own ThemeProvider still wins.
 vi.mock('@testing-library/react', async (importOriginal) => {
   const rtl = await importOriginal<typeof import('@testing-library/react')>();
   const { ThemeProvider } = await import('@mui/material/styles');

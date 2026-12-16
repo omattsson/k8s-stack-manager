@@ -239,7 +239,7 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('WS Instance')).toBeInTheDocument();
     });
-    // 'draft' appears in both status filter chip and instance badge
+    // The status chip shows the word; the filter chip keeps the raw 'draft'.
     expect(screen.getByText('Draft')).toBeInTheDocument();
 
     // Simulate a WebSocket deployment.status message.
@@ -251,7 +251,6 @@ describe('Dashboard', () => {
     });
 
     await waitFor(() => {
-      // 'deploying' should now appear in both filter chip and badge
       expect(screen.getByText('Deploying')).toBeInTheDocument();
     });
     // 'draft' should now only appear in the status filter chip
@@ -273,7 +272,6 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('My Instance')).toBeInTheDocument();
     });
-    // 'running' appears in both status filter chip and instance badge
     expect(screen.getByText('Running')).toBeInTheDocument();
 
     // Send a message for a different instance.

@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { instanceService } from '../../api/client';
-import StatusChip from '../StatusChip';
+import StatusChip, { statusWord } from '../StatusChip';
 import type { DeploymentLog, DeployLogFilters } from '../../types';
 import type { DeployHistory } from '../../hooks/useDeployHistory';
 import { liveLogLines } from '../../utils/liveLogLines';
@@ -263,7 +263,7 @@ const HistoryRow = ({
   const name = [
     pin?.label.toLowerCase(),
     ago,
-    `${log.action} ${log.status}`,
+    `${log.action} ${statusWord(log.status, 'deploy').toLowerCase()}`,
     showCurrent ? 'current' : undefined,
     isLive ? 'live' : undefined,
     log.branch,
@@ -328,7 +328,7 @@ const HistoryRow = ({
         <Box
           id={panelId}
           role="region"
-          aria-label={`Output of ${log.action} ${log.status}, ${absolute}`}
+          aria-label={`Output of ${log.action} ${statusWord(log.status, 'deploy').toLowerCase()}, ${absolute}`}
           data-testid={`${prefix}-output-${log.id}`}
           sx={{ borderLeft: 2, borderColor: 'divider', ml: 1, mb: 1 }}
         >

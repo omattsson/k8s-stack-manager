@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DeploymentHistory from '../index';
+import { statusWord } from '../../StatusChip';
 import type { DeployHistory } from '../../../hooks/useDeployHistory';
 import type { DeploymentLog } from '../../../types';
 import { describeDeployRun } from '../../../utils/deployHistory';
@@ -49,7 +50,7 @@ const makeHistory = (overrides: Partial<DeployHistory> = {}): DeployHistory => (
 const pinnedList = () => screen.getByRole('list', { name: 'Pinned operations' });
 const opsList = () => screen.getByRole('list', { name: 'Operations' });
 /** Name of the output region of a log. */
-const outputName = (l: DeploymentLog) => `Output of ${l.action} ${l.status}, ${new Date(l.started_at).toLocaleString()}`;
+const outputName = (l: DeploymentLog) => `Output of ${l.action} ${statusWord(l.status, 'deploy').toLowerCase()}, ${new Date(l.started_at).toLocaleString()}`;
 /** The row button of a log in a list; its name starts with "<action> <status>". */
 const rowButton = (list: HTMLElement, name: RegExp) => within(list).getByRole('button', { name });
 
@@ -178,7 +179,7 @@ describe('DeploymentHistory', () => {
       expect(names).toHaveLength(3);
       expect(names[0]).toMatch(/^running, [^,]+, deploy running,/);
       expect(names[1]).toMatch(/^current, [^,]+, deploy success,/);
-      expect(names[2]).toMatch(/^last failure, [^,]+, rollback error,/);
+      expect(names[2]).toMatch(/^last failure, [^,]+, rollback failed,/);
       // The pin label and the status chip of the running log.
       expect(within(pinned).getAllByText('Running')).toHaveLength(2);
       expect(within(pinned).getByText('Current')).toBeInTheDocument();
@@ -211,7 +212,7 @@ describe('DeploymentHistory', () => {
       expect(labels).toHaveLength(3);
       expect(labels[0]).toMatch(/^running, [^,]+, deploy running,/);
       expect(labels[1]).toMatch(/^current, [^,]+, deploy success,/);
-      expect(labels[2]).toMatch(/^last failure, [^,]+, rollback error,/);
+      expect(labels[2]).toMatch(/^last failure, [^,]+, rollback failed,/);
     });
 
     it('treats a partial current deploy like the server: no older failure is pinned', () => {
@@ -273,7 +274,7 @@ describe('DeploymentHistory', () => {
       getEntry.mockResolvedValue({ ...failed, output: 'Attempting to uninstall...' });
       render(<DeploymentHistory instanceId="inst-1" history={makeHistory({ rows: [failed] })} />);
 
-      await user.click(rowButton(opsList(), /^[^,]+, stop error/));
+      await user.click(rowButton(opsList(), /^[^,]+, stop failed/));
       expect(await screen.findByText(/Attempting to uninstall/)).toBeInTheDocument();
       expect(screen.getByText('Error: release not found')).toBeInTheDocument();
     });
@@ -293,7 +294,7 @@ describe('DeploymentHistory', () => {
       const failed = log('f1', 8, { status: 'error', error_message: 'helm failed' });
       render(<DeploymentHistory instanceId="inst-1" history={makeHistory({ rows: [failed] })} />);
 
-      await user.click(rowButton(opsList(), /^[^,]+, deploy error/));
+      await user.click(rowButton(opsList(), /^[^,]+, deploy failed/));
       expect(await screen.findByText('Could not load the log output.')).toBeInTheDocument();
       expect(screen.getByText('Error: helm failed')).toBeInTheDocument();
     });
@@ -565,7 +566,7 @@ describe('DeploymentHistory', () => {
       const { rerender } = render(
         <DeploymentHistory instanceId="inst-1" history={makeHistory({ rows })} onRollbackTo={vi.fn()} />,
       );
-      await user.click(rowButton(opsList(), /^[^,]+, deploy error/));
+      await user.click(rowButton(opsList(), /^[^,]+, deploy failed/));
       await user.click(rowButton(opsList(), /^[^,]+, stop success/));
       await waitFor(() => expect(screen.getAllByText('ok')).toHaveLength(2));
       expect(screen.queryByRole('button', { name: 'Roll back to this deploy' })).not.toBeInTheDocument();
