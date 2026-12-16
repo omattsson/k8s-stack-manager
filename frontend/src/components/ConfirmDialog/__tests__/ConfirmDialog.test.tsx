@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ConfirmDialog from '../index';
 
@@ -90,9 +90,29 @@ describe('ConfirmDialog', () => {
       await user.type(field(), 'dev-east');
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       rerender(<ConfirmDialog {...typed} open={false} />);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       rerender(<ConfirmDialog {...typed} open />);
       expect(field()).toHaveValue('');
       expect(confirm()).toBeDisabled();
+    });
+
+    it('clears the text when the parent closes the dialog', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<ConfirmDialog {...typed} />);
+      await user.type(field(), 'dev-east');
+      rerender(<ConfirmDialog {...typed} open={false} />);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      rerender(<ConfirmDialog {...typed} open />);
+      expect(field()).toHaveValue('');
+    });
+
+    it('keeps the text while a confirm that leaves the dialog open runs', async () => {
+      const user = userEvent.setup();
+      render(<ConfirmDialog {...typed} />);
+      await user.type(field(), 'dev-east');
+      await user.click(confirm());
+      expect(field()).toHaveValue('dev-east');
+      expect(confirm()).toBeEnabled();
     });
 
     it('shows no text field without requireText', () => {

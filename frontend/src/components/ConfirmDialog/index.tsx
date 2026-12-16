@@ -38,11 +38,16 @@ const ConfirmDialog = ({
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
   const [typed, setTyped] = useState('');
-  // Cleared in the handlers, not in an effect: a reopened dialog starts empty.
-  const cancel = () => { setTyped(''); onCancel(); };
-  const confirm = () => { setTyped(''); onConfirm(); };
   return (
-    <Dialog open={open} onClose={cancel} fullScreen={fullScreen} aria-labelledby={titleId} aria-describedby={messageId}>
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      fullScreen={fullScreen}
+      // Cleared after the exit, on every way of closing: a reopened dialog starts empty.
+      slotProps={{ transition: { onExited: () => setTyped('') } }}
+      aria-labelledby={titleId}
+      aria-describedby={messageId}
+    >
       <DialogTitle id={titleId}>{title}</DialogTitle>
       <DialogContent>
         <DialogContentText id={messageId}>{message}</DialogContentText>
@@ -58,9 +63,9 @@ const ConfirmDialog = ({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={cancel}>{cancelText}</Button>
+        <Button onClick={onCancel}>{cancelText}</Button>
         <Button
-          onClick={confirm}
+          onClick={onConfirm}
           color="error"
           variant="contained"
           disabled={requireText !== undefined && typed !== requireText}
