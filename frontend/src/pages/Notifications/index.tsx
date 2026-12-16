@@ -21,6 +21,7 @@ import LoadingState from '../../components/LoadingState';
 import NotificationMeta from '../../components/NotificationCenter/NotificationMeta';
 import NotificationTitle from '../../components/NotificationCenter/NotificationTitle';
 import { useAuth } from '../../context/AuthContext';
+import { useUnreadCount } from '../../context/UnreadCountContext';
 import { notificationIcon, entityPath } from '../../utils/notificationHelpers';
 import type { Notification } from '../../types';
 
@@ -29,14 +30,12 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const Notifications = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { unreadCount, unreadCapped, refresh, setUnread } = useUnreadCount();
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
   // True when the backend stopped counting: more than `total` notifications exist.
   const [totalCapped, setTotalCapped] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  // True when the backend stopped counting: more than `unreadCount` are unread.
-  const [unreadCapped, setUnreadCapped] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -55,14 +54,13 @@ const Notifications = () => {
       setNotifications(data.notifications || []);
       setTotal(data.total);
       setTotalCapped(data.total_capped === true);
-      setUnreadCount(data.unread_count);
-      setUnreadCapped(data.unread_count_capped === true);
+      setUnread(data.unread_count, data.unread_count_capped === true);
     } catch {
       setError('Failed to load notifications');
     } finally {
       setLoading(false);
     }
-  }, [filter, page, rowsPerPage]);
+  }, [filter, page, rowsPerPage, setUnread]);
 
   useEffect(() => {
     fetchNotifications();
@@ -82,7 +80,7 @@ const Notifications = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
         );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
+        refresh();
       } catch {
         // Non-blocking
       }
@@ -98,8 +96,7 @@ const Notifications = () => {
     try {
       await notificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-      setUnreadCapped(false);
+      setUnread(0);
     } catch {
       setError('Failed to mark all as read');
     }

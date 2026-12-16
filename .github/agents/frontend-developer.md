@@ -62,7 +62,7 @@ frontend/src/
                                      # AuditLog, Admin/{Clusters,Users,OrphanedNamespaces,NotificationChannels},
                                      # Profile, Analytics, CleanupPolicies, ClusterHealth, Notifications,
                                      # SharedValues, NotFound
-  context/                           # AuthContext, BrandingContext, NotificationContext, ThemeContext
+  context/                           # AuthContext, BrandingContext, NotificationContext, ThemeContext, UnreadCountContext
   hooks/                             # useCountdown, useUnsavedChanges, useWebSocket
   theme/                             # palette, typography, components, index
   types/index.ts                     # shared types

@@ -18,6 +18,7 @@
   - `AuthContext.tsx`: authentication state and JWT.
   - `BrandingContext.tsx`: branding from `GET /api/v1/ui-config`.
   - `NotificationContext.tsx`: toasts and snackbars.
+  - `UnreadCountContext.tsx`: one unread notification count for the signed-in shell (30 s poll, WebSocket `notification.new`).
   - `ThemeContext.tsx`: light and dark toggle.
 - **Hooks** (`src/hooks/`): `useCountdown.ts` (countdown timer), `useUnsavedChanges.ts` (unsaved changes warning), `useDeployHistory.ts` (Deployment History paging, filters and highlights; `useRollbackTargets`), `useWebSocket.ts` (real-time updates).
 - **Theme** (`src/theme/`): `index.ts` (MUI theme export), `palette.ts`, `typography.ts`, `components.ts` (default props and style overrides, focus rings). `__tests__/contrast.test.ts` checks the palette ratios.

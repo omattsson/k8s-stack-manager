@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { UnreadCountProvider, useUnreadCount } from '../../../context/UnreadCountContext';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Notifications from '../index';
@@ -17,9 +19,15 @@ vi.mock('react-router-dom', async () => {
 vi.mock('../../../api/client', () => ({
   notificationService: {
     list: vi.fn(),
+    // Never settles: the unread count in these tests comes from list().
+    countUnread: vi.fn(() => new Promise(() => {})),
     markAsRead: vi.fn(),
     markAllAsRead: vi.fn(),
   },
+}));
+
+vi.mock('../../../hooks/useWebSocket', () => ({
+  useWebSocket: vi.fn(),
 }));
 
 vi.mock('../../../context/AuthContext', () => ({
@@ -27,6 +35,8 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 import { notificationService } from '../../../api/client';
+
+const render = (ui: ReactElement) => rtlRender(<UnreadCountProvider>{ui}</UnreadCountProvider>);
 
 const mockNotifications = [
   {
@@ -218,6 +228,21 @@ describe('Notifications Page', () => {
     });
   });
 
+  it('shares the unread count with the rest of the shell', async () => {
+    const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Bell />
+        <Notifications />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('1'));
+    await user.click(screen.getByRole('button', { name: /mark all read/i }));
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('0'));
+  });
+
   it('navigates to entity URL when notification is clicked', async () => {
     const user = userEvent.setup();
     render(
@@ -361,7 +386,7 @@ describe('Notifications Page', () => {
       expect(screen.queryByText(/\+\)/)).not.toBeInTheDocument();
     });
 
-    it('keeps the "+" when one notification is read', async () => {
+    it('asks the server for the count when one notification is read', async () => {
       listMock().mockResolvedValue({
         notifications: mockNotifications,
         total: 1000,
@@ -377,9 +402,14 @@ describe('Notifications Page', () => {
       );
 
       await screen.findByRole('button', { name: 'Unread (1000+)' });
+      (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        unread_count: 1000,
+        unread_count_capped: true,
+      });
       await user.click(screen.getByText(mockNotifications[0].title));
 
-      expect(await screen.findByRole('button', { name: 'Unread (999+)' })).toBeInTheDocument();
+      await waitFor(() => expect(notificationService.countUnread).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole('button', { name: 'Unread (1000+)' })).toBeInTheDocument();
     });
 
     it('shows the exact unread count without unread_count_capped', async () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import {
   Badge,
   Box,
@@ -22,12 +22,12 @@ import { notificationService } from '../../api/client';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
+import { useUnreadCount } from '../../context/UnreadCountContext';
 import { notificationIcon, entityPath } from '../../utils/notificationHelpers';
 import type { Notification } from '../../types';
 import NotificationMeta from './NotificationMeta';
 import NotificationTitle from './NotificationTitle';
 
-const POLL_INTERVAL_MS = 30_000;
 const POPOVER_LIMIT = 10;
 const MAX_BADGE = 99;
 
@@ -35,50 +35,29 @@ const NotificationCenter = () => {
   const navigate = useNavigate();
   const { showInfo } = useNotification();
   const { user } = useAuth();
+  const { unreadCount, refresh, setUnread } = useUnreadCount();
 
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
-
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const fetchUnreadCount = useCallback(async () => {
-    try {
-      const data = await notificationService.countUnread();
-      setUnreadCount(data.unread_count);
-    } catch {
-      // Silently ignore polling errors
-    }
-  }, []);
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
     try {
       const data = await notificationService.list(false, POPOVER_LIMIT, 0);
       setNotifications(data.notifications || []);
-      setUnreadCount(data.unread_count);
+      setUnread(data.unread_count, data.unread_count_capped === true);
     } catch {
       // Error is non-blocking for the popover
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setUnread]);
 
-  // Poll unread count every 30 seconds
-  useEffect(() => {
-    fetchUnreadCount();
-    pollRef.current = setInterval(fetchUnreadCount, POLL_INTERVAL_MS);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [fetchUnreadCount]);
-
-  // Listen for real-time notification WebSocket messages
+  // UnreadCountProvider counts the message; this adds it to the list and shows a toast.
   useWebSocket(useCallback((msg) => {
     if (msg.type === 'notification.new') {
       const notification = msg.payload as unknown as Notification;
-      setUnreadCount((prev) => prev + 1);
       setNotifications((prev) => [notification, ...prev].slice(0, POPOVER_LIMIT));
       showInfo(notification.title);
     }
@@ -100,7 +79,8 @@ const NotificationCenter = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
         );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
+        // Ask the server: a decrement here could lose a notification.new that came during the request.
+        refresh();
       } catch {
         // Non-blocking
       }
@@ -117,7 +97,7 @@ const NotificationCenter = () => {
     try {
       await notificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
+      setUnread(0);
     } catch {
       // Non-blocking
     }

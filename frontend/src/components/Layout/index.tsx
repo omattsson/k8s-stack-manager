@@ -20,6 +20,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { UnreadCountProvider } from '../../context/UnreadCountContext';
 import { useThemeMode } from '../../context/ThemeContext';
 import { hasAtLeastRole } from '../../utils/roles';
 import { useBranding } from '../../context/BrandingContext';
@@ -354,124 +355,126 @@ const Layout = ({ children }: LayoutProps) => {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-      {/* Skip to content link */}
-      <Box
-        component="a"
-        href="#main-content"
-        sx={{
-          position: 'absolute',
-          left: '-9999px',
-          top: 'auto',
-          width: '1px',
-          height: '1px',
-          overflow: 'hidden',
-          '&:focus': {
-            position: 'fixed',
-            top: 8,
-            left: 8,
-            width: 'auto',
-            height: 'auto',
-            zIndex: 9999,
-            bgcolor: 'background.paper',
-            p: 1,
-            borderRadius: 1,
-            boxShadow: 3,
-          },
-        }}
-      >
-        Skip to main content
-      </Box>
-
-      {/* Mobile AppBar */}
-      {isMobile && (
-        <AppBar
-          position="fixed"
-          sx={{ zIndex: theme.zIndex.drawer + 1 }}
-        >
-          <Toolbar>
-            <IconButton
-              color="inherit"
-              edge="start"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-              sx={{ mr: 2 }}
-            >
-              <MenuIcon />
-            </IconButton>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexGrow: 1, minWidth: 0 }}>
-              <BrandLogo size={24} />
-              <Typography variant="h6" component="span" noWrap sx={{ fontWeight: 700 }}>
-                {appTitle}
-              </Typography>
-            </Box>
-            <NotificationCenter />
-          </Toolbar>
-        </AppBar>
-      )}
-
-      {/* Mobile drawer (temporary overlay) */}
-      {isMobile && (
-        <Drawer
-          variant="temporary"
-          open={mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          ModalProps={{ keepMounted: true }}
+    <UnreadCountProvider>
+      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+        {/* Skip to content link */}
+        <Box
+          component="a"
+          href="#main-content"
           sx={{
-            '& .MuiDrawer-paper': {
-              width: DRAWER_WIDTH,
-              boxSizing: 'border-box',
+            position: 'absolute',
+            left: '-9999px',
+            top: 'auto',
+            width: '1px',
+            height: '1px',
+            overflow: 'hidden',
+            '&:focus': {
+              position: 'fixed',
+              top: 8,
+              left: 8,
+              width: 'auto',
+              height: 'auto',
+              zIndex: 9999,
+              bgcolor: 'background.paper',
+              p: 1,
+              borderRadius: 1,
+              boxShadow: 3,
             },
           }}
         >
-          {drawerContent(true)}
-        </Drawer>
-      )}
+          Skip to main content
+        </Box>
 
-      {/* Desktop drawer (persistent) */}
-      {!isMobile && (
-        <Drawer
-          variant="permanent"
-          open={desktopOpen}
-          sx={{
-            width: currentWidth,
-            flexShrink: 0,
-            '& .MuiDrawer-paper': {
+        {/* Mobile AppBar */}
+        {isMobile && (
+          <AppBar
+            position="fixed"
+            sx={{ zIndex: theme.zIndex.drawer + 1 }}
+          >
+            <Toolbar>
+              <IconButton
+                color="inherit"
+                edge="start"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open navigation"
+                sx={{ mr: 2 }}
+              >
+                <MenuIcon />
+              </IconButton>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexGrow: 1, minWidth: 0 }}>
+                <BrandLogo size={24} />
+                <Typography variant="h6" component="span" noWrap sx={{ fontWeight: 700 }}>
+                  {appTitle}
+                </Typography>
+              </Box>
+              <NotificationCenter />
+            </Toolbar>
+          </AppBar>
+        )}
+
+        {/* Mobile drawer (temporary overlay) */}
+        {isMobile && (
+          <Drawer
+            variant="temporary"
+            open={mobileOpen}
+            onClose={() => setMobileOpen(false)}
+            ModalProps={{ keepMounted: true }}
+            sx={{
+              '& .MuiDrawer-paper': {
+                width: DRAWER_WIDTH,
+                boxSizing: 'border-box',
+              },
+            }}
+          >
+            {drawerContent(true)}
+          </Drawer>
+        )}
+
+        {/* Desktop drawer (persistent) */}
+        {!isMobile && (
+          <Drawer
+            variant="permanent"
+            open={desktopOpen}
+            sx={{
               width: currentWidth,
-              boxSizing: 'border-box',
-              overflowX: 'hidden',
-              transition: theme.transitions.create('width', {
-                easing: theme.transitions.easing.sharp,
-                duration: desktopOpen
-                  ? theme.transitions.duration.enteringScreen
-                  : theme.transitions.duration.leavingScreen,
-              }),
-            },
+              flexShrink: 0,
+              '& .MuiDrawer-paper': {
+                width: currentWidth,
+                boxSizing: 'border-box',
+                overflowX: 'hidden',
+                transition: theme.transitions.create('width', {
+                  easing: theme.transitions.easing.sharp,
+                  duration: desktopOpen
+                    ? theme.transitions.duration.enteringScreen
+                    : theme.transitions.duration.leavingScreen,
+                }),
+              },
+            }}
+          >
+            {drawerContent(desktopOpen)}
+          </Drawer>
+        )}
+
+        {/* Main content */}
+        <Box
+          component="main"
+          id="main-content"
+          sx={{
+            flexGrow: 1,
+            minWidth: 0,
+            transition: theme.transitions.create('margin', {
+              easing: theme.transitions.easing.sharp,
+              duration: theme.transitions.duration.enteringScreen,
+            }),
+            ...(isMobile && { mt: '64px' }),
           }}
         >
-          {drawerContent(desktopOpen)}
-        </Drawer>
-      )}
-
-      {/* Main content */}
-      <Box
-        component="main"
-        id="main-content"
-        sx={{
-          flexGrow: 1,
-          minWidth: 0,
-          transition: theme.transitions.create('margin', {
-            easing: theme.transitions.easing.sharp,
-            duration: theme.transitions.duration.enteringScreen,
-          }),
-          ...(isMobile && { mt: '64px' }),
-        }}
-      >
-        <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-          {children}
-        </Container>
+          <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+            {children}
+          </Container>
+        </Box>
       </Box>
-    </Box>
+    </UnreadCountProvider>
   );
 };
 

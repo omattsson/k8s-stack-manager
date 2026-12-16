@@ -187,6 +187,7 @@ frontend/src/
     AuthContext.tsx            # Authentication state and JWT management
     BrandingContext.tsx        # Renders the cached ui-config (localStorage) or the built-in defaults at once; loads GET /api/v1/ui-config once (5s timeout), swaps the values in and caches them; sets document.title and the favicon
     NotificationContext.tsx    # Toast and snackbar provider
+    UnreadCountContext.tsx     # Unread notification count for the signed-in shell: 30 s poll of GET /api/v1/notifications/count, +1 on WebSocket notification.new
     ThemeContext.tsx           # Light and dark theme toggle provider
   hooks/
     useCountdown.ts            # Countdown timer hook (for example TTL display)
