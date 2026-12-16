@@ -209,6 +209,7 @@ describe('design tokens contrast (WCAG 2.2 AA)', () => {
     ['errInk on errBg', (k) => [k.errInk, k.errBg]],
     ['warnInk on warnBg', (k) => [k.warnInk, k.warnBg]],
     ['infoInk on infoBg', (k) => [k.infoInk, k.infoBg]],
+    ['ink2 on neutralBg', (k) => [k.ink2, k.neutralBg]],
     ['danger on paper', (k) => [k.danger, k.paper]],
     ['primary on paper', (k) => [k.primary, k.paper]],
     ['contrastText (paper) on primary', (k) => [k.paper, k.primary]],

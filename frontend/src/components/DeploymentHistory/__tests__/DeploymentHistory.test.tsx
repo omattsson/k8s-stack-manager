@@ -122,7 +122,7 @@ describe('DeploymentHistory', () => {
       // The name cannot say what each value is, so the description does.
       expect(button).toHaveAccessibleDescription(/^Started .*, branch main, took 1m 0s, started by alice$/);
       expect(within(button).getByText('deploy')).toBeInTheDocument();
-      expect(within(button).getByText('success')).toBeInTheDocument();
+      expect(within(button).getByText('Success')).toBeInTheDocument();
       expect(within(button).getByText('main')).toBeInTheDocument();
       expect(within(button).getByText('1m 0s')).toBeInTheDocument();
       expect(within(button).getByText('alice')).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('DeploymentHistory', () => {
 
     it('shows a partial status as a warning chip, like the instance status', () => {
       render(<DeploymentHistory instanceId="inst-1" history={makeHistory({ rows: [log('p1', 8, { status: 'partial' })] })} />);
-      expect(screen.getByText('partial').closest('.MuiChip-root')).toHaveClass('MuiChip-colorWarning');
+      expect(screen.getByText('Partial').closest('.MuiChip-root')).toHaveAttribute('data-tone', 'warning');
     });
 
     it('marks the current deploy in the list', () => {
@@ -179,7 +179,8 @@ describe('DeploymentHistory', () => {
       expect(names[0]).toMatch(/^running, [^,]+, deploy running,/);
       expect(names[1]).toMatch(/^current, [^,]+, deploy success,/);
       expect(names[2]).toMatch(/^last failure, [^,]+, rollback error,/);
-      expect(within(pinned).getByText('Running')).toBeInTheDocument();
+      // The pin label and the status chip of the running log.
+      expect(within(pinned).getAllByText('Running')).toHaveLength(2);
       expect(within(pinned).getByText('Current')).toBeInTheDocument();
       expect(within(pinned).getByText('Last failure')).toBeInTheDocument();
       // The list keeps every row in time order.

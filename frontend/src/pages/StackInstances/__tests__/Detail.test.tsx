@@ -226,7 +226,7 @@ vi.mock('../../../components/AccessUrls', () => ({
   ),
 }));
 
-vi.mock('../../../components/StatusBadge', () => ({
+vi.mock('../../../components/StatusChip', () => ({
   default: ({ status }: { status: string }) => (
     <span data-testid="status-badge">{status}</span>
   ),

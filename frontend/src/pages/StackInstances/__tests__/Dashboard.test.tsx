@@ -240,7 +240,7 @@ describe('Dashboard', () => {
       expect(screen.getByText('WS Instance')).toBeInTheDocument();
     });
     // 'draft' appears in both status filter chip and instance badge
-    expect(screen.getAllByText('draft').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Draft')).toBeInTheDocument();
 
     // Simulate a WebSocket deployment.status message.
     act(() => {
@@ -252,7 +252,7 @@ describe('Dashboard', () => {
 
     await waitFor(() => {
       // 'deploying' should now appear in both filter chip and badge
-      expect(screen.getAllByText('deploying').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('Deploying')).toBeInTheDocument();
     });
     // 'draft' should now only appear in the status filter chip
     expect(screen.getAllByText('draft')).toHaveLength(1);
@@ -274,7 +274,7 @@ describe('Dashboard', () => {
       expect(screen.getByText('My Instance')).toBeInTheDocument();
     });
     // 'running' appears in both status filter chip and instance badge
-    expect(screen.getAllByText('running').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Running')).toBeInTheDocument();
 
     // Send a message for a different instance.
     act(() => {
@@ -285,7 +285,7 @@ describe('Dashboard', () => {
     });
 
     // Status should remain unchanged.
-    expect(screen.getAllByText('running').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Running')).toBeInTheDocument();
   });
 
   it('reloads the list for a deployment.status of an instance that is not in it', async () => {

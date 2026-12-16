@@ -156,7 +156,7 @@ frontend/src/
     QuickDeployDialog/         # One-click template deploy modal
     QuotaConfigDialog/         # Resource quota configuration modal; quotaFields.ts has the field list and validation (shared with InstanceQuota)
     SetupWizard/               # First-run checklist (cluster, template, instance), can be dismissed
-    StatusBadge/               # Colored status chip
+    StatusChip/                # Status word of a stack or deploy log, design A tone
     StopTimePicker/            # Stop time picker (datetime-local with min and max, time left); used by TtlSelector and ExtendTtlMenu
     TeamBadge/                 # Team name chip, at most 200px wide; renders nothing without a team
     TemplateFieldDiffList/     # Template field changes of a version diff

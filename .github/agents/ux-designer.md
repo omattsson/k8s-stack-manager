@@ -57,7 +57,7 @@ The theme is in `src/theme/`:
 ### Components (`src/components/`)
 
 - `Layout`: AppBar, navigation (items have `minRole`), user section, content container.
-- `StatusBadge`: status to `Chip` color (draft, deploying, stabilizing, running, partial, stopped, stopping, cleaning, error).
+- `StatusChip`: status to a word and a design A tone (ok, error, warning, info, neutral); `kind="deploy"` for deploy log statuses.
 - `ConfirmDialog`: confirmation modal for destructive actions.
 - `YamlEditor`: Monaco-based YAML editor with validation.
 - `DeploymentHistory`, `PodStatusDisplay`, `BranchSelector`, `TtlSelector`, `ExtendTtlMenu`, `FavoriteButton`, `FollowButton`, `EntityLink`, `AccessUrls`, `InstanceActionsMenu`, `JsonResultView`, `ChartDiffList`, `TemplateFieldDiffList`.

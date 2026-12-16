@@ -32,7 +32,7 @@ import {
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CloseIcon from '@mui/icons-material/Close';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
-import StatusBadge from '../../components/StatusBadge';
+import StatusChip from '../../components/StatusChip';
 import BranchSelector from '../../components/BranchSelector';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import DeployPreviewDialog from '../../components/DeployPreviewDialog';
@@ -1048,7 +1048,7 @@ const Detail = () => {
                 onError={showErrorToast}
               />
               <Box component="span" aria-live="polite">
-                <StatusBadge status={instance.status} />
+                <StatusChip status={instance.status} />
               </Box>
               {isExpiredByTtl && (
                 <Chip label="Expired" color="error" size="small" />

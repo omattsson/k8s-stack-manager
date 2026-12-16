@@ -50,7 +50,7 @@
     - `Templates/`: `Gallery.tsx`, `Builder.tsx`, `Instantiate.tsx`, `Preview.tsx`, `VersionHistory.tsx`, `PublishDialog.tsx`, `CloneTemplateDialog.tsx`.
     - `Admin/`: `Clusters/`, `NotificationChannels/`, `OrphanedNamespaces/`, `Teams/`, `Users/`.
 - Shared components are in `src/components/`:
-  - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusBadge, StopTimePicker, TeamBadge (the team chip of a stack, definition or template), TtlSelector, YamlEditor.
+  - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusChip (the status word of a stack or deploy log, `kind="deploy"`), StopTimePicker, TeamBadge (the team chip of a stack, definition or template), TtlSelector, YamlEditor.
   - ChartDiffList and TemplateFieldDiffList (template version diff).
   - ThemedDiffViewer (the diff viewer in the app colour mode, with readable line numbers). Use it instead of `react-diff-viewer-continued` directly.
   - DeployPreviewDialog (merged values before deploy, `GET /stack-instances/:id/deploy-preview`).

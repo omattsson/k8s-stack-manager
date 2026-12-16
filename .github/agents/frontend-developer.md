@@ -55,7 +55,7 @@ frontend/src/
     client.ts                        # Axios instance, service objects
     refresh.ts                       # token refresh
   components/                        # Layout, LoadingState, EmptyState, ErrorBoundary, ConfirmDialog,
-                                     # StatusBadge, YamlEditor, BranchSelector, TtlSelector, NotificationCenter,
+                                     # StatusChip, YamlEditor, BranchSelector, TtlSelector, NotificationCenter,
                                      # QuickDeployDialog, QuotaConfigDialog, DeployPreviewDialog,
                                      # InstanceActionsMenu, SetupWizard, FavoriteButton, FollowButton, ...
   pages/                             # Login, AuthCallback, StackInstances, StackDefinitions, Templates,
