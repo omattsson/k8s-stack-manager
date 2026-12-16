@@ -30,7 +30,7 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const Notifications = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { unreadCount, unreadCapped, refresh, setUnread } = useUnreadCount();
+  const { unreadCount, unreadCapped, setUnread, markOneRead } = useUnreadCount();
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
@@ -80,7 +80,7 @@ const Notifications = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
         );
-        refresh();
+        markOneRead();
       } catch {
         // Non-blocking
       }

@@ -18,13 +18,13 @@ import { notificationService } from '../../api/client';
 const countUnread = notificationService.countUnread as ReturnType<typeof vi.fn>;
 
 const Probe = () => {
-  const { unreadCount, unreadCapped, setUnread, refresh } = useUnreadCount();
+  const { unreadCount, unreadCapped, setUnread, markOneRead } = useUnreadCount();
   return (
     <>
       <span data-testid="count">{unreadCount}</span>
       <span data-testid="capped">{String(unreadCapped)}</span>
       <button onClick={() => setUnread(7, true)}>set</button>
-      <button onClick={() => void refresh()}>refresh</button>
+      <button onClick={markOneRead}>read one</button>
     </>
   );
 };
@@ -83,21 +83,29 @@ describe('UnreadCountContext', () => {
     expect(screen.getByTestId('count')).toHaveTextContent('4');
   });
 
-  it('takes a count from setUnread and from refresh', async () => {
+  it('takes a count from setUnread and lowers it with markOneRead', async () => {
     renderProbe();
     await flush();
     act(() => screen.getByText('set').click());
     expect(screen.getByTestId('count')).toHaveTextContent('7');
     expect(screen.getByTestId('capped')).toHaveTextContent('true');
 
-    countUnread.mockResolvedValue({ unread_count: 1 });
-    await act(async () => screen.getByText('refresh').click());
-    expect(screen.getByTestId('count')).toHaveTextContent('1');
-    expect(screen.getByTestId('capped')).toHaveTextContent('false');
+    act(() => screen.getByText('read one').click());
+    expect(screen.getByTestId('count')).toHaveTextContent('6');
+    expect(screen.getByTestId('capped')).toHaveTextContent('true');
+  });
+
+  it('does not add to a capped count', async () => {
+    countUnread.mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
+    renderProbe();
+    await flush();
+    act(() => wsCallback?.({ type: 'notification.new' }));
+    expect(screen.getByTestId('count')).toHaveTextContent('1000');
   });
 
   it('throws when used outside the provider', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Probe />)).toThrow(/UnreadCountProvider/);
+    spy.mockRestore();
   });
 });

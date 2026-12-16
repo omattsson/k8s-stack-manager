@@ -386,7 +386,7 @@ describe('Notifications Page', () => {
       expect(screen.queryByText(/\+\)/)).not.toBeInTheDocument();
     });
 
-    it('asks the server for the count when one notification is read', async () => {
+    it('keeps the "+" when one notification is read', async () => {
       listMock().mockResolvedValue({
         notifications: mockNotifications,
         total: 1000,
@@ -402,14 +402,9 @@ describe('Notifications Page', () => {
       );
 
       await screen.findByRole('button', { name: 'Unread (1000+)' });
-      (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        unread_count: 1000,
-        unread_count_capped: true,
-      });
       await user.click(screen.getByText(mockNotifications[0].title));
 
-      await waitFor(() => expect(notificationService.countUnread).toHaveBeenCalledTimes(2));
-      expect(screen.getByRole('button', { name: 'Unread (1000+)' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Unread (999+)' })).toBeInTheDocument();
     });
 
     it('shows the exact unread count without unread_count_capped', async () => {

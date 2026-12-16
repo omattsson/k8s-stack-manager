@@ -35,7 +35,7 @@ const NotificationCenter = () => {
   const navigate = useNavigate();
   const { showInfo } = useNotification();
   const { user } = useAuth();
-  const { unreadCount, refresh, setUnread } = useUnreadCount();
+  const { unreadCount, setUnread, markOneRead } = useUnreadCount();
 
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -79,8 +79,7 @@ const NotificationCenter = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
         );
-        // Ask the server: a decrement here could lose a notification.new that came during the request.
-        refresh();
+        markOneRead();
       } catch {
         // Non-blocking
       }
