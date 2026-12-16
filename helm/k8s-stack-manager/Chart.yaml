@@ -2,8 +2,8 @@ apiVersion: v2
 name: k8s-stack-manager
 description: Self-service environments for multi-service Helm applications on your own Kubernetes clusters (web UI, API, MySQL)
 type: application
-version: 0.17.0
-appVersion: "0.18.0"
+version: 0.18.0
+appVersion: "0.19.0"
 keywords:
   - kubernetes
   - helm
@@ -28,19 +28,23 @@ annotations:
   artifacthub.io/category: integration-delivery
   artifacthub.io/changes: |
     - kind: added
-      description: The audit log records sign-in events (login, failed login with the reason, OIDC login, logout, refresh token reuse), the request context of each entry (client IP, request ID, trace ID, auth method, API key ID), the changed fields of an update and the entity name. Secret fields are redacted.
+      description: Teams group stacks, definitions and templates. An admin creates teams and manages their members on the Teams page. The stack, definition and template lists filter by team and show team badges. The create, clone, quick deploy, instantiate and template forms have a Team field. Teams give no access rights.
     - kind: added
-      description: The Audit Log page filters by username, links each entity and shows the context and the changes of an entry. The instance, definition and template pages have an Audit history section.
+      description: backup.enabled runs a scheduled database backup (CronJob) and a backup before each upgrade (pre-upgrade Job) to a PVC. docs/backup-restore.md describes the restore.
     - kind: added
-      description: backend.audit.stdout (AUDIT_LOG_STDOUT) also writes each audit entry as one JSON line on stdout, for a SIEM. The metric audit.write_failed_total counts entries that the database did not store.
+      description: The stack list has All, Mine, Following, Favorites and My team scope chips.
     - kind: added
-      description: extraObjects renders extra manifests with the release, for example Helm hook Jobs.
+      description: The template function imageDigest renders the digest of an image in values.
     - kind: changed
-      description: Database migration 68 adds six nullable columns and two indexes to audit_logs. Old rows keep NULL in the new columns.
+      description: Database migrations 69 (image digests in deployment logs), 70 (teams and team_members) and 71 (nullable team_id on stack instances, definitions and templates). Old rows keep a NULL team.
+    - kind: fixed
+      description: Writes of a stack instance change only the targeted fields, so a parallel write no longer overwrites another change.
+    - kind: fixed
+      description: The audit log date filter accepts plain dates, and the frontend decodes the JWT payload as UTF-8.
     - kind: security
-      description: The backend is built with Go 1.27.4 (GO-2026-6859 in net/http).
+      description: The backend is built with Go 1.27.5 and golang.org/x/net 0.64.0 (new govulncheck findings).
     - kind: changed
-      description: Dependency updates (golang.org/x/crypto 0.59.0, golang.org/x/oauth2 0.38.0, golang.org/x/sync 0.25.0, axios 1.21.1).
+      description: Dependency updates (Go and npm packages, alpine 3.25).
   artifacthub.io/license: MIT
   artifacthub.io/links: |
     - name: Documentation
@@ -51,9 +55,9 @@ annotations:
       url: https://github.com/omattsson/stackctl
   artifacthub.io/images: |
     - name: backend
-      image: ghcr.io/omattsson/k8s-stack-manager/backend:0.18.0
+      image: ghcr.io/omattsson/k8s-stack-manager/backend:0.19.0
     - name: frontend
-      image: ghcr.io/omattsson/k8s-stack-manager/frontend:0.18.0
+      image: ghcr.io/omattsson/k8s-stack-manager/frontend:0.19.0
     - name: mysql
       image: mysql:8.4.13
   artifacthub.io/screenshots: |
