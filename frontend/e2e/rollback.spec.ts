@@ -278,7 +278,7 @@ test.describe('Rollback', () => {
     // The rejected rollback is pinned as the last failure. Open it in the
     // list: it shows the reason of the hook.
     await expect(page.getByRole('list', { name: 'Pinned operations' }).getByText('Last failure', { exact: true })).toBeVisible();
-    await page.getByRole('list', { name: 'Operations', exact: true }).getByRole('button', { name: /rollback\s*error/i }).click();
+    await page.getByRole('list', { name: 'Operations', exact: true }).getByRole('button', { name: /rollback\s*failed/i }).click();
     await expect(page.getByTestId(`deploy-log-output-${inst.id}-r1`)).toContainText(`Error: ${REJECT_REASON}`);
   });
 

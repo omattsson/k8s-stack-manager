@@ -1,0 +1,18 @@
+import type { ReactNode } from 'react';
+import { TableContainer } from '@mui/material';
+import { scrollBoxFocusSx } from '../../utils/visuallyHidden';
+
+interface TableScrollBoxProps {
+  /** The name of the table, for the region. */
+  label: string;
+  children: ReactNode;
+}
+
+/** Scrolls a wide table sideways inside its own box; a Tab stop so keyboard users can scroll it. */
+const TableScrollBox = ({ label, children }: TableScrollBoxProps) => (
+  <TableContainer tabIndex={0} role="region" aria-label={label} sx={{ maxWidth: '100%', ...scrollBoxFocusSx }}>
+    {children}
+  </TableContainer>
+);
+
+export default TableScrollBox;

@@ -148,12 +148,12 @@ test.describe('Accessibility: colour contrast and lists', () => {
       visible: (page) => page.getByRole('button', { name: 'Rollback', exact: true }),
       hover: true,
     },
-    { name: 'error: status chip', status: 'error', errorMessage: 'Forced error message', visible: statusChip('error') },
-    { name: 'partial: status chip', status: 'partial', errorMessage: 'Forced partial message', visible: statusChip('partial') },
+    { name: 'error: status chip', status: 'error', errorMessage: 'Forced error message', visible: statusChip('Failed') },
+    { name: 'partial: status chip', status: 'partial', errorMessage: 'Forced partial message', visible: statusChip('Partly running') },
     // The lifecycle alert of stopping and cleaning shows a spinner on purpose.
-    { name: 'stopping: status chip', status: 'stopping', progressbars: 1, visible: statusChip('stopping') },
-    { name: 'deploying: status chip', status: 'deploying', visible: statusChip('deploying') },
-    { name: 'cleaning: status chip', status: 'cleaning', progressbars: 1, visible: statusChip('cleaning') },
+    { name: 'stopping: status chip', status: 'stopping', progressbars: 1, visible: statusChip('Stopping') },
+    { name: 'deploying: status chip', status: 'deploying', visible: statusChip('Deploying') },
+    { name: 'cleaning: status chip', status: 'cleaning', progressbars: 1, visible: statusChip('Cleaning') },
     {
       name: 'stopped by the TTL: Expired chip',
       status: 'stopped',

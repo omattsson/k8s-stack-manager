@@ -43,7 +43,7 @@ import StopIcon from '@mui/icons-material/Stop';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import StatusBadge from '../../components/StatusBadge';
+import StatusChip from '../../components/StatusChip';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
 import DashboardWidgets from './widgets/DashboardWidgets';
@@ -206,7 +206,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <StatusBadge status={instance.status} />
+          <StatusChip status={instance.status} />
           {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing') && k8sHealth && (
             <PodHealthIcon status={k8sHealth} />
           )}

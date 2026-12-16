@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { instanceService } from '../../api/client';
+import StatusChip, { statusWord } from '../StatusChip';
 import type { DeploymentLog, DeployLogFilters } from '../../types';
 import type { DeployHistory } from '../../hooks/useDeployHistory';
 import { liveLogLines } from '../../utils/liveLogLines';
@@ -56,17 +57,6 @@ const STATUS_OPTIONS: { value: '' | DeploymentLog['status']; label: string }[] =
   { value: 'partial', label: 'Partial' },
   { value: 'error', label: 'Failed' },
 ];
-
-const statusColor = (status: string): 'success' | 'warning' | 'error' | 'info' | 'default' => {
-  switch (status) {
-    case 'success': return 'success';
-    // Same color as the instance status "partial" (StatusBadge).
-    case 'partial': return 'warning';
-    case 'error': return 'error';
-    case 'running': return 'info';
-    default: return 'default';
-  }
-};
 
 const actionColor = (action: string): 'primary' | 'warning' | 'error' | 'info' => {
   switch (action) {
@@ -273,7 +263,7 @@ const HistoryRow = ({
   const name = [
     pin?.label.toLowerCase(),
     ago,
-    `${log.action} ${log.status}`,
+    `${log.action} ${statusWord(log.status, 'deploy').toLowerCase()}`,
     showCurrent ? 'current' : undefined,
     isLive ? 'live' : undefined,
     log.branch,
@@ -307,7 +297,7 @@ const HistoryRow = ({
             <Typography variant="body2" color="text.secondary" sx={{ minWidth: { sm: 64 } }}>{ago}</Typography>
           </Tooltip>{' '}
           <Chip label={log.action} size="small" color={actionColor(log.action)} variant="outlined" />{' '}
-          <Chip label={log.status} size="small" color={statusColor(log.status)} />{' '}
+          <StatusChip kind="deploy" status={log.status} />{' '}
           {showCurrent && <Chip label="current" size="small" color="success" variant="outlined" />}{' '}
           {isLive && <Chip label="LIVE" size="small" color="info" variant="filled" sx={liveChipSx} />}{' '}
           {log.branch && (
@@ -338,7 +328,7 @@ const HistoryRow = ({
         <Box
           id={panelId}
           role="region"
-          aria-label={`Output of ${log.action} ${log.status}, ${absolute}`}
+          aria-label={`Output of ${log.action} ${statusWord(log.status, 'deploy').toLowerCase()}, ${absolute}`}
           data-testid={`${prefix}-output-${log.id}`}
           sx={{ borderLeft: 2, borderColor: 'divider', ml: 1, mb: 1 }}
         >

@@ -1,0 +1,60 @@
+import { Chip } from '@mui/material';
+import type { DesignTokens } from '../../theme/palette';
+
+type Tone = 'ok' | 'error' | 'warning' | 'info' | 'neutral';
+
+const TONE_COLORS: Record<Tone, [keyof DesignTokens, keyof DesignTokens]> = {
+  ok: ['okInk', 'okBg'],
+  error: ['errInk', 'errBg'],
+  warning: ['warnInk', 'warnBg'],
+  info: ['infoInk', 'infoBg'],
+  neutral: ['ink2', 'neutralBg'],
+};
+
+const STACK: Record<string, [string, Tone]> = {
+  draft: ['Draft', 'neutral'],
+  deploying: ['Deploying', 'info'],
+  stabilizing: ['Stabilizing', 'info'],
+  running: ['Running', 'ok'],
+  partial: ['Partly running', 'warning'],
+  error: ['Failed', 'error'],
+  stopping: ['Stopping', 'info'],
+  stopped: ['Stopped', 'neutral'],
+  cleaning: ['Cleaning', 'info'],
+};
+
+// A deploy log "running" is still in progress, so it is info, not ok.
+const DEPLOY: Record<string, [string, Tone]> = {
+  running: ['Running', 'info'],
+  success: ['Success', 'ok'],
+  partial: ['Partial', 'warning'],
+  error: ['Failed', 'error'],
+};
+
+interface StatusChipProps {
+  status: string;
+  kind?: 'stack' | 'deploy';
+}
+
+const lookup = (status: string, kind: StatusChipProps['kind']): [string, Tone] => {
+  const map = kind === 'deploy' ? DEPLOY : STACK;
+  return Object.prototype.hasOwnProperty.call(map, status) ? map[status] : [status, 'neutral'];
+};
+
+/** The visible word of a status, for accessible names that repeat the chip text (WCAG 2.5.3). */
+export const statusWord = (status: string, kind: StatusChipProps['kind'] = 'stack') => lookup(status, kind)[0];
+
+const StatusChip = ({ status, kind = 'stack' }: StatusChipProps) => {
+  const [word, tone] = lookup(status, kind);
+  const [ink, bg] = TONE_COLORS[tone];
+  return (
+    <Chip
+      label={word}
+      size="small"
+      data-tone={tone}
+      sx={{ color: (t) => t.palette.tokens[ink], bgcolor: (t) => t.palette.tokens[bg], fontWeight: 500 }}
+    />
+  );
+};
+
+export default StatusChip;
