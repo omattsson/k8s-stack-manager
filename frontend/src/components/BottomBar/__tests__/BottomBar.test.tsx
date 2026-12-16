@@ -98,14 +98,48 @@ describe('BottomBar', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps scroll-padding-bottom while another bar still shows', () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+  it('keeps the padding of the tallest bar that still shows', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('aria-label') === 'Bulk actions' ? 96 : 64;
+    });
     const first = render(<BottomBar label="Bulk actions" summary="2 selected" actions={others} />);
     const second = render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} />);
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('96px');
     second.unmount();
-    expect(document.documentElement.style.scrollPaddingBottom).toBe('64px');
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('96px');
     first.unmount();
     expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+  });
+
+  it('scrolls a focused field that the new bar covers into view, without moving focus', () => {
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.focus();
+    const scroll = vi.fn();
+    field.scrollIntoView = scroll;
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue({ top: 760, bottom: 790 } as DOMRect);
+    const { unmount } = render(<BottomBar label="Unsaved changes" summary="1 change" mainAction={save} />);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(field).toHaveFocus();
+    unmount();
+    field.remove();
+  });
+
+  it('leaves a focused field alone when the bar does not cover it', () => {
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.focus();
+    const scroll = vi.fn();
+    field.scrollIntoView = scroll;
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 130 } as DOMRect);
+    const { unmount } = render(<BottomBar label="Unsaved changes" summary="1 change" mainAction={save} />);
+    expect(scroll).not.toHaveBeenCalled();
+    unmount();
+    field.remove();
   });
 
   it('tells a screen reader whether the More menu is open', async () => {

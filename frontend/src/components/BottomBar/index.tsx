@@ -1,8 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Menu, MenuItem, Typography, useMediaQuery, useTheme } from '@mui/material';
 
-// Bars on the page; the last one to unmount clears the scroll padding.
-let mountedBars = 0;
+// Heights of the bars on the page; the scroll padding is the tallest one.
+const barHeights = new Map<HTMLElement, number>();
+const applyScrollPadding = () => {
+  const tallest = Math.max(0, ...barHeights.values());
+  document.documentElement.style.scrollPaddingBottom = barHeights.size ? `${tallest}px` : '';
+};
 
 interface BarAction {
   label: string;
@@ -39,15 +43,24 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => { document.documentElement.style.scrollPaddingBottom = `${el.offsetHeight}px`; };
+    const measure = () => {
+      const height = el.offsetHeight;
+      barHeights.set(el, height);
+      applyScrollPadding();
+      // The padding only acts on later scrolls: bring an already focused control out from under the bar.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && !el.contains(active)
+        && active.getBoundingClientRect().bottom > window.innerHeight - height) {
+        active.scrollIntoView({ block: 'nearest' });
+      }
+    };
     measure();
-    mountedBars += 1;
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     observer?.observe(el);
     return () => {
       observer?.disconnect();
-      mountedBars -= 1;
-      if (mountedBars === 0) document.documentElement.style.scrollPaddingBottom = '';
+      barHeights.delete(el);
+      applyScrollPadding();
     };
   }, []);
 
