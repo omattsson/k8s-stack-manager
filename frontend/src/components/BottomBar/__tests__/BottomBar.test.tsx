@@ -1,0 +1,97 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ThemeProvider, getContrastRatio } from '@mui/material/styles';
+import BottomBar from '../index';
+import { createAppTheme } from '../../../theme';
+
+const save = { label: 'Save and deploy', onClick: vi.fn() };
+const others = [{ label: 'Discard', onClick: vi.fn() }, { label: 'Save', onClick: vi.fn() }];
+
+const phone = () => {
+  // MUI useMediaQuery(theme.breakpoints.down('md')) asks for max-width.
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('max-width'),
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia;
+  return () => { window.matchMedia = original; };
+};
+
+describe('BottomBar', () => {
+  afterEach(() => { vi.clearAllMocks(); vi.restoreAllMocks(); });
+
+  it('is a named region with the summary, the warning and every action, main action last', async () => {
+    render(
+      <BottomBar label="Unsaved changes" summary="3 changes" warning="Deploy restarts 2 pods" mainAction={save} actions={others} />,
+    );
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(bar).toHaveTextContent('3 changes');
+    expect(bar).toHaveTextContent('Deploy restarts 2 pods');
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Discard', 'Save', 'Save and deploy']);
+    await userEvent.click(within(bar).getByRole('button', { name: 'Save' }));
+    expect(others[1].onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('works with only a main action (create) and only actions (bulk)', () => {
+    const { unmount } = render(<BottomBar label="New stack" summary="Ready to create" mainAction={{ label: 'Create stack', onClick: vi.fn() }} />);
+    expect(screen.getByRole('button', { name: 'Create stack' })).toBeInTheDocument();
+    unmount();
+    render(<BottomBar label="Bulk actions" summary="4 selected" actions={[{ label: 'Delete', onClick: vi.fn() }]} />);
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('on a phone, keeps the summary and the main action, and moves the other actions into More', async () => {
+    const restore = phone();
+    try {
+      render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} actions={others} />);
+      const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+      expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['More', 'Save and deploy']);
+      await userEvent.click(within(bar).getByRole('button', { name: 'More' }));
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Discard' }));
+      expect(others[0].onClick).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('comes after the page content in the Tab order', async () => {
+    render(
+      <>
+        <button type="button">Last row</button>
+        <BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} actions={others} />
+      </>,
+    );
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Last row' })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Discard' })).toHaveFocus();
+  });
+
+  it('sets scroll-padding-bottom to its height while it shows, so it never hides a focused control', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64);
+    const { unmount } = render(<BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} />);
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('64px');
+    unmount();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+  });
+
+  it.each(['light', 'dark'] as const)('reaches 4.5:1 for the summary and the warning in %s mode', (mode) => {
+    render(
+      <ThemeProvider theme={createAppTheme(mode)}>
+        <BottomBar label="Unsaved changes" summary="3 changes" warning="Deploy restarts 2 pods" mainAction={save} />
+      </ThemeProvider>,
+    );
+    const bg = window.getComputedStyle(screen.getByRole('region', { name: 'Unsaved changes' })).backgroundColor;
+    for (const text of ['3 changes', 'Deploy restarts 2 pods']) {
+      const color = window.getComputedStyle(screen.getByText(text)).color;
+      expect(getContrastRatio(color, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
