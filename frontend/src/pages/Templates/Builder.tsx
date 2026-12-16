@@ -24,6 +24,8 @@ import { describeApiError } from '../../utils/apiError';
 import LoadingState from '../../components/LoadingState';
 import { SAVED_AS_DRAFT_MESSAGE } from '../../utils/templateVersion';
 import PublishDialog from './PublishDialog';
+import TeamSelect from '../../components/TeamSelect';
+import { useTeams } from '../../hooks/useTeams';
 
 const CATEGORIES = ['Web', 'API', 'Data', 'Infrastructure', 'Other'];
 
@@ -71,6 +73,11 @@ const Builder = () => {
   const [defaultBranch, setDefaultBranch] = useState('master');
   const [isPublished, setIsPublished] = useState(false);
   const [publishedVersion, setPublishedVersion] = useState<string | null>(null);
+  const { teams, showTeam } = useTeams({ mine: false });
+  const [storedTeamId, setStoredTeamId] = useState('');
+  // null: the user has not picked a team. The field shows the stored team.
+  const [teamChoice, setTeamChoice] = useState<string | null>(null);
+  const teamValue = teamChoice ?? storedTeamId;
   const [publishTarget, setPublishTarget] = useState<StackTemplate | null>(null);
   /** IDs of saved charts the user removed; deleted on the server at save. */
   const [removedChartIds, setRemovedChartIds] = useState<string[]>([]);
@@ -105,6 +112,7 @@ const Builder = () => {
         setVersion(data.version);
         setDefaultBranch(data.default_branch);
         setIsPublished(data.is_published);
+        setStoredTeamId(data.team_id ?? '');
         setPublishedVersion(data.published_version ?? null);
         if (data.charts) {
           storedValues.current = Object.fromEntries(
@@ -166,6 +174,7 @@ const Builder = () => {
         category: categoryVal,
         version,
         default_branch: defaultBranch,
+        ...(showTeam && teamChoice !== null && teamChoice !== storedTeamId ? { team_id: teamChoice } : {}),
       };
 
       const chartPayload = (chart: ChartFormData) => ({
@@ -292,6 +301,7 @@ const Builder = () => {
             <TextField label="Version" value={version} onChange={(e) => setVersion(e.target.value)} sx={{ minWidth: { sm: 150 } }} />
             <TextField label="Default Branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} sx={{ minWidth: { sm: 150 } }} />
           </Box>
+          {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
           {hasRelease && (
             <Alert severity="info">
               {publishedVersion

@@ -24,6 +24,10 @@ vi.mock('../../../api/client', () => ({
     deleteChart: vi.fn(),
     publish: vi.fn(),
   },
+  teamService: {
+    list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 const mockShowInfo = vi.fn();
@@ -74,7 +78,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   return { default: MockYamlEditor };
 });
 
-import { templateService } from '../../../api/client';
+import { templateService, teamService } from '../../../api/client';
 
 describe('Templates Builder', () => {
   afterEach(() => {
@@ -608,6 +612,102 @@ describe('Templates Builder', () => {
       expect(templateService.deleteChart).toHaveBeenCalledWith('t1', 'n1');
       expect(templateService.updateChart).not.toHaveBeenCalled();
       expect(templateService.addChart).toHaveBeenLastCalledWith('t1', expect.objectContaining({ chart_name: 'b' }));
+    });
+  });
+  describe('Team field (#120)', () => {
+    const team = (id: string, name: string) => ({ id, name, description: '', created_at: '', updated_at: '' });
+    const alpha = team('t-alpha', 'Alpha');
+    const beta = team('t-beta', 'Beta');
+    const mockList = teamService.list as ReturnType<typeof vi.fn>;
+    const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
+    const pick = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
+      await user.click(teamBox());
+      await user.click(screen.getByRole('option', { name: option }));
+    };
+    const save = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /save template/i }));
+
+    const setupCreate = async (teams: unknown[] = [alpha, beta]) => {
+      mockList.mockResolvedValue(teams);
+      (templateService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'new-t', name: 'T' });
+      render(
+        <MemoryRouter initialEntries={['/templates/new']}>
+          <Routes>
+            <Route path="/templates/new" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await userEvent.type(screen.getByRole('textbox', { name: /^name$/i }), 'T');
+    };
+
+    const setupEdit = async (teamId?: string) => {
+      mockList.mockResolvedValue([alpha, beta]);
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 't1', name: 'T', description: '', category: 'Web', version: '1.0.0', default_branch: 'main',
+        is_published: false, charts: [], team_id: teamId,
+      });
+      (templateService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', name: 'T' });
+      render(
+        <MemoryRouter initialEntries={['/templates/t1/edit']}>
+          <Routes>
+            <Route path="/templates/:id/edit" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByText('Edit Template');
+    };
+
+    it('creates a template with the chosen team', async () => {
+      const user = userEvent.setup();
+      await setupCreate();
+      await waitFor(() => expect(teamBox()).toBeInTheDocument());
+      await pick(user, 'Beta');
+      await save(user);
+      await waitFor(() => expect(templateService.create).toHaveBeenCalledTimes(1));
+      expect((templateService.create as ReturnType<typeof vi.fn>).mock.calls[0][0].team_id).toBe('t-beta');
+    });
+
+    it('creates a template without a team when none is chosen', async () => {
+      const user = userEvent.setup();
+      await setupCreate();
+      await waitFor(() => expect(teamBox()).toBeInTheDocument());
+      await save(user);
+      await waitFor(() => expect(templateService.create).toHaveBeenCalledTimes(1));
+      expect((templateService.create as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty('team_id');
+    });
+
+    it('hides the field when no team exists', async () => {
+      await setupCreate([]);
+      await waitFor(() => expect(mockList).toHaveBeenCalled());
+      expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
+    });
+
+    it('shows the stored team on edit and leaves it out of an unchanged save', async () => {
+      const user = userEvent.setup();
+      await setupEdit('t-alpha');
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      await save(user);
+      await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
+      expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toHaveProperty('team_id');
+    });
+
+    it('sends the new team on edit', async () => {
+      const user = userEvent.setup();
+      await setupEdit('t-alpha');
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      await pick(user, 'Beta');
+      await save(user);
+      await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
+      expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1].team_id).toBe('t-beta');
+    });
+
+    it('sends an empty team_id to remove the team on edit', async () => {
+      const user = userEvent.setup();
+      await setupEdit('t-alpha');
+      await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      await pick(user, 'No team');
+      await save(user);
+      await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
+      expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1].team_id).toBe('');
     });
   });
 });
