@@ -47,11 +47,11 @@ const smallTargets = (page: Page) =>
         if (r.width < min || r.height < min) out.push(describe(el, r));
       }
     };
-    const controls = 'button, [role=button]:not(.MuiChip-root), [role=tab], [role=combobox], .MuiInputBase-root';
+    // Clickable chips stay small: 24 px or more meets WCAG 2.2 AA (2.5.8).
+    const controls = 'button, [role=button]:not(.MuiChip-root), [role=tab], [role=combobox], .MuiInputBase-root, .MuiCheckbox-root';
     check(['main', 'header', 'nav'].map((s) => controls.split(', ').map((c) => `${s} ${c}`).join(', ')).join(', '), 44);
     // Breadcrumb and other page links are left to the page issues (#824-#842).
     check('header a, nav[aria-label="Main navigation"] a', 44);
-    check('main .MuiCheckbox-root svg', 22);
     return out;
   });
 

@@ -128,15 +128,21 @@ describe('44 px targets below md (#823)', () => {
       Record<string, Record<string, unknown>> | undefined;
   };
 
-  it.each(['MuiButton', 'MuiToggleButton', 'MuiMenuItem', 'MuiListItemButton', 'MuiInputBase'])(
+  it.each(['MuiButton', 'MuiToggleButton', 'MuiListItemButton', 'MuiInputBase'])(
     '%s is at least 44 px high',
     (name) => {
       expect(style(name)?.[phone]).toEqual(expect.objectContaining({ minHeight: 44 }));
     },
   );
 
-  it('MuiIconButton is at least 44 x 44 px', () => {
-    expect(style('MuiIconButton')?.[phone]).toEqual(expect.objectContaining({ minHeight: 44, minWidth: 44 }));
+  it('MuiMenuItem is at least 44 px high from sm to md (MUI gives 48 px below sm)', () => {
+    expect(style('MuiMenuItem')?.[theme.breakpoints.between('sm', 'md')]).toEqual({ minHeight: 44 });
+  });
+
+  it('MuiIconButton is at least 44 x 44 px, except the Autocomplete buttons', () => {
+    expect(style('MuiIconButton')?.[phone]).toEqual({
+      '&:not(.MuiAutocomplete-clearIndicator):not(.MuiAutocomplete-popupIndicator)': { minHeight: 44, minWidth: 44 },
+    });
   });
 
   it('centres the label of a small field in the taller field', () => {
@@ -145,9 +151,11 @@ describe('44 px targets below md (#823)', () => {
     );
   });
 
-  it('draws a small checkbox icon at 22 px', () => {
-    expect(style('MuiCheckbox', 'sizeSmall')?.[phone]).toEqual(
-      expect.objectContaining({ '& .MuiSvgIcon-root': { fontSize: '1.375rem' } }),
-    );
+  it('pads a checkbox to 44 px and draws a small one at 22 px', () => {
+    expect(style('MuiCheckbox')?.[phone]).toEqual({ padding: 10 });
+    expect(style('MuiCheckbox', 'sizeSmall')?.[phone]).toEqual({
+      padding: 11,
+      '& .MuiSvgIcon-root': { fontSize: '1.375rem' },
+    });
   });
 });

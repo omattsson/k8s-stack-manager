@@ -201,13 +201,19 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
           '&.Mui-focusVisible, &:focus-visible': {
             outlineOffset: -2,
           },
-          ...phoneTarget(theme),
+          // Below sm, MUI already gives 48 px.
+          [theme.breakpoints.between('sm', 'md')]: { minHeight: 44 },
         }),
       },
     },
     MuiIconButton: {
       styleOverrides: {
-        root: ({ theme }) => phoneTarget(theme, { minWidth: 44 }),
+        // Not the Autocomplete clear and open buttons: the field keeps room for their own size only.
+        root: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: {
+            '&:not(.MuiAutocomplete-clearIndicator):not(.MuiAutocomplete-popupIndicator)': { minHeight: 44, minWidth: 44 },
+          },
+        }),
       },
     },
     // Only the select box opens the menu, not the field around it. Padding keeps the
@@ -216,9 +222,9 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
       styleOverrides: {
         select: ({ theme }) => ({
           [theme.breakpoints.down('md')]: {
-            '&.MuiSelect-select': {
-              boxSizing: 'border-box',
-              minHeight: 44,
+            '&.MuiSelect-select': { boxSizing: 'border-box', minHeight: 44 },
+            // A medium select is 56 px already; only the small and the pagination select grow.
+            '&.MuiSelect-select.MuiInputBase-inputSizeSmall, &.MuiSelect-select.MuiTablePagination-select': {
               paddingTop: 'calc((44px - 1.4375em) / 2)',
               paddingBottom: 'calc((44px - 1.4375em) / 2)',
             },
@@ -236,11 +242,15 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         }),
       },
     },
-    // The padding stays as the space around the box; the box itself is 22 px.
+    // Padding brings the box (24 px, small 22 px) to a 44 px target.
     MuiCheckbox: {
       styleOverrides: {
+        root: ({ theme }) => ({
+          [theme.breakpoints.down('md')]: { padding: 10 },
+        }),
         sizeSmall: ({ theme }) => ({
           [theme.breakpoints.down('md')]: {
+            padding: 11,
             '& .MuiSvgIcon-root': { fontSize: '1.375rem' },
           },
         }),
@@ -293,7 +303,7 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
           '&:focus-visible': {
             outline: '2px solid',
             outlineColor: theme.palette.primary.main,
-            // Inside the box: at 44 px (below md) it fills the row, which clips what is outside.
+            // Inside the box, so the pagination row, which clips, cannot cut it off (44 px high below md).
             outlineOffset: -2,
           },
         }),
