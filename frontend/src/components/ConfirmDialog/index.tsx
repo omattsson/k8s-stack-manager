@@ -38,13 +38,17 @@ const ConfirmDialog = ({
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
   const [typed, setTyped] = useState('');
+  // Cleared when the dialog opens, also when it reopens before its exit transition ends.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setTyped('');
+  }
   return (
     <Dialog
       open={open}
       onClose={onCancel}
       fullScreen={fullScreen}
-      // Cleared after the exit, on every way of closing: a reopened dialog starts empty.
-      slotProps={{ transition: { onExited: () => setTyped('') } }}
       aria-labelledby={titleId}
       aria-describedby={messageId}
     >

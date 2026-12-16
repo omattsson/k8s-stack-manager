@@ -29,7 +29,13 @@ const PageHeader = ({ title, description, breadcrumbs, actions }: PageHeaderProp
         )}
       </Breadcrumbs>
     ) : null}
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+    <Box
+      sx={{
+        display: 'flex', gap: 2, justifyContent: 'space-between',
+        // Below 900 px the actions go under the title.
+        flexDirection: { xs: 'column', md: 'row' }, alignItems: { xs: 'flex-start', md: 'center' },
+      }}
+    >
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
         {description && <Typography color="text.secondary" sx={{ mt: 0.5 }}>{description}</Typography>}

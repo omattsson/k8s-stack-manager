@@ -122,6 +122,20 @@ describe('BottomBar', () => {
     }
   });
 
+  it.each(['light', 'dark'] as const)('draws the focus ring in the bar text colour in %s mode', async (mode) => {
+    const theme = createAppTheme(mode);
+    render(
+      <ThemeProvider theme={theme}>
+        <BottomBar label="Unsaved changes" summary="3 changes" mainAction={save} actions={others} />
+      </ThemeProvider>,
+    );
+    await userEvent.tab();
+    const discard = screen.getByRole('button', { name: 'Discard' });
+    expect(discard).toHaveFocus();
+    expect(discard).toHaveClass('Mui-focusVisible');
+    expect(window.getComputedStyle(discard).outlineColor).toBe(window.getComputedStyle(screen.getByText('3 changes')).color);
+  });
+
   it.each(['light', 'dark'] as const)('reaches 4.5:1 for the summary and the warning in %s mode', (mode) => {
     render(
       <ThemeProvider theme={createAppTheme(mode)}>

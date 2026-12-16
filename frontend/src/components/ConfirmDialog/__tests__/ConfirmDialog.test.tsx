@@ -106,6 +106,16 @@ describe('ConfirmDialog', () => {
       expect(field()).toHaveValue('');
     });
 
+    it('clears the text when the dialog reopens before its exit ends', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<ConfirmDialog {...typed} />);
+      await user.type(field(), 'dev-east');
+      rerender(<ConfirmDialog {...typed} open={false} />);
+      rerender(<ConfirmDialog {...typed} open />);
+      expect(field()).toHaveValue('');
+      expect(confirm()).toBeDisabled();
+    });
+
     it('keeps the text while a confirm that leaves the dialog open runs', async () => {
       const user = userEvent.setup();
       render(<ConfirmDialog {...typed} />);

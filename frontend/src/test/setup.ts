@@ -13,11 +13,9 @@ vi.mock('@testing-library/react', async (importOriginal) => {
     const Inner = options?.wrapper as ComponentType<{ children: ReactNode }> | undefined;
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(ThemeProvider, { theme }, Inner ? createElement(Inner, null, children) : children);
-    // React runs effects twice only when StrictMode is the root, so a test's StrictMode stays outermost.
-    if (isValidElement<{ children: ReactNode }>(ui) && ui.type === StrictMode) {
-      return rtl.render(ui.props.children, { ...options, wrapper, reactStrictMode: true });
-    }
-    return rtl.render(ui, { ...options, wrapper });
+    // React runs effects twice only for a strict root. The test's own StrictMode stays in `ui`, so rerender keeps the tree.
+    const strictRoot = isValidElement(ui) && ui.type === StrictMode;
+    return rtl.render(ui, { ...options, wrapper, ...(strictRoot ? { reactStrictMode: true } : {}) });
   }) as typeof rtl.render;
   return { ...rtl, render };
 });

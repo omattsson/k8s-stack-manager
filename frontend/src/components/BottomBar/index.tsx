@@ -51,8 +51,11 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
     };
   }, []);
 
-  const outlinedSx = { color: 'inherit', borderColor: theme.palette.tokens.barLine };
+  // The theme's primary focus ring is under 3:1 on the bar.
+  const focusSx = { '&:focus-visible, &.Mui-focusVisible': { outlineColor: theme.palette.tokens.onBar } };
+  const outlinedSx = { color: 'inherit', borderColor: theme.palette.tokens.barLine, ...focusSx };
   const mainSx = {
+    ...focusSx,
     bgcolor: theme.palette.tokens.onBar,
     color: theme.palette.tokens.bar,
     '&:hover': { bgcolor: theme.palette.tokens.onDark2 },
