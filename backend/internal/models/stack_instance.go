@@ -48,13 +48,14 @@ type StackInstance struct {
 	// by itself after a crash of the deploying replica.
 	PostDeployHookUntil *time.Time `json:"-"`
 
+	// Only MarkCleanStart and ClearDeleteAfterClean write DeleteAfterClean
+	// (Update does not), so a concurrent Update cannot set or clear it. A
+	// failed clean and the recovery of an interrupted operation clear it. A
+	// plain clean does not start while it is set.
+
 	// DeleteAfterClean is true while a clean runs as the first step of a
-	// delete: the deploy manager deletes the row when the clean succeeds.
-	// Only MarkCleanStart and ClearDeleteAfterClean write it (Update does
-	// not), so a concurrent Update cannot set or clear it. A failed clean
-	// and the recovery of an interrupted operation clear it. A plain clean
-	// does not start while it is set.
-	DeleteAfterClean bool `json:"-" gorm:"not null;default:false"`
+	// delete. The stack is deleted when the clean succeeds.
+	DeleteAfterClean bool `json:"delete_after_clean,omitempty" gorm:"not null;default:false" readonly:"true"`
 
 	// ValuesDrift is computed, not stored. GET, PUT and POST .../extend on
 	// /stack-instances/{id} set it to true when the running values come from
