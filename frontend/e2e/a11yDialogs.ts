@@ -261,9 +261,20 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'instance: deploy preview',
-    setup: () => instancePage('draft'),
+    // Previous values make it a diff; a first deploy shows only the values (#755).
+    setup: () => instancePage('draft', {}, (p) => p.route(new RegExp(`/api/v1/stack-instances/${seed.instanceId}/deploy-preview$`), (route) => route.fulfill({ json: {
+      instance_id: seed.instanceId,
+      instance_name: seed.instanceName,
+      charts: [{ chart_name: 'app', previous_values: 'replicaCount: 1\n', pending_values: 'replicaCount: 2\n', has_changes: true }],
+    } }))),
     open: clickButton('Deploy'),
     checked: diffLineNumber,
+  },
+  {
+    name: 'instance: deploy preview, first deploy',
+    setup: () => instancePage('draft'),
+    open: clickButton('Deploy'),
+    checked: (dialog) => dialog.locator('pre').first(),
   },
   {
     name: 'instance: unsaved changes',

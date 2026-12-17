@@ -125,6 +125,37 @@ test.describe('Instance detail layout', () => {
     await expect(page.getByRole('tab', { name: 'e2e-layout-chart', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
   });
 
+  test('the deploy preview shows its column titles in full and fills the height at 1440x900 (#755)', async ({ page }) => {
+    const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
+    createdInstances.push(id);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page);
+    await page.route(new RegExp(`/api/v1/stack-instances/${id}/deploy-preview$`), (route) => route.fulfill({ json: {
+      instance_id: id,
+      instance_name: 'preview',
+      charts: [{
+        chart_name: 'e2e-layout-chart',
+        previous_values: 'replicaCount: 1\nimage: app:1\n',
+        pending_values: 'replicaCount: 2\nimage: app:1\n',
+        has_changes: true,
+      }],
+    } }));
+    await page.goto(`/stack-instances/${id}`);
+    await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Previous Values')).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.getByText('Pending Values')).toBeVisible();
+    const titles = dialog.locator('[class*="title-block"]');
+    await expect(titles).toHaveCount(2);
+    for (const title of await titles.all()) {
+      expect(await title.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    }
+    // The diff fills the dialog, even for a short diff: at least 60 % of the 900 px screen.
+    const panel = await dialog.getByRole('tabpanel').boundingBox();
+    expect(panel?.height ?? 0).toBeGreaterThanOrEqual(540);
+  });
+
   test('an error instance shows Cluster Resources but no Access URLs', async ({ page }) => {
     const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
     createdInstances.push(id);
@@ -162,7 +193,7 @@ test.describe('Instance detail layout', () => {
     await branch.fill('e2e-bar-branch');
     await page.keyboard.press('Enter');
     await bar.getByRole('button', { name: 'Save and deploy' }).click();
-    await expect(page.getByRole('dialog', { name: /^Review Changes/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('dialog', { name: /^First deploy/ })).toBeVisible({ timeout: 10_000 });
     await expect(bar).toHaveCount(0);
     const saved = await api.get(`${API_BASE}/api/v1/stack-instances/${id}`, { headers: auth(adminToken) });
     expect((await saved.json()).branch).toBe('e2e-bar-branch');

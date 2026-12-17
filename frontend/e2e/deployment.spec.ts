@@ -492,6 +492,7 @@ test.describe('Deployment UI', () => {
     // Confirm in the preview dialog.
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 5_000 });
+    await expect(dialog).toHaveAccessibleName(/^First deploy/);
     await dialog.getByRole('button', { name: 'Deploy' }).click();
 
     // Expect either a success snackbar or an error alert (if deployer not configured).
