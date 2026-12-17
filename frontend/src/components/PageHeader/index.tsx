@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Box, Breadcrumbs, Link as MuiLink, Typography } from '@mui/material';
 
-interface Crumb {
+export interface Crumb {
   label: string;
   /** Leave out for the current page. */
   to?: string;
@@ -16,19 +16,21 @@ interface PageHeaderProps {
   actions?: ReactNode;
 }
 
+export const PageBreadcrumbs = ({ items }: { items: Crumb[] }) => (
+  <Breadcrumbs aria-label="Breadcrumb" sx={{ mb: 1 }}>
+    {items.map((c, i) =>
+      c.to ? (
+        <MuiLink key={`${i}-${c.label}`} component={Link} to={c.to} underline="hover" color="inherit">{c.label}</MuiLink>
+      ) : (
+        <Typography key={`${i}-${c.label}`} color="text.primary" aria-current="page">{c.label}</Typography>
+      ),
+    )}
+  </Breadcrumbs>
+);
+
 const PageHeader = ({ title, description, breadcrumbs, actions }: PageHeaderProps) => (
   <Box component="header" sx={{ mb: 3 }}>
-    {breadcrumbs?.length ? (
-      <Breadcrumbs aria-label="Breadcrumb" sx={{ mb: 1 }}>
-        {breadcrumbs.map((c, i) =>
-          c.to ? (
-            <MuiLink key={`${i}-${c.label}`} component={Link} to={c.to} underline="hover" color="inherit">{c.label}</MuiLink>
-          ) : (
-            <Typography key={`${i}-${c.label}`} color="text.primary" aria-current="page">{c.label}</Typography>
-          ),
-        )}
-      </Breadcrumbs>
-    ) : null}
+    {breadcrumbs?.length ? <PageBreadcrumbs items={breadcrumbs} /> : null}
     <Box
       sx={{
         display: 'flex', gap: 2, justifyContent: 'space-between',

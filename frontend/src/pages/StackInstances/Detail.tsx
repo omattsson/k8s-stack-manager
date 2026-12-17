@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import { useDeployHistory, useRollbackTargets } from '../../hooks/useDeployHistory';
@@ -68,9 +68,13 @@ import { mergeInstanceUpdate, DELETE_BLOCKED_STATUSES } from '../../utils/instan
 import CloneDialog from './CloneDialog';
 import RollbackDialog from './RollbackDialog';
 import TeamBadge from '../../components/TeamBadge';
+import EntityLink from '../../components/EntityLink';
+import { PageBreadcrumbs } from '../../components/PageHeader';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
+
+const metaValueSx = { color: 'text.primary', fontWeight: 600 } as const;
 
 /** Marks a field with an unsaved change, next to the save bar summary (#755). */
 // The space keeps "<label> Edited" as the accessible name; a flex row drops it.
@@ -108,7 +112,9 @@ const Detail = () => {
   const [, setOverrides] = useState<ValueOverride[]>([]);
   const [branch, setBranch] = useState('');
   const [branchOverrides, setBranchOverrides] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Set on a click, so the second of two charts with one name stays reachable; else ?chart=<name> (#755).
+  const [pickedTab, setPickedTab] = useState<number | null>(null);
   const [editedOverrides, setEditedOverrides] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -512,6 +518,16 @@ const Detail = () => {
     if (!id) return;
     return subscribeInstance(id);
   }, [id, subscribeInstance]);
+
+  const activeTab = pickedTab ?? Math.max(0, charts.findIndex((c) => c.chart_name === searchParams.get('chart')));
+  const handleTabChange = (index: number) => {
+    setPickedTab(index);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('chart', charts[index].chart_name);
+      return next;
+    }, { replace: true });
+  };
 
   /**
    * Set the branch override of a chart in the page state. Save in the save bar stores
@@ -1004,13 +1020,15 @@ const Detail = () => {
   const LIFECYCLE_STEPS = ['draft', 'deploying', 'stabilizing', 'running'];
 
   /**
-   * Render the status lifecycle. For an error or a partial deploy the alert
-   * also shows the error message of the instance (for example the reason of
-   * a pre-deploy hook that denied the deploy).
+   * Render the status lifecycle, or null for draft and running: the status
+   * chip covers those (#755). For an error or a partial deploy the alert also
+   * shows the error message of the instance (for example the reason of a
+   * pre-deploy hook that denied the deploy).
    */
   const renderLifecycle = (status: string, errorMessage?: string) => {
+    if (status === 'draft' || status === 'running') return null;
     const activeStep = status === 'partial' ? LIFECYCLE_STEPS.indexOf('running') : LIFECYCLE_STEPS.indexOf(status);
-    const isInProgress = status === 'stopping' || status === 'cleaning';
+    const isInProgress = status === 'queued' || status === 'stopping' || status === 'cleaning';
     const isProblem = status === 'error' || status === 'partial';
     const showError = isProblem && !!errorMessage;
 
@@ -1083,8 +1101,11 @@ const Detail = () => {
   const discardAction = { label: 'Discard', onClick: handleDiscard, disabled: saving };
   const canDeployNow = canDeploy || canRedeploy;
 
+  const lifecycle = renderLifecycle(instance.status, instance.error_message);
+
   return (
     <Box>
+      <PageBreadcrumbs items={[{ label: 'Stacks', to: '/' }, { label: instance.name }]} />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {saveRefused && invalidOverrideMessage && (
         <Alert severity="error" sx={{ mb: 2 }} data-testid="save-refused-message">{invalidOverrideMessage}</Alert>
@@ -1116,38 +1137,43 @@ const Detail = () => {
                 <Chip label="Expired" color="error" size="small" />
               )}
             </Box>
-            <Typography variant="body2" color="text.secondary">
-              Namespace: {instance.namespace}
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="body2" color="text.secondary">
-                Owner: {instance.owner_username || instance.owner_id}
-              </Typography>
-              <TeamBadge teamName={instance.team_name} />
-            </Box>
-            {countdown && !countdown.isExpired && (
-              (instance.status === 'running' || instance.status === 'partial') ||
-              (hasFixedStopTime(instance) && instance.status !== 'stopped')
-            ) && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-                <Chip
-                  label={hasFixedStopTime(instance)
-                    ? `Stops at ${formatStopTime(instance.expires_at)}`
-                    : `Expires in ${countdown.remaining}`}
-                  size="small"
-                  color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
-                  icon={<AccessTimeIcon />}
-                />
-                {canModify && (
-                  <ExtendTtlMenu
-                    instanceId={instance.id}
-                    expiresAt={instance.expires_at}
-                    onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
-                    onError={setError}
-                  />
-                )}
+            <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 2.5, rowGap: 0.5, flexWrap: 'wrap', typography: 'body2', color: 'text.secondary' }}>
+              {instance.cluster_name && (
+                <span>Cluster <Box component="strong" sx={metaValueSx}>{instance.cluster_name}</Box></span>
+              )}
+              {/* The API omits the name when the definition is gone: no link to a deleted page. */}
+              {instance.definition_name && (
+                <span>Definition <EntityLink entityType="stack_definition" entityId={instance.stack_definition_id} entityName={instance.definition_name} /></span>
+              )}
+              <span>Namespace <Box component="code" sx={{ fontFamily: (t) => t.typography.fontFamilyMono, color: 'text.primary' }}>{instance.namespace}</Box></span>
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                <span>Owner <Box component="strong" sx={metaValueSx}>{instance.owner_username || instance.owner_id}</Box></span>
+                <TeamBadge teamName={instance.team_name} />
               </Box>
-            )}
+              {countdown && !countdown.isExpired && (
+                (instance.status === 'running' || instance.status === 'partial') ||
+                (hasFixedStopTime(instance) && instance.status !== 'stopped')
+              ) && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Chip
+                    label={hasFixedStopTime(instance)
+                      ? `Stops at ${formatStopTime(instance.expires_at)}`
+                      : `Expires in ${countdown.remaining}`}
+                    size="small"
+                    color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
+                    icon={<AccessTimeIcon />}
+                  />
+                  {canModify && (
+                    <ExtendTtlMenu
+                      instanceId={instance.id}
+                      expiresAt={instance.expires_at}
+                      onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
+                      onError={setError}
+                    />
+                  )}
+                </Box>
+              )}
+            </Box>
           </Box>
           <Box
             sx={{
@@ -1225,60 +1251,55 @@ const Detail = () => {
           </Alert>
         )}
 
-        <Divider sx={{ my: 2 }} />
+        {lifecycle && <><Divider sx={{ my: 2 }} />{lifecycle}</>}
+      </Paper>
 
-        {renderLifecycle(instance.status, instance.error_message)}
+      {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
+      {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
+        <AccessUrls
+          status={k8sStatus}
+          showPortForward={hasAtLeastRole(user?.role, 'devops')}
+          portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
+          execEnabled={needExecFlag && clusterAllowsExec}
+          instanceName={instance.name}
+          streamApiKeysAllowed={streamApiKeysAllowed}
+        />
+      )}
 
-        {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
-        {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
-          <AccessUrls
-            status={k8sStatus}
-            showPortForward={hasAtLeastRole(user?.role, 'devops')}
-            portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
-            execEnabled={needExecFlag && clusterAllowsExec}
-            instanceName={instance.name}
-            streamApiKeysAllowed={streamApiKeysAllowed}
-          />
-        )}
-
-        {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
-          <Box sx={{ mb: 2 }}>
-            <Typography variant="subtitle2" component="h2" gutterBottom>Cluster Resources</Typography>
-            <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
-          </Box>
-        )}
-
+      <Paper component="section" aria-labelledby="instance-settings-heading" sx={{ p: 3, mb: 3 }}>
+        <Typography variant="h6" component="h2" id="instance-settings-heading" sx={{ mb: 2 }}>Settings</Typography>
         {/* The fields have their own labels ("Branch", "TTL (Time to Live)"). */}
-        <Box sx={{ ...editedRowSx, mt: 1 }}>
-          <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
-            <BranchSelector
-              repoUrl={allRepoUrls}
-              value={branch}
-              onChange={setBranch}
-              disabled={!canModify}
-            />
+        <Box sx={{ ...editedRowSx, columnGap: 4 }}>
+          <Box sx={{ ...editedRowSx, flex: '1 1 300px' }}>
+            <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
+              <BranchSelector
+                repoUrl={allRepoUrls}
+                value={branch}
+                onChange={setBranch}
+                disabled={!canModify}
+              />
+            </Box>
+            {dirty.branch && <FieldEditedTag />}
           </Box>
-          {dirty.branch && <FieldEditedTag />}
-        </Box>
-
-        <Box sx={{ ...editedRowSx, mt: 2 }}>
-          <Box sx={expiryDirty ? editedFieldSx : undefined}>
-            <TtlSelector
-              value={ttlDraft ?? instance.ttl_minutes ?? 0}
-              onChange={setTtlDraft}
-              stopTime={stopDraft}
-              onStopTimeChange={setStopDraft}
-              acceptStopTime={savedStopTime}
-              disabled={saving || !canModify}
-            />
+          <Box sx={editedRowSx}>
+            <Box sx={expiryDirty ? editedFieldSx : undefined}>
+              <TtlSelector
+                value={ttlDraft ?? instance.ttl_minutes ?? 0}
+                onChange={setTtlDraft}
+                stopTime={stopDraft}
+                onStopTimeChange={setStopDraft}
+                acceptStopTime={savedStopTime}
+                disabled={saving || !canModify}
+              />
+            </Box>
+            {expiryDirty && <FieldEditedTag />}
           </Box>
-          {expiryDirty && <FieldEditedTag />}
         </Box>
       </Paper>
 
       {charts.length > 0 && (
         <Paper sx={{ mb: 3 }}>
-          <Tabs value={activeTab} onChange={(_e, v: number) => setActiveTab(v)} variant="scrollable">
+          <Tabs value={activeTab} onChange={(_e, v: number) => handleTabChange(v)} variant="scrollable">
             {charts.map((chart) => (
               <Tab
                 key={chart.id}
@@ -1362,6 +1383,13 @@ const Detail = () => {
 
       <InstanceQuotaSection key={`quota-${instance.id}`} instanceId={instance.id} />
 
+      {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
+        <Paper component="section" aria-labelledby="cluster-resources-heading" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" component="h2" id="cluster-resources-heading" gutterBottom>Cluster Resources</Typography>
+          <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
+        </Paper>
+      )}
+
       <DeploymentHistory
         key={id ?? instance.id}
         instanceId={id ?? instance.id}
@@ -1386,12 +1414,6 @@ const Detail = () => {
           {invalidOverrideMessage}
         </Alert>
       )}
-
-      <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        <Button variant="outlined" onClick={() => navigate('/')}>
-          Back to Dashboard
-        </Button>
-      </Box>
 
       {canModify && isDirty && (
         <BottomBar
