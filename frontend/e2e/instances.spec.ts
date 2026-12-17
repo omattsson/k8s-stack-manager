@@ -109,7 +109,8 @@ test.describe('Stack Instance Management', () => {
       timeout: 10_000,
     });
     await expect(page.getByText('Namespace:')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+    // The save bar shows only with unsaved changes (#755).
+    await expect(page.getByRole('region', { name: 'Page actions' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to Dashboard' })).toBeVisible();
     // Export, clone and delete are in the Actions menu.
     await page.getByRole('button', { name: 'Actions' }).click();
@@ -399,24 +400,22 @@ test.describe('Stack Instance Management', () => {
     const ttlSelect = page.getByLabel('TTL (Time to Live)');
     await expect(ttlSelect).toBeVisible();
 
-    // Open the dropdown and select a TTL preset (e.g., "8 hours")
+    // A preset is saved through the save bar. A draft gets its expiry from the deploy: no restart warning.
+    const bar = page.getByRole('region', { name: 'Page actions' });
     await ttlSelect.click();
     await page.getByRole('option', { name: '8 hours', exact: true }).click();
+    await expect(bar).toContainText('Unsaved changes: TTL');
+    await expect(bar).not.toContainText('Saving restarts the expiry');
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 10_000 });
+    await expect(ttlSelect).toHaveText('8 hours');
 
-    // Wait for the API call to complete — no error should appear
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
-
-    // Change to a different preset (24 hours) to confirm it remains interactive
-    await ttlSelect.click();
-    await page.getByRole('option', { name: '24 hours', exact: true }).click();
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
-
-    // Revert to "No expiry"
+    // Back to "No expiry": no restart warning.
     await ttlSelect.click();
     await page.getByRole('option', { name: 'No expiry' }).click();
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
+    await expect(bar).toContainText('Unsaved changes: TTL');
+    await expect(bar).not.toContainText('Saving restarts the expiry');
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 10_000 });
   });
 });

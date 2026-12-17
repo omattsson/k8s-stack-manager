@@ -309,7 +309,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - Do not send `expires_at` and `ttl_minutes` together (400). A later `ttl_minutes` replaces the stop time.
 - A deploy keeps the stop time. It is exact also for a draft. When the stop time has passed, a deploy gives 409 "The stop time has passed. Set a new stop time or a TTL."
 - The stack list and the instance page show "Stops at <time>". The TTL reaper stops the stack at that time, and the notification says "reached its stop time".
-- On the instance page, choose "Custom stop time", pick the time and click "Save stop time".
+- On the instance page, choose "Custom stop time", pick the time and click Save in the save bar.
 
 **Redeploy.** `POST /stack-instances/:id/deploy` also works for a `running` instance. It upgrades the releases with the current values. With a TTL, the expiry becomes now + `ttl_minutes`, unless the current expiry is later. A redeploy never makes the expiry earlier.
 

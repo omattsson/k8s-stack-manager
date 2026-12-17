@@ -93,4 +93,34 @@ test.describe('Instance detail layout', () => {
     await expect(page.getByText('Cluster Status:', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Access URLs', { exact: true })).toHaveCount(0);
   });
+
+  test('the save bar shows on an edit, Discard hides it, and Save and deploy opens the preview (#755)', async ({ page }) => {
+    const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
+    createdInstances.push(id);
+    await loginAsAdmin(page);
+    await page.goto(`/stack-instances/${id}`);
+
+    const branch = page.getByRole('combobox', { name: /^Branch/ }).first();
+    const bar = page.getByRole('region', { name: 'Page actions' });
+    await expect(branch).toHaveValue('main', { timeout: 10_000 });
+    await expect(bar).toHaveCount(0);
+
+    await branch.fill('e2e-bar-branch');
+    await page.keyboard.press('Enter');
+    await expect(bar).toContainText('Unsaved changes: branch');
+    await expect(page.getByText('Edited', { exact: true })).toHaveCount(1);
+
+    await bar.getByRole('button', { name: 'Discard' }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.getByText('Edited', { exact: true })).toHaveCount(0);
+    await expect(branch).toHaveValue('main');
+
+    await branch.fill('e2e-bar-branch');
+    await page.keyboard.press('Enter');
+    await bar.getByRole('button', { name: 'Save and deploy' }).click();
+    await expect(page.getByRole('dialog', { name: /^Review Changes/ })).toBeVisible({ timeout: 10_000 });
+    await expect(bar).toHaveCount(0);
+    const saved = await api.get(`${API_BASE}/api/v1/stack-instances/${id}`, { headers: auth(adminToken) });
+    expect((await saved.json()).branch).toBe('e2e-bar-branch');
+  });
 });
