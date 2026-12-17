@@ -417,7 +417,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const pickers = await screen.findAllByTestId('branch-selector');
     const instancePicker = pickers.find((p) => p.dataset.label === 'Branch');
@@ -435,7 +435,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'running' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // A message for another instance changes nothing.
@@ -474,11 +474,11 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByText(/stack-test/)).toBeInTheDocument();
     // Without owner_username the owner ID is shown.
-    expect(screen.getByText('Owner: user1')).toBeInTheDocument();
+    expect(screen.getByText('user1', { selector: 'strong' })).toBeInTheDocument();
   });
 
   it('loads the custom actions of the instance for the Actions menu', async () => {
@@ -493,15 +493,15 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Owner: owner-name')).toBeInTheDocument();
+      expect(screen.getByText('owner-name', { selector: 'strong' })).toBeInTheDocument();
     });
-    expect(screen.queryByText('Owner: user1')).not.toBeInTheDocument();
+    expect(screen.queryByText('user1', { selector: 'strong' })).not.toBeInTheDocument();
   });
 
   it('hides the Follow toggle when following is not available', async () => {
     setupMocks();
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
     expect(screen.queryByRole('button', { name: 'Follow stack' })).not.toBeInTheDocument();
   });
 
@@ -567,7 +567,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
@@ -577,17 +577,32 @@ describe('StackInstances Detail', () => {
     });
   });
 
-  it('navigates back when Back to Dashboard is clicked', async () => {
-    const user = userEvent.setup();
-    setupMocks();
-    renderDetail();
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+  describe('header (#755 section 2)', () => {
+    it('has a breadcrumb back to the stack list instead of a Back button', async () => {
+      setupMocks();
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+      expect(within(crumbs).getByRole('link', { name: 'Stacks' })).toHaveAttribute('href', '/');
+      expect(within(crumbs).getByText('Test Instance')).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByRole('button', { name: 'Back to Dashboard' })).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /back to dashboard/i }));
-    expect(mockNavigate).toHaveBeenCalledWith('/');
+    it('names the cluster and links the definition', async () => {
+      setupMocks({ cluster_name: 'dev-west', definition_name: 'Web App' } as Partial<typeof mockInstance>);
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      expect(screen.getByText('dev-west', { selector: 'strong' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Web App' })).toHaveAttribute('href', '/stack-definitions/def1/edit');
+    });
+
+    it('leaves out the cluster and the definition when the names are missing', async () => {
+      setupMocks();
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      expect(screen.queryByText(/^Cluster\b/, { selector: 'span' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Definition\b/, { selector: 'span' })).not.toBeInTheDocument();
+    });
   });
 
   it('shows Deploy button for draft instance', async () => {
@@ -595,7 +610,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /deploy/i })).toBeInTheDocument();
   });
@@ -605,7 +620,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: /^stop$/i })).not.toBeInTheDocument();
   });
@@ -615,7 +630,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /stop/i })).toBeInTheDocument();
   });
@@ -625,7 +640,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Redeploy' })).toBeInTheDocument();
@@ -636,7 +651,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /deploy/i })).toBeInTheDocument();
   });
@@ -646,7 +661,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Redeploy' })).toBeInTheDocument();
   });
@@ -663,7 +678,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click Deploy to open preview dialog
@@ -689,7 +704,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
@@ -711,7 +726,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
@@ -733,7 +748,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click Deploy to open preview dialog
@@ -756,7 +771,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
@@ -778,7 +793,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -793,7 +808,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/Deployment History/)).not.toBeInTheDocument();
@@ -806,7 +821,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -821,7 +836,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText('Cluster Resources')).not.toBeInTheDocument();
@@ -833,7 +848,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -847,7 +862,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Status Lifecycle')).toBeInTheDocument();
@@ -863,7 +878,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Instance is error')).toBeInTheDocument();
@@ -875,7 +890,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Instance is stopping')).toBeInTheDocument();
@@ -887,7 +902,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const btn = screen.getByRole('button', { name: /stopping/i });
@@ -901,7 +916,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -915,7 +930,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Instance is stopped')).toBeInTheDocument();
@@ -926,7 +941,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
@@ -937,7 +952,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
@@ -948,7 +963,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
@@ -961,7 +976,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -983,7 +998,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1007,7 +1022,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1028,7 +1043,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const btn = screen.getByRole('button', { name: /cleaning/i });
@@ -1038,7 +1053,7 @@ describe('StackInstances Detail', () => {
   it('shows Deleting when a status message starts the clean of a delete (#755)', async () => {
     setupMocks({ status: 'running' });
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
     act(() => {
       wsState.handler?.({ type: 'deployment.status', payload: { instance_id: '123', status: 'cleaning', log_id: 'c1', delete_after_clean: true } });
     });
@@ -1052,7 +1067,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Instance is cleaning')).toBeInTheDocument();
@@ -1063,7 +1078,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
@@ -1074,7 +1089,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -1092,7 +1107,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -1105,7 +1120,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(branchOverrideService.list).toHaveBeenCalledWith('123');
@@ -1293,7 +1308,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByTestId('access-urls')).not.toBeInTheDocument();
@@ -1304,7 +1319,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByTestId('access-urls')).not.toBeInTheDocument();
@@ -1321,7 +1336,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText(/Expires in 3h 42m/)).toBeInTheDocument();
@@ -1338,7 +1353,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: /extend/i })).toBeInTheDocument();
@@ -1358,7 +1373,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /extend/i }));
@@ -1404,7 +1419,7 @@ describe('StackInstances Detail', () => {
     });
     expect(await screen.findByText(/^Extended by 4 h\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unfollow stack' })).toHaveTextContent('Following (2)');
-    expect(screen.getByText('Owner: owner-name')).toBeInTheDocument();
+    expect(screen.getByText('owner-name', { selector: 'strong' })).toBeInTheDocument();
   });
 
   it('clears the values drift warning when the extend response has no values_drift', async () => {
@@ -1440,7 +1455,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Expired')).toBeInTheDocument();
@@ -1457,7 +1472,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/Expires in/)).not.toBeInTheDocument();
@@ -1469,7 +1484,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByTestId('ttl-selector')).toBeInTheDocument();
@@ -1485,7 +1500,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('ttl-change'));
@@ -1504,7 +1519,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
@@ -1530,7 +1545,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
@@ -1551,7 +1566,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'draft', ttl_minutes: 240 }, { deployLogReject: true });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
@@ -1567,7 +1582,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'draft' }, { deployLogReject: true });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
@@ -1595,7 +1610,7 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockResolvedValue({ id: 'cloned-123' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
@@ -1620,7 +1635,7 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockResolvedValue({ id: 'cloned-123' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
@@ -1638,7 +1653,7 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockRejectedValue({ response: { status: 400, data: { error: 'invalid name' } } });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
@@ -1658,7 +1673,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1680,7 +1695,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1700,7 +1715,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1725,7 +1740,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1741,7 +1756,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ branch: 'main' });
     (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'feature/new-branch' });
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
 
     await user.click(screen.getAllByText('change-branch')[0]);
     await user.click(barSave());
@@ -1754,7 +1769,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ branch: 'main' });
     (instanceService.update as MockFn).mockRejectedValue(new Error('Server error'));
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
 
     await user.click(screen.getAllByText('change-branch')[0]);
     await user.click(barSave());
@@ -1774,7 +1789,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1804,7 +1819,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     await waitFor(() => expect(historyCalls()).toHaveLength(1));
     expect(screen.queryByTestId('deployment-history')).not.toBeInTheDocument();
@@ -1835,7 +1850,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
@@ -1854,7 +1869,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click the Extend button (shown next to countdown) and pick an option
@@ -1874,7 +1889,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('ttl-change'));
@@ -1890,7 +1905,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Instance is error')).toBeInTheDocument();
@@ -1904,7 +1919,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Check that the YAML editor shows the override value
@@ -1919,7 +1934,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
@@ -1944,7 +1959,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -2089,7 +2104,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
@@ -2110,7 +2125,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
@@ -2157,7 +2172,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
@@ -2174,7 +2189,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
@@ -2240,7 +2255,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
@@ -2320,7 +2335,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // TtlSelector is mocked — call its onChange callback directly via mock
@@ -2334,7 +2349,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const cleaningButton = screen.getByRole('button', { name: /cleaning/i });
@@ -2418,7 +2433,7 @@ describe('StackInstances Detail', () => {
       setupMocks({ status, ttl_minutes: 60 }, { deployLogReject: true });
       mock().mockRejectedValue({ response: { status: 409, data: { error: 'The stop time has passed. Set a new stop time or a TTL.' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await act(user);
 
@@ -2430,7 +2445,7 @@ describe('StackInstances Detail', () => {
       setupMocks({ status, ttl_minutes: 60 }, { deployLogReject: true });
       mock().mockRejectedValue({ response: { status: 500, data: { error: 'dial tcp 10.0.0.1:3306: connect: refused' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await act(user);
 
@@ -2453,7 +2468,7 @@ describe('StackInstances Detail', () => {
       const user = userEvent.setup();
       setupMocks();
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
 
@@ -2467,7 +2482,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (definitionService.get as MockFn).mockResolvedValue(twoCharts);
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       const buttons = screen.getAllByRole('button', { name: 'invalid Your Overrides', hidden: true });
       await user.click(buttons[0]);
@@ -2481,7 +2496,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (instanceService.setOverride as MockFn).mockResolvedValue({});
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       expect(saveButton()).toBeDisabled();
@@ -2500,7 +2515,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (instanceService.setOverride as MockFn).mockRejectedValue({ response: { status: 400, data: { error: 'Invalid YAML: mapping key "a" already defined at line 1' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'duplicate Your Overrides' }));
       expect(saveButton()).toBeEnabled();
@@ -2540,7 +2555,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       vi.mocked(instanceService.setOverride).mockRejectedValueOnce(new Error('network'));
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
       await waitFor(() => expect(saveButton()).toBeEnabled());
@@ -2559,7 +2574,7 @@ describe('StackInstances Detail', () => {
       const user = userEvent.setup();
       setupMocks();
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -2579,7 +2594,7 @@ describe('StackInstances Detail', () => {
     it('shows a plain note for stopped, not an alert', async () => {
       setupMocks({ status: 'stopped' }, { deployLogReject: true });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       expect(screen.getByTestId('instance-stopped-note')).toHaveTextContent('Instance is stopped');
       expect(screen.getByTestId('instance-stopped-note').closest('.MuiAlert-root')).toBeNull();
@@ -2588,7 +2603,7 @@ describe('StackInstances Detail', () => {
     it('keeps the Expired chip of an expired stack', async () => {
       setupMocks({ status: 'stopped', error_message: 'Expired (TTL)' }, { deployLogReject: true });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       expect(screen.getByText('Expired').closest('.MuiChip-root')).toHaveClass('MuiChip-colorError');
       expect(screen.getByTestId('instance-stopped-note')).toBeInTheDocument();
@@ -2597,7 +2612,7 @@ describe('StackInstances Detail', () => {
     it.each(['stopping', 'cleaning'])('shows %s as in progress', async (status) => {
       setupMocks({ status });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       const alert = screen.getByText(`Instance is ${status}`).closest('.MuiAlert-root');
       expect(alert).toHaveClass('MuiAlert-colorInfo');
@@ -2611,7 +2626,7 @@ describe('StackInstances Detail', () => {
     ])('keeps the alert for %s', async (status, colorClass) => {
       setupMocks({ status });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       expect(screen.getByText(`Instance is ${status}`, { exact: false }).closest('.MuiAlert-root')).toHaveClass(colorClass);
     });
@@ -2630,7 +2645,7 @@ describe('StackInstances Detail permissions', () => {
 
   const expectModifyControls = async () => {
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'edit Your Overrides' })).toBeInTheDocument();
@@ -2670,13 +2685,13 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByText('Read-only: you are not the owner of this stack.')).toBeInTheDocument();
     for (const name of ['Deploy', 'Stop', 'Extend']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: 'Back to Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
     expect(screen.getByTestId('status-badge')).toHaveTextContent('running');
     expect(screen.getByText('Overrides are visible to the owner, admins and devops users.')).toBeInTheDocument();
     expect(screen.queryByText('Your Overrides')).not.toBeInTheDocument();
@@ -2730,7 +2745,7 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument();
   });
@@ -2741,7 +2756,7 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(instanceService.getOverrides).not.toHaveBeenCalled();
     expect(branchOverrideService.list).not.toHaveBeenCalled();
@@ -2801,7 +2816,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
 
   const waitForPage = async () => {
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
   };
 
@@ -3176,7 +3191,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
   describe('deploy with unsaved changes', () => {
     const editAndClickRedeploy = async (user: ReturnType<typeof userEvent.setup>) => {
       await waitFor(() => {
-        expect(screen.getByText('Test Instance')).toBeInTheDocument();
+        expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
       });
       await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -3187,7 +3202,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
       setupMocks();
       renderDetail();
       await waitFor(() => {
-        expect(screen.getByText('Test Instance')).toBeInTheDocument();
+        expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
       });
 
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -3490,7 +3505,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
   const timeOf = (hour: number) => new Date(Date.UTC(2030, 0, 1, hour, 0)).toLocaleString();
 
   const waitForPage = async () => {
-    await waitFor(() => expect(screen.getByText('Test Instance')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
   };
 
   it('loads the first history page and the rollback targets', async () => {
@@ -4109,7 +4124,7 @@ describe('delete dialog (#755)', () => {
     const user = userEvent.setup();
     setupMocks(instance);
     renderDetail();
-    await screen.findByText(instance.name ?? 'Test Instance');
+    await screen.findByText(instance.name ?? 'Test Instance', { selector: 'h1' });
     await clickMenuAction(user, 'Delete');
     return { user, dialog: screen.getByTestId('confirm-dialog') };
   };
@@ -4130,7 +4145,7 @@ describe('delete dialog (#755)', () => {
     setupMocks({ status: 'running' });
     (definitionService.get as MockFn).mockResolvedValue({ ...mockDefinition, charts: [] });
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
     await clickMenuAction(user, 'Delete');
     expect(screen.getByTestId('confirm-message')).toHaveTextContent('This uninstalls the Helm releases and deletes the namespace stack-test.');
   });
@@ -4167,7 +4182,7 @@ describe('delete dialog (#755)', () => {
     const user = userEvent.setup();
     setupMocks({ status } as Partial<typeof mockInstance>);
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
     const menu = await openActionsMenu(user);
     // The name keeps the visible reason (WCAG 2.5.3, axe label-content-name-mismatch).
     const item = within(menu).getByRole('menuitem', { name: /^Delete Unavailable/ });

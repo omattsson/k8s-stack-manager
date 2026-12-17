@@ -20,6 +20,7 @@ import {
 let api: APIRequestContext;
 let adminToken: string;
 let definitionId: string;
+let definitionName: string;
 const createdInstances: string[] = [];
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -49,7 +50,8 @@ test.describe('Instance detail layout', () => {
     api = await playwright.request.newContext();
     adminToken = await apiLogin(api);
     await ensureDefaultCluster(api, adminToken);
-    definitionId = await apiCreateDefinition(api, adminToken, uniqueName('e2e-layout-def'));
+    definitionName = uniqueName('e2e-layout-def');
+    definitionId = await apiCreateDefinition(api, adminToken, definitionName);
     await apiAddChart(api, adminToken, definitionId, { chart_name: 'e2e-layout-chart' });
   });
 
@@ -65,6 +67,21 @@ test.describe('Instance detail layout', () => {
     }
     if (definitionId) await api.delete(`${API_BASE}/api/v1/stack-definitions/${definitionId}`, { headers: auth(adminToken) });
     await api.dispose();
+  });
+
+  test('the header has a breadcrumb, the cluster and a link to the definition (#755)', async ({ page }) => {
+    const name = uniqueName('e2e-layout');
+    const id = await apiCreateInstance(api, adminToken, definitionId, name);
+    createdInstances.push(id);
+    await loginAsAdmin(page);
+    await page.goto(`/stack-instances/${id}`);
+
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link', { name: 'Stacks' })).toHaveAttribute('href', '/', { timeout: 10_000 });
+    await expect(crumbs.getByText(name)).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: definitionName })).toHaveAttribute('href', `/stack-definitions/${definitionId}/edit`);
+    await expect(page.getByRole('main').getByText('Cluster e2e-default-cluster')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to Dashboard' })).toHaveCount(0);
   });
 
   for (const status of ['running', 'partial']) {

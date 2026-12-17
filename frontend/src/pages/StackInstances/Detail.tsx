@@ -68,9 +68,13 @@ import { mergeInstanceUpdate, DELETE_BLOCKED_STATUSES } from '../../utils/instan
 import CloneDialog from './CloneDialog';
 import RollbackDialog from './RollbackDialog';
 import TeamBadge from '../../components/TeamBadge';
+import EntityLink from '../../components/EntityLink';
+import { PageBreadcrumbs } from '../../components/PageHeader';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
+
+const metaValueSx = { color: 'text.primary', fontWeight: 600 } as const;
 
 /** Marks a field with an unsaved change, next to the save bar summary (#755). */
 // The space keeps "<label> Edited" as the accessible name; a flex row drops it.
@@ -1085,6 +1089,7 @@ const Detail = () => {
 
   return (
     <Box>
+      <PageBreadcrumbs items={[{ label: 'Stacks', to: '/' }, { label: instance.name }]} />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {saveRefused && invalidOverrideMessage && (
         <Alert severity="error" sx={{ mb: 2 }} data-testid="save-refused-message">{invalidOverrideMessage}</Alert>
@@ -1116,38 +1121,43 @@ const Detail = () => {
                 <Chip label="Expired" color="error" size="small" />
               )}
             </Box>
-            <Typography variant="body2" color="text.secondary">
-              Namespace: {instance.namespace}
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="body2" color="text.secondary">
-                Owner: {instance.owner_username || instance.owner_id}
-              </Typography>
-              <TeamBadge teamName={instance.team_name} />
-            </Box>
-            {countdown && !countdown.isExpired && (
-              (instance.status === 'running' || instance.status === 'partial') ||
-              (hasFixedStopTime(instance) && instance.status !== 'stopped')
-            ) && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-                <Chip
-                  label={hasFixedStopTime(instance)
-                    ? `Stops at ${formatStopTime(instance.expires_at)}`
-                    : `Expires in ${countdown.remaining}`}
-                  size="small"
-                  color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
-                  icon={<AccessTimeIcon />}
-                />
-                {canModify && (
-                  <ExtendTtlMenu
-                    instanceId={instance.id}
-                    expiresAt={instance.expires_at}
-                    onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
-                    onError={setError}
-                  />
-                )}
+            <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 2.5, rowGap: 0.5, flexWrap: 'wrap', typography: 'body2', color: 'text.secondary' }}>
+              {instance.cluster_name && (
+                <span>Cluster <Box component="strong" sx={metaValueSx}>{instance.cluster_name}</Box></span>
+              )}
+              {/* The API omits the name when the definition is gone: no link to a deleted page. */}
+              {instance.definition_name && (
+                <span>Definition <EntityLink entityType="stack_definition" entityId={instance.stack_definition_id} entityName={instance.definition_name} /></span>
+              )}
+              <span>Namespace <Box component="code" sx={{ fontFamily: (t) => t.typography.fontFamilyMono, color: 'text.primary' }}>{instance.namespace}</Box></span>
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                <span>Owner <Box component="strong" sx={metaValueSx}>{instance.owner_username || instance.owner_id}</Box></span>
+                <TeamBadge teamName={instance.team_name} />
               </Box>
-            )}
+              {countdown && !countdown.isExpired && (
+                (instance.status === 'running' || instance.status === 'partial') ||
+                (hasFixedStopTime(instance) && instance.status !== 'stopped')
+              ) && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Chip
+                    label={hasFixedStopTime(instance)
+                      ? `Stops at ${formatStopTime(instance.expires_at)}`
+                      : `Expires in ${countdown.remaining}`}
+                    size="small"
+                    color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
+                    icon={<AccessTimeIcon />}
+                  />
+                  {canModify && (
+                    <ExtendTtlMenu
+                      instanceId={instance.id}
+                      expiresAt={instance.expires_at}
+                      onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
+                      onError={setError}
+                    />
+                  )}
+                </Box>
+              )}
+            </Box>
           </Box>
           <Box
             sx={{
@@ -1386,12 +1396,6 @@ const Detail = () => {
           {invalidOverrideMessage}
         </Alert>
       )}
-
-      <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        <Button variant="outlined" onClick={() => navigate('/')}>
-          Back to Dashboard
-        </Button>
-      </Box>
 
       {canModify && isDirty && (
         <BottomBar
