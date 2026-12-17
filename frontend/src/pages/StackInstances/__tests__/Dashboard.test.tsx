@@ -1326,6 +1326,52 @@ describe('Dashboard', () => {
       expect(screen.queryByText('Beta Service')).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['branch', 'feature/login'],
+      ['owner', 'CAROL'],
+      ['namespace', 'stack-gamma-ns'],
+      ['definition', 'payments api'],
+    ])('search matches the %s', async (_field, query) => {
+      const user = userEvent.setup();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({
+          id: '1', name: 'Match Stack', branch: 'feature/login', owner_username: 'carol',
+          namespace: 'stack-gamma-ns', definition_name: 'Payments API',
+        }),
+        mockInstance({ id: '2', name: 'Other Stack', branch: 'main', owner_username: 'dave', namespace: 'stack-o', definition_name: 'Web' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('Other Stack');
+      await user.type(screen.getByPlaceholderText('Search instances...'), query);
+      expect(screen.getByText('Match Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+    });
+
+    it.each(['queued', 'stopping', 'cleaning'])('the Status filter selects %s', async (status) => {
+      const user = userEvent.setup();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: '1', name: 'Target Stack', status: status as never }),
+        mockInstance({ id: '2', name: 'Running Stack', status: 'running' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('Running Stack');
+      await pickStatus(user, status);
+      expect(screen.getByText('Target Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Running Stack')).not.toBeInTheDocument();
+    });
+
     it('shows the no-match state with Clear filters when a filter matches nothing', async () => {
       const user = userEvent.setup();
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([

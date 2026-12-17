@@ -70,7 +70,7 @@ import TeamBadge from '../../components/TeamBadge';
 // Delay before the list reloads for an instance that is not in it yet.
 const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
-const STATUSES = ['All', 'draft', 'deploying', 'stabilizing', 'running', 'partial', 'stopped', 'error'];
+const STATUSES = ['All', 'draft', 'queued', 'deploying', 'stabilizing', 'running', 'partial', 'stopping', 'stopped', 'cleaning', 'error'];
 
 type Scope = 'all' | 'mine' | 'team' | 'following' | 'favorites';
 
@@ -808,9 +808,11 @@ const Dashboard = () => {
     setInstances((prev) => prev.map((inst) => (inst.id === id ? { ...inst, expires_at: expiresAt } : inst)));
   }, []);
 
+  const query = search.toLowerCase();
   const filtered = scopedInstances.filter((inst) => {
     if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
-    if (search && !inst.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (query && ![inst.name, inst.branch, inst.namespace, inst.owner_username, inst.definition_name]
+      .some((field) => field?.toLowerCase().includes(query))) return false;
     return true;
   }).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
 
