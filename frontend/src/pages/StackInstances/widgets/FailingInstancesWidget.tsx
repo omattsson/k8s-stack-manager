@@ -9,8 +9,10 @@ import { Link } from 'react-router-dom';
 import { timeAgo } from '../../../utils/timeAgo';
 import type { DashboardFailing } from '../../../types';
 
+type FailingItem = Pick<DashboardFailing, 'id' | 'name' | 'updated_at'> & { error_message?: string };
+
 interface Props {
-  instances: DashboardFailing[];
+  instances: FailingItem[];
 }
 
 const FailingInstancesWidget = ({ instances }: Props) => {

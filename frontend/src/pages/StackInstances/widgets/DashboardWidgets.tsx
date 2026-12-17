@@ -18,16 +18,13 @@ import { dashboardService } from '../../../api/client';
 import { useWebSocket } from '../../../hooks/useWebSocket';
 import { useAuth } from '../../../context/AuthContext';
 import { hasAtLeastRole } from '../../../utils/roles';
-import type { DashboardResponse } from '../../../types';
+import type { DashboardResponse, StackInstance } from '../../../types';
 import ClusterHealthWidget from './ClusterHealthWidget';
 import RecentDeploymentsWidget from './RecentDeploymentsWidget';
 import ExpiringSoonWidget from './ExpiringSoonWidget';
 import FailingInstancesWidget from './FailingInstancesWidget';
 
 const STORAGE_KEY = 'dashboard_widget_collapsed';
-
-// Must match backend's buildExpiringSoon threshold (1 * time.Hour).
-const EXPIRING_THRESHOLD_MS = 60 * 60 * 1000;
 
 type WidgetKey = 'clusters' | 'deployments' | 'expiring' | 'failing';
 
@@ -47,7 +44,14 @@ function saveCollapsed(state: Record<WidgetKey, boolean>) {
   } catch { /* ignore */ }
 }
 
-const DashboardWidgets = () => {
+interface Props {
+  /** The failing and expiring stacks of the current scope (summaryLists). */
+  failing: StackInstance[];
+  expiring: (StackInstance & { expires_at: string })[];
+  onExtended: (id: string, newExpiresAt: string) => void;
+}
+
+const DashboardWidgets = ({ failing, expiring, onExtended }: Props) => {
   const { user } = useAuth();
   // The API sends cluster health only to admin and devops (same rule as
   // GET /clusters). Role user does not see the widget instead of "unknown".
@@ -107,21 +111,6 @@ const DashboardWidgets = () => {
     });
   };
 
-  const handleTtlExtended = (id: string, newExpiresAt: string) => {
-    setData((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        expiring_soon: prev.expiring_soon
-          .map((i) => (i.id === id ? { ...i, expires_at: newExpiresAt } : i))
-          .filter((i) => {
-            const ms = new Date(i.expires_at).getTime() - Date.now();
-            return ms > 0 && ms <= EXPIRING_THRESHOLD_MS;
-          }),
-      };
-    });
-  };
-
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
@@ -161,15 +150,15 @@ const DashboardWidgets = () => {
       key: 'expiring',
       label: 'Expiring Soon',
       icon: <TimerIcon fontSize="small" />,
-      count: data.expiring_soon.length,
-      content: <ExpiringSoonWidget instances={data.expiring_soon} onExtended={handleTtlExtended} />,
+      count: expiring.length,
+      content: <ExpiringSoonWidget instances={expiring} onExtended={onExtended} />,
     },
     {
       key: 'failing',
       label: 'Failing Instances',
       icon: <ErrorOutlinedIcon fontSize="small" />,
-      count: data.failing_instances.length,
-      content: <FailingInstancesWidget instances={data.failing_instances} />,
+      count: failing.length,
+      content: <FailingInstancesWidget instances={failing} />,
     },
   ];
   const widgets = allWidgets.filter((w) => w.key !== 'clusters' || showClusterHealth);

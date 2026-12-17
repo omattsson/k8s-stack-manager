@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
+import { summaryLists } from './summary';
 import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import {
   Box,
@@ -276,6 +277,12 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
 
 const Dashboard = () => {
   const [instances, setInstances] = useState<StackInstance[]>([]);
+  // The expiring list needs the time: a stack enters the 1 h window without a list change.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [templates, setTemplates] = useState<StackTemplate[]>([]);
   const [favorites, setFavorites] = useState<UserFavorite[]>([]);
@@ -695,7 +702,13 @@ const Dashboard = () => {
       const withStatus = (prev: StackInstance[]) =>
         prev.map((inst) =>
           inst.id === payload.instance_id
-            ? { ...inst, status: payload.status as string, delete_after_clean: payload.delete_after_clean === true }
+            ? {
+              ...inst,
+              status: payload.status as string,
+              delete_after_clean: payload.delete_after_clean === true,
+              // The failing list shows this error and its time; the list reload skips a failure.
+              ...(payload.status === 'error' && { error_message: payload.error_message, updated_at: new Date().toISOString() }),
+            }
             : inst
         );
       setInstances(withStatus);
@@ -784,6 +797,11 @@ const Dashboard = () => {
     () => (scope === 'favorites' ? instances.filter((inst) => favoriteInstanceIds.has(inst.id)) : instances),
     [scope, instances, favoriteInstanceIds],
   );
+
+  const { failing, expiring } = useMemo(() => summaryLists(scopedInstances, now), [scopedInstances, now]);
+  const handleExtended = useCallback((id: string, expiresAt: string) => {
+    setInstances((prev) => prev.map((inst) => (inst.id === id ? { ...inst, expires_at: expiresAt } : inst)));
+  }, []);
 
   const filtered = scopedInstances.filter((inst) => {
     if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
@@ -963,7 +981,7 @@ const Dashboard = () => {
         </Box>
       </Box>
 
-      <DashboardWidgets />
+      <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
 
       <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
         {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (

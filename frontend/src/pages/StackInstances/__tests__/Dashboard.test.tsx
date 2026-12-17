@@ -40,6 +40,7 @@ vi.mock('../../../api/client', () => ({
     bulkDelete: vi.fn(),
     getStatus: vi.fn().mockRejectedValue(new Error('no status')),
     getPods: vi.fn().mockRejectedValue(new Error('no pods')),
+    extend: vi.fn(),
   },
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
@@ -1122,6 +1123,77 @@ describe('Dashboard', () => {
       );
       expect(await screen.findByText('CPU: 191 allocatable / 192 cores')).toBeInTheDocument();
       expect(screen.getByText('Memory: 741 GiB allocatable / 741 GiB')).toBeInTheDocument();
+    });
+
+    describe('failing and expiring follow the scope (#754)', () => {
+      const renderMine = () => render(
+        <MemoryRouter initialEntries={['/?scope=mine']}>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      const region = (name: string) => screen.getByRole('region', { name });
+      const serverLists = async () => {
+        const { dashboardService } = await import('../../../api/client');
+        (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
+          clusters: [],
+          recent_deployments: [],
+          expiring_soon: [],
+          failing_instances: [{ id: 'o1', name: 'Their Broken', namespace: 'ns', status: 'error', error_message: 'their error', updated_at: '' }],
+        });
+      };
+
+      it('lists the failing stacks of the scope with their error, not the server list', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockImplementation((p?: { owner?: string }) => Promise.resolve(p?.owner
+          ? [mockInstance({ id: 'm1', name: 'My Broken', status: 'error', error_message: 'my error' })]
+          : []));
+        renderMine();
+        await waitFor(() => expect(within(region('Failing Instances')).getByText(/my error/)).toBeInTheDocument());
+        expect(screen.queryByText(/their error/)).not.toBeInTheDocument();
+      });
+
+      it('shows the error of a live status message', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({ id: 'm1', name: 'My Stack' })]);
+        renderMine();
+        await screen.findAllByText('My Stack');
+        act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error', error_message: 'pull failed' } }));
+        await waitFor(() => expect(within(region('Failing Instances')).getByText(/pull failed/)).toBeInTheDocument());
+      });
+
+      it('a live failure shows the new time and drops the old error text', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({
+          id: 'm1', name: 'My Stack', status: 'running', error_message: 'old failure', updated_at: '2026-01-01T00:00:00Z',
+        })]);
+        renderMine();
+        await screen.findAllByText('My Stack');
+        act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error' } }));
+        await waitFor(() => expect(within(region('Failing Instances')).getByText(/Unknown error — just now/)).toBeInTheDocument());
+        expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
+      });
+
+      it('takes an extended stack out of the expiring list', async () => {
+        const user = userEvent.setup();
+        await serverLists();
+        const soon = new Date(Date.now() + 30 * 60_000).toISOString();
+        const later = new Date(Date.now() + 5 * 3600_000).toISOString();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+          mockInstance({ id: 'm1', name: 'Short Stack', expires_at: soon }),
+        ]);
+        (instanceService.extend as ReturnType<typeof vi.fn>).mockResolvedValue(mockInstance({ id: 'm1', name: 'Short Stack', expires_at: later }));
+        renderMine();
+        const expiring = await waitFor(() => {
+          const r = region('Expiring Soon');
+          expect(within(r).getByText('Short Stack')).toBeInTheDocument();
+          return r;
+        });
+        await user.click(within(expiring).getByRole('button', { name: /Extend TTL/ }));
+        await user.click(await screen.findByRole('menuitem', { name: '+4 h' }));
+        await waitFor(() => expect(within(region('Expiring Soon')).queryByText('Short Stack')).not.toBeInTheDocument());
+      });
     });
 
     it('hides the cluster health widget for role user', async () => {
