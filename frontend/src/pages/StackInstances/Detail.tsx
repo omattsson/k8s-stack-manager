@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import { useDeployHistory, useRollbackTargets } from '../../hooks/useDeployHistory';
@@ -112,7 +112,9 @@ const Detail = () => {
   const [, setOverrides] = useState<ValueOverride[]>([]);
   const [branch, setBranch] = useState('');
   const [branchOverrides, setBranchOverrides] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Set on a click, so the second of two charts with one name stays reachable; else ?chart=<name> (#755).
+  const [pickedTab, setPickedTab] = useState<number | null>(null);
   const [editedOverrides, setEditedOverrides] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -516,6 +518,16 @@ const Detail = () => {
     if (!id) return;
     return subscribeInstance(id);
   }, [id, subscribeInstance]);
+
+  const activeTab = pickedTab ?? Math.max(0, charts.findIndex((c) => c.chart_name === searchParams.get('chart')));
+  const handleTabChange = (index: number) => {
+    setPickedTab(index);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('chart', charts[index].chart_name);
+      return next;
+    }, { replace: true });
+  };
 
   /**
    * Set the branch override of a chart in the page state. Save in the save bar stores
@@ -1287,7 +1299,7 @@ const Detail = () => {
 
       {charts.length > 0 && (
         <Paper sx={{ mb: 3 }}>
-          <Tabs value={activeTab} onChange={(_e, v: number) => setActiveTab(v)} variant="scrollable">
+          <Tabs value={activeTab} onChange={(_e, v: number) => handleTabChange(v)} variant="scrollable">
             {charts.map((chart) => (
               <Tab
                 key={chart.id}

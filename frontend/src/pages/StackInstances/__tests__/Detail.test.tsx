@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import Detail from '../Detail';
 import { clusterService } from '../../../api/client';
 import { BRANDING_DEFAULTS, StaticBrandingProvider } from '../../../context/BrandingContext';
@@ -320,12 +320,14 @@ const setupMocks = (instanceOverrides: Partial<typeof mockInstance> & { cluster_
   return inst;
 };
 
-const renderDetail = () =>
+const LocationSearch = () => <span data-testid="location-search">{useLocation().search}</span>;
+
+const renderDetail = (entry = '/stack-instances/123') =>
   render(
-    <MemoryRouter initialEntries={['/stack-instances/123']}>
+    <MemoryRouter initialEntries={[entry]}>
       <NotificationProvider>
         <Routes>
-          <Route path="/stack-instances/:id" element={<Detail />} />
+          <Route path="/stack-instances/:id" element={<><Detail /><LocationSearch /></>} />
         </Routes>
       </NotificationProvider>
     </MemoryRouter>
@@ -2240,6 +2242,41 @@ describe('StackInstances Detail', () => {
       expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
     expect(instanceService.deleteOverride).not.toHaveBeenCalled();
+  });
+
+  describe('chart tab in the URL (#755)', () => {
+    const twoCharts = () => {
+      setupMocks();
+      (definitionService.get as MockFn).mockResolvedValue({
+        ...mockDefinition,
+        charts: [
+          mockDefinition.charts[0],
+          { ...mockDefinition.charts[0], id: 'chart2', chart_name: 'backend', deploy_order: 2 },
+        ],
+      });
+    };
+
+    it('opens the chart that ?chart= names', async () => {
+      twoCharts();
+      renderDetail('/stack-instances/123?chart=backend');
+      expect(await screen.findByRole('tab', { name: 'backend' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'frontend' })).toHaveAttribute('aria-selected', 'false');
+    });
+
+    it('opens the first chart when ?chart= names no chart', async () => {
+      twoCharts();
+      renderDetail('/stack-instances/123?chart=gone');
+      expect(await screen.findByRole('tab', { name: 'frontend' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('puts the picked chart in the URL', async () => {
+      const user = userEvent.setup();
+      twoCharts();
+      renderDetail();
+      await user.click(await screen.findByRole('tab', { name: 'backend' }));
+      expect(screen.getByRole('tab', { name: 'backend' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('location-search')).toHaveTextContent('?chart=backend');
+    });
   });
 
   it('does not repeat a successful DELETE when a later PUT fails', async () => {

@@ -53,6 +53,7 @@ test.describe('Instance detail layout', () => {
     definitionName = uniqueName('e2e-layout-def');
     definitionId = await apiCreateDefinition(api, adminToken, definitionName);
     await apiAddChart(api, adminToken, definitionId, { chart_name: 'e2e-layout-chart' });
+    await apiAddChart(api, adminToken, definitionId, { chart_name: 'e2e-layout-chart-2' });
   });
 
   // The page can still refetch through a mocked route when a test ends.
@@ -109,6 +110,20 @@ test.describe('Instance detail layout', () => {
       await expect(page.getByRole('heading', { name: 'Status Lifecycle' })).toHaveCount(shown ? 1 : 0);
     });
   }
+
+  test('the chart tab is kept in the URL (#755)', async ({ page }) => {
+    const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
+    createdInstances.push(id);
+    await loginAsAdmin(page);
+    await page.goto(`/stack-instances/${id}?chart=e2e-layout-chart-2`);
+
+    const second = page.getByRole('tab', { name: 'e2e-layout-chart-2' });
+    await expect(second).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+    await page.getByRole('tab', { name: 'e2e-layout-chart', exact: true }).click();
+    await expect(page).toHaveURL(/[?&]chart=e2e-layout-chart(&|$)/);
+    await page.reload();
+    await expect(page.getByRole('tab', { name: 'e2e-layout-chart', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+  });
 
   test('an error instance shows Cluster Resources but no Access URLs', async ({ page }) => {
     const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
