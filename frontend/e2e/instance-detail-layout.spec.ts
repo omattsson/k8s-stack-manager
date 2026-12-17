@@ -125,7 +125,7 @@ test.describe('Instance detail layout', () => {
     await expect(page.getByRole('tab', { name: 'e2e-layout-chart', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
   });
 
-  test('the deploy preview shows its column titles in full at 1440x900 (#755)', async ({ page }) => {
+  test('the deploy preview shows its column titles in full and fills the height at 1440x900 (#755)', async ({ page }) => {
     const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
     createdInstances.push(id);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -151,6 +151,9 @@ test.describe('Instance detail layout', () => {
     for (const title of await titles.all()) {
       expect(await title.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
     }
+    // The diff fills the dialog, even for a short diff: at least 60 % of the 900 px screen.
+    const panel = await dialog.getByRole('tabpanel').boundingBox();
+    expect(panel?.height ?? 0).toBeGreaterThanOrEqual(540);
   });
 
   test('an error instance shows Cluster Resources but no Access URLs', async ({ page }) => {

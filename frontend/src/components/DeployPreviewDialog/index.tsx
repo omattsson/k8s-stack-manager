@@ -79,9 +79,16 @@ const DeployPreviewDialog = ({
   const activeChart: ChartDeployPreview | undefined = chartsWithChanges[activeTab];
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullWidth
+      maxWidth="lg"
+      // A diff fills the screen height; loading, error and no changes stay small (#755).
+      slotProps={{ paper: { sx: { height: activeChart ? '100%' : undefined } } }}
+    >
       <DialogTitle>Review Changes — {instanceName}</DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column' }}>
         {loading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
             <CircularProgress />
@@ -95,7 +102,7 @@ const DeployPreviewDialog = ({
         )}
 
         {preview && !loading && !error && (
-          <Box>
+          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {/* Summary chips */}
             <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
               {chartsWithChanges.length > 0 && (
@@ -121,7 +128,7 @@ const DeployPreviewDialog = ({
                 No value changes detected. The deployment will use the same values as the last deploy.
               </Alert>
             ) : (
-              <Box>
+              <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 {chartsWithChanges.length > 1 && (
                   <Tabs
                     value={activeTab}
@@ -146,13 +153,14 @@ const DeployPreviewDialog = ({
                     role="tabpanel"
                     id={`preview-tabpanel-${activeTab}`}
                     aria-labelledby={`preview-tab-${activeTab}`}
+                    sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
                   >
                     {chartsWithChanges.length === 1 && (
                       <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
                         {activeChart.chart_name}
                       </Typography>
                     )}
-                    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'auto' }}>
+                    <Box sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'auto' }}>
                       <ThemedDiffViewer
                         oldValue={activeChart.previous_values || ''}
                         newValue={activeChart.pending_values || ''}
