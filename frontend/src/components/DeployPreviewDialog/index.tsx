@@ -77,6 +77,9 @@ const DeployPreviewDialog = ({
   );
 
   const activeChart: ChartDeployPreview | undefined = chartsWithChanges[activeTab];
+  // The API sends empty previous values for a chart that was never deployed (#755).
+  // shortcut: a chart deployed with empty values also reads as new; add an API flag if that matters.
+  const firstDeploy = !!preview?.charts.length && preview.charts.every((c) => !c.previous_values);
 
   return (
     <Dialog
@@ -87,7 +90,7 @@ const DeployPreviewDialog = ({
       // A diff fills the screen height; loading, error and no changes stay small (#755).
       slotProps={{ paper: { sx: { height: activeChart ? '100%' : undefined } } }}
     >
-      <DialogTitle>Review Changes — {instanceName}</DialogTitle>
+      <DialogTitle>{firstDeploy ? 'First deploy' : 'Review Changes'} — {instanceName}</DialogTitle>
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column' }}>
         {loading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -160,15 +163,31 @@ const DeployPreviewDialog = ({
                         {activeChart.chart_name}
                       </Typography>
                     )}
-                    <Box sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'auto' }}>
-                      <ThemedDiffViewer
-                        oldValue={activeChart.previous_values || ''}
-                        newValue={activeChart.pending_values || ''}
-                        splitView={splitView}
-                        leftTitle="Previous Values"
-                        rightTitle="Pending Values"
-                        showDiffOnly={false}
-                      />
+                    <Box
+                      // A long file scrolls: keyboard users need to reach the box.
+                      tabIndex={0}
+                      role="region"
+                      aria-label={`${activeChart.chart_name} values`}
+                      sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'auto' }}
+                    >
+                      {activeChart.previous_values ? (
+                        <ThemedDiffViewer
+                          oldValue={activeChart.previous_values}
+                          newValue={activeChart.pending_values || ''}
+                          splitView={splitView}
+                          leftTitle="Previous Values"
+                          rightTitle="Pending Values"
+                          showDiffOnly={false}
+                        />
+                      ) : (
+                        <Typography
+                          component="pre"
+                          variant="body2"
+                          sx={{ m: 0, p: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: (t) => t.typography.fontFamilyMono }}
+                        >
+                          {activeChart.pending_values}
+                        </Typography>
+                      )}
                     </Box>
                   </Box>
                 )}

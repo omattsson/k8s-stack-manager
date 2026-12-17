@@ -193,7 +193,7 @@ test.describe('Instance detail layout', () => {
     await branch.fill('e2e-bar-branch');
     await page.keyboard.press('Enter');
     await bar.getByRole('button', { name: 'Save and deploy' }).click();
-    await expect(page.getByRole('dialog', { name: /^Review Changes/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('dialog', { name: /^First deploy/ })).toBeVisible({ timeout: 10_000 });
     await expect(bar).toHaveCount(0);
     const saved = await api.get(`${API_BASE}/api/v1/stack-instances/${id}`, { headers: auth(adminToken) });
     expect((await saved.json()).branch).toBe('e2e-bar-branch');

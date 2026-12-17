@@ -220,4 +220,38 @@ describe('DeployPreviewDialog', () => {
 
     expect(mockDeployPreview).not.toHaveBeenCalled();
   });
+
+  describe('first deploy (#755)', () => {
+    const show = (preview: DeployPreviewResponse) => {
+      mockDeployPreview.mockResolvedValue(preview);
+      render(<DeployPreviewDialog open instanceId={1} instanceName="test-stack" onConfirm={vi.fn()} onClose={vi.fn()} />);
+    };
+    const chart = (chart_name: string, previous_values: string, pending_values: string) =>
+      ({ chart_name, previous_values, pending_values, has_changes: previous_values !== pending_values });
+
+    it('says First deploy and shows only the values when nothing was deployed', async () => {
+      show({ instance_id: '1', instance_name: 'test-stack', charts: [chart('backend', '', 'replicas: 3\n')] });
+      expect(await screen.findByRole('dialog', { name: 'First deploy — test-stack' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'backend values' })).toHaveTextContent('replicas: 3');
+      expect(screen.getByRole('region', { name: 'backend values' })).toHaveAttribute('tabindex', '0');
+      expect(screen.queryByTestId('diff-viewer')).not.toBeInTheDocument();
+      expect(screen.queryByText('Previous Values')).not.toBeInTheDocument();
+    });
+
+    it('keeps Review Changes when a chart was deployed before', async () => {
+      show(previewWithChanges);
+      await screen.findByTestId('diff-viewer');
+      expect(screen.getByRole('dialog', { name: 'Review Changes — test-stack' })).toBeInTheDocument();
+    });
+
+    it('shows only the values for a new chart in a stack that was deployed', async () => {
+      const user = userEvent.setup();
+      show({ instance_id: '1', instance_name: 'test-stack', charts: [chart('backend', 'replicas: 1\n', 'replicas: 3\n'), chart('worker', '', 'queue: jobs\n')] });
+      await screen.findByTestId('diff-viewer');
+      expect(screen.getByRole('dialog', { name: 'Review Changes — test-stack' })).toBeInTheDocument();
+      await user.click(screen.getByRole('tab', { name: 'worker' }));
+      expect(screen.getByText('queue: jobs', { selector: 'pre' })).toBeInTheDocument();
+      expect(screen.queryByTestId('diff-viewer')).not.toBeInTheDocument();
+    });
+  });
 });
