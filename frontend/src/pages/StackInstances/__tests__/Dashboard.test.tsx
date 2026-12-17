@@ -1326,6 +1326,52 @@ describe('Dashboard', () => {
       expect(screen.queryByText('Beta Service')).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['branch', 'feature/login'],
+      ['owner', 'CAROL'],
+      ['namespace', 'stack-gamma-ns'],
+      ['definition', 'payments api'],
+    ])('search matches the %s', async (_field, query) => {
+      const user = userEvent.setup();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({
+          id: '1', name: 'Match Stack', branch: 'feature/login', owner_username: 'carol',
+          namespace: 'stack-gamma-ns', definition_name: 'Payments API',
+        }),
+        mockInstance({ id: '2', name: 'Other Stack', branch: 'main', owner_username: 'dave', namespace: 'stack-o', definition_name: 'Web' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('Other Stack');
+      await user.type(screen.getByPlaceholderText('Search instances...'), query);
+      expect(screen.getByText('Match Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+    });
+
+    it.each(['queued', 'stopping', 'cleaning'])('the Status filter selects %s', async (status) => {
+      const user = userEvent.setup();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: '1', name: 'Target Stack', status: status as never }),
+        mockInstance({ id: '2', name: 'Running Stack', status: 'running' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('Running Stack');
+      await pickStatus(user, status);
+      expect(screen.getByText('Target Stack')).toBeInTheDocument();
+      expect(screen.queryByText('Running Stack')).not.toBeInTheDocument();
+    });
+
     it('shows the no-match state with Clear filters when a filter matches nothing', async () => {
       const user = userEvent.setup();
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -1957,6 +2003,218 @@ describe('Dashboard', () => {
     const expectPressed = async (name: string) => {
       await waitFor(async () => expect(await scopeChip(name)).toHaveAttribute('aria-pressed', 'true'));
     };
+
+    describe('search and status in the URL (#754)', () => {
+      const stoppedOther = mockInstance({ id: 'o2', name: 'Other Stopped', owner_id: '2', status: 'stopped' });
+      const location = () => new URLSearchParams(screen.getByTestId('location').textContent ?? '');
+
+      it('reads the search and the status from the URL', async () => {
+        serve({ all: [myStack, otherStack, stoppedOther] });
+        renderAt('/?scope=all&q=other&status=running');
+        expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('other');
+        expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('running');
+        expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
+        expect(screen.queryByText('Other Stopped')).not.toBeInTheDocument();
+      });
+
+      it('writes the search and the status to the URL', async () => {
+        const user = userEvent.setup();
+        serve({ all: [myStack, otherStack, stoppedOther] });
+        renderAt('/?scope=all');
+        await screen.findByText('Other Stack');
+        await user.type(screen.getByPlaceholderText('Search instances...'), 'other');
+        await pickStatus(user, 'stopped');
+        await waitFor(() => expect(location().get('q')).toBe('other'));
+        expect(location().get('status')).toBe('stopped');
+        expect(location().get('scope')).toBe('all');
+        await pickStatus(user, 'All Statuses');
+        await waitFor(() => expect(location().has('status')).toBe(false));
+      });
+
+      it('shows all statuses for an unknown status in the URL', async () => {
+        serve({ all: [myStack, stoppedOther] });
+        renderAt('/?scope=all&status=bogus');
+        expect(await screen.findByText('Other Stopped')).toBeInTheDocument();
+        expect(screen.getByText('My Stack')).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('All Statuses');
+      });
+
+      it('Clear filters removes the search and the status and keeps the scope', async () => {
+        const user = userEvent.setup();
+        serve({ all: [myStack, otherStack] });
+        renderAt('/?scope=all&q=nothing-matches&status=running');
+        await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+        expect(await screen.findByText('Other Stack')).toBeInTheDocument();
+        expect(location().has('q')).toBe(false);
+        expect(location().has('status')).toBe(false);
+        expect(location().get('scope')).toBe('all');
+      });
+
+      it('a scope change keeps the search and the status', async () => {
+        const user = userEvent.setup();
+        serve({ mine: [myStack], all: [myStack, otherStack] });
+        renderAt('/?scope=all&q=stack&status=running');
+        await screen.findByText('Other Stack');
+        await user.click(await scopeChip('Mine'));
+        await expectPressed('Mine');
+        expect(location().get('q')).toBe('stack');
+        expect(location().get('status')).toBe('running');
+      });
+
+      it('follows a change of the search in the URL from outside the page', async () => {
+        const user = userEvent.setup();
+        const GoTo = () => {
+          const navigate = useNavigate();
+          return <button type="button" onClick={() => navigate('/?scope=all&q=my')}>go</button>;
+        };
+        serve({ all: [myStack, otherStack] });
+        render(
+          <MemoryRouter initialEntries={['/?scope=all&q=other']}>
+            <NotificationProvider>
+              <Dashboard />
+              <GoTo />
+            </NotificationProvider>
+          </MemoryRouter>
+        );
+        await screen.findByText('Other Stack');
+        await user.click(screen.getByRole('button', { name: 'go' }));
+        await waitFor(() => expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('my'));
+        expect(screen.getByText('My Stack')).toBeInTheDocument();
+        expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
+      });
+
+      it('keeps a search for the word All in the URL', async () => {
+        const user = userEvent.setup();
+        serve({ all: [myStack, otherStack] });
+        renderAt('/?scope=all');
+        await screen.findByText('Other Stack');
+        await user.type(screen.getByPlaceholderText('Search instances...'), 'All');
+        await waitFor(() => expect(location().get('q')).toBe('All'));
+      });
+
+      it('an outside URL change that keeps q does not drop the text being typed', async () => {
+        const GoTo = () => {
+          const navigate = useNavigate();
+          return <button type="button" onClick={() => navigate('/?scope=mine')}>go</button>;
+        };
+        serve({ mine: [myStack], all: [myStack, otherStack] });
+        render(
+          <MemoryRouter initialEntries={['/?scope=all']}>
+            <NotificationProvider>
+              <Dashboard />
+              <GoTo />
+              <LocationProbe />
+            </NotificationProvider>
+          </MemoryRouter>
+        );
+        await screen.findByText('Other Stack');
+        act(() => {
+          fireEvent.change(screen.getByPlaceholderText('Search instances...'), { target: { value: 'my' } });
+          fireEvent.click(screen.getByRole('button', { name: 'go' }));
+        });
+        await waitFor(() => expect(location().get('q')).toBe('my'));
+        expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('my');
+      });
+
+      it('a scope click before the typed search reaches the URL keeps the search', async () => {
+        serve({ mine: [myStack], all: [myStack, otherStack] });
+        renderAt('/?scope=all');
+        await screen.findByText('Other Stack');
+        const mine = await scopeChip('Mine');
+        act(() => {
+          fireEvent.change(screen.getByPlaceholderText('Search instances...'), { target: { value: 'my' } });
+          fireEvent.click(mine);
+        });
+        await expectPressed('Mine');
+        await waitFor(() => expect(location().get('q')).toBe('my'));
+        expect(location().get('scope')).toBe('mine');
+      });
+
+      describe('cluster, definition and owner filters', () => {
+        const alpha = mockInstance({ id: 'a', name: 'Alpha Stack', owner_id: '1', owner_username: 'alice', stack_definition_id: 'd1', definition_name: 'Web', cluster_id: 'c1', cluster_name: 'east' });
+        const beta = mockInstance({ id: 'b', name: 'Beta Stack', owner_id: '2', owner_username: 'bob', stack_definition_id: 'd2', definition_name: 'Api', cluster_id: 'c2', cluster_name: 'west' });
+        const gamma = mockInstance({ id: 'c', name: 'Gamma Stack', owner_id: '2', owner_username: 'bob', stack_definition_id: 'd1', definition_name: 'Web', cluster_id: '' });
+        const pick = async (user: ReturnType<typeof userEvent.setup>, label: string, option: string) => {
+          await user.click(screen.getByRole('combobox', { name: label }));
+          await user.click(await screen.findByRole('option', { name: option }));
+        };
+        const shown = () => ['Alpha Stack', 'Beta Stack', 'Gamma Stack'].filter((n) => screen.queryByText(n));
+
+        it('filters by owner and definition and writes their IDs to the URL', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all');
+          await screen.findByText('Gamma Stack');
+          await pick(user, 'Owner', 'bob');
+          expect(shown()).toEqual(['Beta Stack', 'Gamma Stack']);
+          await pick(user, 'Definition', 'Web');
+          expect(shown()).toEqual(['Gamma Stack']);
+          await waitFor(() => expect(location().get('owner')).toBe('2'));
+          expect(location().get('definition')).toBe('d1');
+          await pick(user, 'Owner', 'All owners');
+          await waitFor(() => expect(location().has('owner')).toBe(false));
+        });
+
+        it('reads the cluster from the URL and lists only clusters in the scope', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&cluster=c2');
+          expect(await screen.findByText('Beta Stack')).toBeInTheDocument();
+          expect(shown()).toEqual(['Beta Stack']);
+          await user.click(screen.getByRole('combobox', { name: 'Cluster' }));
+          expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['All clusters', 'east', 'west']);
+        });
+
+        it('hides a filter with fewer than two values', async () => {
+          serve({ all: [alpha, mockInstance({ ...alpha, id: 'a2', name: 'Alpha Two' })] });
+          renderAt('/?scope=all');
+          await screen.findByText('Alpha Two');
+          expect(screen.queryByRole('combobox', { name: 'Owner' })).not.toBeInTheDocument();
+          expect(screen.queryByRole('combobox', { name: 'Definition' })).not.toBeInTheDocument();
+          expect(screen.queryByRole('combobox', { name: 'Cluster' })).not.toBeInTheDocument();
+        });
+
+        it('shows the dropdown of an active filter even with one value', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, gamma] });
+          renderAt('/?scope=all&cluster=c1');
+          expect(await screen.findByText('Alpha Stack')).toBeInTheDocument();
+          expect(shown()).toEqual(['Alpha Stack']);
+          await pick(user, 'Cluster', 'All clusters');
+          expect(await screen.findByText('Gamma Stack')).toBeInTheDocument();
+        });
+
+        it('shows all stacks for an unknown ID in the URL', async () => {
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&owner=nobody');
+          await screen.findByText('Gamma Stack');
+          expect(shown()).toEqual(['Alpha Stack', 'Beta Stack', 'Gamma Stack']);
+          expect(screen.getByRole('combobox', { name: 'Owner' })).toHaveTextContent('All owners');
+        });
+
+        it('Clear filters removes them', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&owner=1&definition=d2');
+          await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+          expect(await screen.findByText('Gamma Stack')).toBeInTheDocument();
+          expect(location().has('owner')).toBe(false);
+          expect(location().has('definition')).toBe(false);
+          expect(location().get('scope')).toBe('all');
+        });
+      });
+
+      it('Escape clears the search in the URL', async () => {
+        const user = userEvent.setup();
+        serve({ all: [myStack, otherStack] });
+        renderAt('/?scope=all&q=other');
+        await screen.findByText('Other Stack');
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(location().has('q')).toBe(false));
+        expect(screen.getByText('My Stack')).toBeInTheDocument();
+      });
+    });
 
     it('shows the four scope chips', async () => {
       serve({ mine: [myStack], all: [myStack, otherStack] });

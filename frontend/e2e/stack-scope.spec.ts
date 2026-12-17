@@ -6,6 +6,7 @@ import {
   apiLogin,
   loginAsDevops,
   loginAsUser,
+  mockListAPI,
   tokenFromPage,
   uniqueName,
 } from './helpers';
@@ -135,5 +136,42 @@ test.describe('Stack list scope', () => {
     // No chip is pressed before the first load ends. The pressed chip is All, or Mine when this user owns a stack.
     await expect(scope.getByRole('button', { pressed: true })).toHaveAccessibleName(/^(All|Mine)$/);
     await expect(scope.getByRole('button', { name: 'My team', exact: true })).toHaveCount(0);
+  });
+
+  // #754: the search and the status are in the URL.
+  test('search and status survive a reload, and fast typing keeps every key', async ({ page }) => {
+    const stack = (id: string, name: string, status: string) => ({
+      id, name, status, branch: 'main', namespace: `stack-${id}`, owner_id: `owner-${id}`, owner_username: `user-${id}`, cluster_id: '',
+      stack_definition_id: 'def-1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    });
+    await loginAsDevops(page);
+    await mockListAPI(page, '/api/v1/stack-instances', [
+      stack('a', 'url-filter-alpha-running', 'running'),
+      stack('b', 'url-filter-alpha-stopped', 'stopped'),
+      stack('c', 'url-filter-beta-running', 'running'),
+    ]);
+    await page.goto('/?scope=all');
+    const heading = (name: string) => page.getByRole('heading', { level: 2, name });
+    await expect(heading('url-filter-beta-running')).toBeVisible();
+
+    const box = page.getByPlaceholder('Search instances...');
+    await box.pressSequentially('url-filter-alpha');
+    await expect(box).toHaveValue('url-filter-alpha');
+    await expect(page).toHaveURL(/[?&]q=url-filter-alpha(&|$)/);
+    await page.getByRole('combobox', { name: 'Status' }).click();
+    await page.getByRole('option', { name: 'running' }).click();
+    await expect(page).toHaveURL(/[?&]status=running/);
+
+    await page.reload();
+    await expect(heading('url-filter-alpha-running')).toBeVisible();
+    await expect(box).toHaveValue('url-filter-alpha');
+    await expect(page.getByRole('combobox', { name: 'Status' })).toHaveText('running');
+    await expect(heading('url-filter-alpha-stopped')).toHaveCount(0);
+    await expect(heading('url-filter-beta-running')).toHaveCount(0);
+
+    await page.goto('/?scope=all&owner=owner-c');
+    await expect(heading('url-filter-beta-running')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Owner' })).toHaveText('user-c');
+    await expect(heading('url-filter-alpha-running')).toHaveCount(0);
   });
 });

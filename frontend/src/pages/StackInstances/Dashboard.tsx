@@ -70,7 +70,27 @@ import TeamBadge from '../../components/TeamBadge';
 // Delay before the list reloads for an instance that is not in it yet.
 const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
-const STATUSES = ['All', 'draft', 'deploying', 'stabilizing', 'running', 'partial', 'stopped', 'error'];
+const STATUSES = ['All', 'draft', 'queued', 'deploying', 'stabilizing', 'running', 'partial', 'stopping', 'stopped', 'cleaning', 'error'];
+
+/** The list filters by ID; each lists only the values of the loaded scope (#754). */
+const ID_FILTERS = [
+  {
+    key: 'cluster', label: 'Cluster', all: 'All clusters',
+    id: (i: StackInstance) => i.cluster_id ?? '',
+    name: (i: StackInstance, clusterNames: Map<string, string>) => i.cluster_name ?? clusterNames.get(i.cluster_id ?? '') ?? i.cluster_id ?? '',
+  },
+  {
+    key: 'definition', label: 'Definition', all: 'All definitions',
+    id: (i: StackInstance) => i.stack_definition_id,
+    name: (i: StackInstance) => i.definition_name ?? i.stack_definition_id,
+  },
+  {
+    key: 'owner', label: 'Owner', all: 'All owners',
+    id: (i: StackInstance) => i.owner_id,
+    name: (i: StackInstance) => i.owner_username ?? i.owner_id,
+  },
+] as const;
+type IdFilterKey = (typeof ID_FILTERS)[number]['key'];
 
 type Scope = 'all' | 'mine' | 'team' | 'following' | 'favorites';
 
@@ -323,8 +343,51 @@ const Dashboard = () => {
   // Whether any stack exists, for the setup wizard; null is unknown.
   const [anyStackExists, setAnyStackExists] = useState<boolean | null>(null);
   const { user } = useAuth();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  // The search box has its own state: the router applies URL changes in a transition, and an
+  // input that reads the URL loses keystrokes. For the same reason the `prev` of setSearchParams
+  // can be stale, so URL writes build on the last URL this page wrote (#754).
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const statusParam = searchParams.get('status');
+  const statusFilter = statusParam && STATUSES.includes(statusParam) ? statusParam : 'All';
+  const urlRef = useRef(searchParams.toString());
+  const pendingUrlsRef = useRef<string[]>([]);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const now = searchParams.toString();
+    const own = pendingUrlsRef.current.indexOf(now);
+    if (own >= 0) {
+      pendingUrlsRef.current.splice(0, own + 1);
+      return;
+    }
+    // A link or Back/Forward changed the URL. Keep text being typed unless q changed.
+    const prevQ = new URLSearchParams(urlRef.current).get('q') ?? '';
+    const q = searchParams.get('q') ?? '';
+    pendingUrlsRef.current = [];
+    urlRef.current = now;
+    if (q === prevQ) return;
+    clearTimeout(searchTimerRef.current);
+    setSearch(q);
+  }, [searchParams]);
+  useEffect(() => () => clearTimeout(searchTimerRef.current), []);
+  /** Sets or removes list parameters in the URL; an empty value removes the key. */
+  const setFilterParams = useCallback((values: Record<string, string>) => {
+    const params = new URLSearchParams(urlRef.current);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    const next = params.toString();
+    if (next === urlRef.current) return;
+    urlRef.current = next;
+    pendingUrlsRef.current.push(next);
+    setSearchParams(params, { replace: true });
+  }, [setSearchParams]);
+  // Safari refuses more than 100 history replacements in 10 s, so typing writes the URL late.
+  const changeSearch = useCallback((value: string) => {
+    setSearch(value);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => setFilterParams({ q: value }), 300);
+  }, [setFilterParams]);
   const statusLabelId = useId();
   const [instanceUrls, setInstanceUrls] = useState<Record<string, string>>({});
   const [instanceHealth, setInstanceHealth] = useState<Record<string, K8sHealthStatus>>({});
@@ -456,11 +519,7 @@ const Dashboard = () => {
     scopeRef.current = next;
     setScope(next);
     storeScope(next);
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev);
-      params.set('scope', next);
-      return params;
-    }, { replace: true });
+    setFilterParams({ scope: next });
     setSelectedIds(new Set());
     setScopeError(null);
     setScopeLoading(true);
@@ -487,7 +546,7 @@ const Dashboard = () => {
       setScopeError('Failed to load stacks');
       endScopeLoad();
     });
-  }, [setSearchParams, applyInstances, endScopeLoad, scopeError]);
+  }, [setFilterParams, applyInstances, endScopeLoad, scopeError]);
 
   // Back, Forward or a link can change ?scope= while the page stays mounted.
   // React only to a URL change: a chip click sets scopeRef before the router
@@ -773,14 +832,16 @@ const Dashboard = () => {
         if (selectedIds.size > 0) {
           setSelectedIds(new Set());
         } else if (search) {
+          clearTimeout(searchTimerRef.current);
           setSearch('');
+          setFilterParams({ q: '' });
         }
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIds.size, search]);
+  }, [selectedIds.size, search, setFilterParams]);
 
   const clusterNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -808,9 +869,32 @@ const Dashboard = () => {
     setInstances((prev) => prev.map((inst) => (inst.id === id ? { ...inst, expires_at: expiresAt } : inst)));
   }, []);
 
+  const filterOptions = useMemo(() => {
+    const lists = {} as Record<IdFilterKey, { value: string; label: string }[]>;
+    for (const f of ID_FILTERS) {
+      const seen = new Map<string, string>();
+      for (const inst of scopedInstances) {
+        const id = f.id(inst);
+        if (id && !seen.has(id)) seen.set(id, f.name(inst, clusterNameMap));
+      }
+      lists[f.key] = [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+    }
+    return lists;
+  }, [scopedInstances, clusterNameMap]);
+  // An ID that is not in the scope counts as no filter.
+  const idFilter = (key: IdFilterKey) => {
+    const value = searchParams.get(key);
+    return value && filterOptions[key].some((o) => o.value === value) ? value : '';
+  };
+
+  const activeIdFilters = ID_FILTERS.map((f) => ({ ...f, value: idFilter(f.key) })).filter((f) => f.value);
+
+  const query = search.toLowerCase();
   const filtered = scopedInstances.filter((inst) => {
     if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
-    if (search && !inst.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (activeIdFilters.some((f) => f.id(inst) !== f.value)) return false;
+    if (query && ![inst.name, inst.branch, inst.namespace, inst.owner_username, inst.definition_name]
+      .some((field) => field?.toLowerCase().includes(query))) return false;
     return true;
   }).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
 
@@ -854,9 +938,10 @@ const Dashboard = () => {
   }, [selectableFiltered]);
 
   const handleClearFilters = useCallback(() => {
+    clearTimeout(searchTimerRef.current);
     setSearch('');
-    setStatusFilter('All');
-  }, []);
+    setFilterParams({ q: '', status: '', cluster: '', definition: '', owner: '' });
+  }, [setFilterParams]);
 
   const selectedInstances = useMemo(() => {
     return instances.filter((inst) => selectedIds.has(inst.id));
@@ -991,7 +1076,7 @@ const Dashboard = () => {
           size="small"
           placeholder="Search instances..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => changeSearch(e.target.value)}
           inputRef={searchRef}
           slotProps={{
             input: {
@@ -1025,13 +1110,30 @@ const Dashboard = () => {
             labelId={statusLabelId}
             value={statusFilter}
             label="Status"
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => setFilterParams({ status: e.target.value === 'All' ? '' : e.target.value })}
           >
             {STATUSES.map((s) => (
               <MenuItem key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</MenuItem>
             ))}
           </Select>
         </FormControl>
+        {/* An active filter keeps its dropdown, so it can be removed. */}
+        {ID_FILTERS.filter((f) => filterOptions[f.key].length > 1 || idFilter(f.key)).map((f) => (
+          <FormControl key={f.key} size="small" sx={{ minWidth: 140, flex: { xs: '1 1 140px', sm: '0 0 auto' } }}>
+            <InputLabel id={`${statusLabelId}-${f.key}`}>{f.label}</InputLabel>
+            <Select
+              labelId={`${statusLabelId}-${f.key}`}
+              value={idFilter(f.key) || 'All'}
+              label={f.label}
+              onChange={(e) => setFilterParams({ [f.key]: e.target.value === 'All' ? '' : e.target.value })}
+            >
+              <MenuItem value="All">{f.all}</MenuItem>
+              {filterOptions[f.key].map((o) => (
+                <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ))}
       </Box>
 
       <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
