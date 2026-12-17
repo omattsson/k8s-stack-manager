@@ -3914,6 +3914,37 @@ describe('save bar (#755)', () => {
     await waitFor(() => expect(bar()).toHaveTextContent('Failed to save changes'));
   });
 
+  it('drops a save error when no change is left', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockRejectedValue(new Error('network'));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).toHaveTextContent('Failed to save changes'));
+    await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
+    expect(bar()).not.toBeInTheDocument();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    expect(bar()).not.toHaveTextContent('Failed to save changes');
+  });
+
+  it('shows the invalid YAML reason in the bar', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
+    expect(bar()).toHaveTextContent('Invalid YAML in chart "frontend". Fix it before you save.');
+  });
+
+  it('keeps the focus where the user is when a save ends', async () => {
+    const user = await openPage();
+    let finish: (v: unknown) => void = () => {};
+    (instanceService.setOverride as MockFn).mockReturnValue(new Promise((r) => { finish = r; }));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    const editAgain = screen.getByRole('button', { name: 'edit again Your Overrides' });
+    await user.click(editAgain);
+    finish({});
+    await waitFor(() => expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(editAgain).toHaveFocus();
+  });
+
   it('disables Save and deploy while a deploy request runs', async () => {
     const user = await openPage({ status: 'running' });
     (instanceService.deploy as MockFn).mockReturnValue(new Promise(() => {}));

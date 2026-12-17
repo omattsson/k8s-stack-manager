@@ -46,6 +46,14 @@ describe('BottomBar', () => {
     }
   });
 
+  it('announces the warning in a polite live region that is there before the warning', () => {
+    const { rerender } = render(<BottomBar label="Page actions" summary="1 change" mainAction={{ label: 'Save', onClick: () => {} }} />);
+    const live = screen.getByRole('region', { name: 'Page actions' }).querySelector('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    rerender(<BottomBar label="Page actions" summary="1 change" warning="Failed to save" mainAction={{ label: 'Save', onClick: () => {} }} />);
+    expect(live).toHaveTextContent('Failed to save');
+  });
+
   it('is a named region with the summary, the warning and every action, main action last', async () => {
     render(
       <BottomBar label="Unsaved changes" summary="3 changes" warning="Deploy restarts 2 pods" mainAction={save} actions={others} />,

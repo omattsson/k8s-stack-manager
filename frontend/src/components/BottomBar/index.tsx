@@ -88,7 +88,9 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
     >
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>{summary}</Typography>
-        {warning && <Typography variant="body2" sx={{ color: theme.palette.tokens.warnOnDark }}>{warning}</Typography>}
+        <Box aria-live="polite">
+          {warning && <Typography variant="body2" sx={{ color: theme.palette.tokens.warnOnDark }}>{warning}</Typography>}
+        </Box>
       </Box>
       {phone && actions.length > 0 && (
         <>

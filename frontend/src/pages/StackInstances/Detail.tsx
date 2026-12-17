@@ -249,6 +249,9 @@ const Detail = () => {
     ]),
   ];
   const isDirty = dirtyParts.length > 0;
+  useEffect(() => {
+    if (!isDirty) setSaveError(null);
+  }, [isDirty]);
 
   useUnsavedChanges(isDirty);
 
@@ -632,7 +635,9 @@ const Detail = () => {
         return next;
       });
       showSuccess('Changes saved successfully');
-      headingRef.current?.focus();
+      // Only from the bar or from nothing (a disabled Save can drop the focus): an edit made while the request ran keeps its focus.
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest('[role="region"][aria-label="Page actions"]')) headingRef.current?.focus();
       if (hadChanges && DEPLOYED_STATUSES.has(instance.status)) setSavedPendingRedeploy(true);
       return true;
     } catch (err) {
@@ -1375,7 +1380,7 @@ const Detail = () => {
         <BottomBar
           label="Page actions"
           summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
-          warning={stopDraftError ?? saveError ?? restartWarning}
+          warning={stopDraftError ?? invalidOverrideMessage ?? saveError ?? restartWarning}
           actions={canDeployNow ? [discardAction, saveAction] : [discardAction]}
           mainAction={canDeployNow
             ? { label: 'Save and deploy', onClick: handleSaveAndDeploy, disabled: saving || deploying || rollingBack }
