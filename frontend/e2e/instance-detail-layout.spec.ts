@@ -97,6 +97,19 @@ test.describe('Instance detail layout', () => {
     });
   }
 
+  for (const [status, shown] of [['running', false], ['deploying', true]] as const) {
+    test(`the lifecycle stepper is ${shown ? 'shown' : 'hidden'} for a ${status} instance (#755)`, async ({ page }) => {
+      const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
+      createdInstances.push(id);
+      await loginAsAdmin(page);
+      await mockRunningInstance(page, id, status);
+      await page.goto(`/stack-instances/${id}`);
+
+      await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { name: 'Status Lifecycle' })).toHaveCount(shown ? 1 : 0);
+    });
+  }
+
   test('an error instance shows Cluster Resources but no Access URLs', async ({ page }) => {
     const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
     createdInstances.push(id);

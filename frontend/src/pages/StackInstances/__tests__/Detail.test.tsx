@@ -889,6 +889,30 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('running')).toBeInTheDocument();
   });
 
+  it.each(['draft', 'running'])('shows no lifecycle for a %s instance (#755)', async (status) => {
+    setupMocks({ status }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.queryByText('Status Lifecycle')).not.toBeInTheDocument();
+    expect(screen.queryByText('stabilizing')).not.toBeInTheDocument();
+  });
+
+  it('shows the lifecycle stepper for a stabilizing instance', async () => {
+    setupMocks({ status: 'stabilizing' }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.getByText('Status Lifecycle')).toBeInTheDocument();
+    expect(screen.getByText('draft')).toBeInTheDocument();
+  });
+
+  it('shows a queued instance as in progress', async () => {
+    setupMocks({ status: 'queued' }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Instance is queued');
+    expect(screen.queryByText('draft')).not.toBeInTheDocument();
+  });
+
   it('shows error alert in lifecycle for error status', async () => {
     setupMocks({ status: 'error' }, { deployLogReject: true });
 
@@ -1167,9 +1191,9 @@ describe('StackInstances Detail', () => {
 
     const accessUrls = await screen.findByTestId('access-urls');
     const heading = screen.getByText('Cluster Resources');
-    const lifecycle = screen.getByText('Status Lifecycle');
+    const header = screen.getByText('Test Instance', { selector: 'h1' });
     const pods = screen.getByTestId('pod-status-display');
-    expect(lifecycle.compareDocumentPosition(accessUrls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header.compareDocumentPosition(accessUrls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(accessUrls.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(accessUrls.compareDocumentPosition(pods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

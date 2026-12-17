@@ -1008,13 +1008,15 @@ const Detail = () => {
   const LIFECYCLE_STEPS = ['draft', 'deploying', 'stabilizing', 'running'];
 
   /**
-   * Render the status lifecycle. For an error or a partial deploy the alert
-   * also shows the error message of the instance (for example the reason of
-   * a pre-deploy hook that denied the deploy).
+   * Render the status lifecycle, or null for draft and running: the status
+   * chip covers those (#755). For an error or a partial deploy the alert also
+   * shows the error message of the instance (for example the reason of a
+   * pre-deploy hook that denied the deploy).
    */
   const renderLifecycle = (status: string, errorMessage?: string) => {
+    if (status === 'draft' || status === 'running') return null;
     const activeStep = status === 'partial' ? LIFECYCLE_STEPS.indexOf('running') : LIFECYCLE_STEPS.indexOf(status);
-    const isInProgress = status === 'stopping' || status === 'cleaning';
+    const isInProgress = status === 'queued' || status === 'stopping' || status === 'cleaning';
     const isProblem = status === 'error' || status === 'partial';
     const showError = isProblem && !!errorMessage;
 
@@ -1086,6 +1088,8 @@ const Detail = () => {
     : undefined;
   const discardAction = { label: 'Discard', onClick: handleDiscard, disabled: saving };
   const canDeployNow = canDeploy || canRedeploy;
+
+  const lifecycle = renderLifecycle(instance.status, instance.error_message);
 
   return (
     <Box>
@@ -1235,9 +1239,7 @@ const Detail = () => {
           </Alert>
         )}
 
-        <Divider sx={{ my: 2 }} />
-
-        {renderLifecycle(instance.status, instance.error_message)}
+        {lifecycle && <><Divider sx={{ my: 2 }} />{lifecycle}</>}
       </Paper>
 
       {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
