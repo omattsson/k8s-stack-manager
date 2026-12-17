@@ -217,8 +217,12 @@ export const DIALOGS: DialogState[] = [
   {
     name: 'instance: delete',
     setup: () => instancePage('running'),
-    open: (page) => openActions(page, 'Delete'),
-    hover: (d) => d.getByRole('button', { name: 'Delete' }),
+    // The typed name enables the delete button, so it can be hovered.
+    open: async (page) => {
+      await openActions(page, 'Delete');
+      await page.getByRole('dialog').getByLabel(`Type "${seed.instanceName}" to confirm`).fill(seed.instanceName);
+    },
+    hover: (d) => d.getByRole('button', { name: 'Delete stack and namespace' }),
   },
   {
     name: 'instance: stop',
@@ -485,6 +489,15 @@ export const DIALOGS: DialogState[] = [
     open: async (page) => {
       await page.getByRole('checkbox', { name: 'Select all instances' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Stop', exact: true }).click();
+    },
+  },
+  {
+    name: 'dashboard: bulk delete',
+    setup: () => adminPage('/', 'Stack Instances', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    open: async (page, dialog) => {
+      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Delete', exact: true }).click();
+      await dialog.getByLabel('Type "delete" to confirm').fill('delete');
     },
   },
   {

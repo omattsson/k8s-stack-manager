@@ -690,6 +690,13 @@ describe('instanceService', () => {
     expect(api.delete).toHaveBeenCalledWith('/api/v1/stack-instances/i1');
   });
 
+  it('delete says whether a cleanup started (202) or not (204)', async () => {
+    mockApi.delete.mockResolvedValueOnce({ ...mockResponse(undefined), status: 202 });
+    await expect(instanceService.delete('i1')).resolves.toBe(true);
+    mockApi.delete.mockResolvedValueOnce({ ...mockResponse(undefined), status: 204 });
+    await expect(instanceService.delete('i1')).resolves.toBe(false);
+  });
+
   it('clone sends POST with name, branch and TTL to clone endpoint', async () => {
     const api = mockApi;
     const cloned = { id: 'i3', name: 'inst-1-copy' };

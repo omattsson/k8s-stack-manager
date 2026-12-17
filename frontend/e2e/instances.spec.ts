@@ -181,8 +181,8 @@ test.describe('Stack Instance Management', () => {
     // Click Delete in the Actions menu
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    // Confirm dialog appears
-    await expect(page.getByText(/Are you sure you want to delete/)).toBeVisible({ timeout: 5_000 });
+    // A draft has nothing on the cluster: no typed name.
+    await expect(page.getByText('This draft has nothing on the cluster. Only the stack record and its overrides are deleted.')).toBeVisible({ timeout: 5_000 });
     // Click the confirm Delete button scoped to the dialog
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     // Redirects to dashboard

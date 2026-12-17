@@ -388,6 +388,24 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     });
 
+    test(`STATE instance Actions menu with Delete unavailable (${mode})`, async ({ page }) => {
+      await checkPage(page, mode, {
+        // The API refuses a delete while deploying, so the item says why.
+        ...instancePage('deploying'),
+        ready: async (p, runAxe) => {
+          const menu = await openActionsMenu(p);
+          const scope = '[role=menu]';
+          const del = menu.getByRole('menuitem', { name: 'Delete' });
+          await expect(del).toHaveAttribute('aria-disabled', 'true');
+          await expect(del).toHaveAccessibleDescription('Unavailable while deploying. Wait for it to finish, or stop the stack.');
+          // The keyboard reaches it, so the reason is read. axe skips an aria-disabled item: measure the menu by Clone.
+          await p.keyboard.press('End');
+          await expect(del).toBeFocused();
+          await runAxe({ selector: scope, checked: menu.getByRole('menuitem', { name: 'Clone' }) });
+        },
+      });
+    });
+
     for (const { severity, text, setup, trigger } of TOASTS) {
       test(`STATE toast ${severity} (${mode})`, async ({ page }) => {
         let socket: WebSocketRoute | undefined;

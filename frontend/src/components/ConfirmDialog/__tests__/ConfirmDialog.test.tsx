@@ -22,6 +22,12 @@ describe('ConfirmDialog', () => {
     expect(screen.getByText('Are you sure you want to delete this item?')).toBeInTheDocument();
   });
 
+  it('renders a message with markup as the dialog description', () => {
+    render(<ConfirmDialog {...defaultProps} message={<>Deletes the namespace <code>stack-a</code>.</>} />);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Deletes the namespace stack-a.');
+    expect(screen.getByText('stack-a').tagName).toBe('CODE');
+  });
+
   it('renders default confirm and cancel button text', () => {
     render(<ConfirmDialog {...defaultProps} />);
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
