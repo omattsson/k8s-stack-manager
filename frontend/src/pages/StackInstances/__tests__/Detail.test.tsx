@@ -240,8 +240,8 @@ vi.mock('../../../components/AccessUrls', () => ({
 }));
 
 vi.mock('../../../components/StatusChip', () => ({
-  default: ({ status }: { status: string }) => (
-    <span data-testid="status-badge">{status}</span>
+  default: ({ status, deleting }: { status: string; deleting?: boolean }) => (
+    <span data-testid="status-badge" data-deleting={deleting ? 'true' : undefined}>{status}</span>
   ),
 }));
 
@@ -1033,6 +1033,18 @@ describe('StackInstances Detail', () => {
 
     const btn = screen.getByRole('button', { name: /cleaning/i });
     expect(btn).toBeDisabled();
+  });
+
+  it('shows Deleting when a status message starts the clean of a delete (#755)', async () => {
+    setupMocks({ status: 'running' });
+    renderDetail();
+    await screen.findByText('Test Instance');
+    act(() => {
+      wsState.handler?.({ type: 'deployment.status', payload: { instance_id: '123', status: 'cleaning', log_id: 'c1', delete_after_clean: true } });
+    });
+    expect(await screen.findByRole('button', { name: 'Deleting...' })).toBeDisabled();
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-deleting', 'true');
+    expect(screen.getByText('Instance is deleting')).toBeInTheDocument();
   });
 
   it('shows warning alert in lifecycle for cleaning status', async () => {

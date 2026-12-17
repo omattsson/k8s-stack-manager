@@ -372,7 +372,7 @@ const Detail = () => {
     const fetched = await instanceService.get(instanceId);
     const inst = adjust ? adjust(fetched) : fetched;
     setInstance((prev) => (prev && wsStatusSeqRef.current !== seq
-      ? { ...inst, status: prev.status, error_message: prev.error_message }
+      ? { ...inst, status: prev.status, error_message: prev.error_message, delete_after_clean: prev.delete_after_clean }
       : inst));
   }, []);
 
@@ -395,7 +395,9 @@ const Detail = () => {
       wsStatusSeqRef.current += 1;
       // The status message carries the error message of the instance (empty
       // when the operation clears it).
-      setInstance((prev) => prev ? { ...prev, status: newStatus, error_message: payload.error_message || undefined } : prev);
+      setInstance((prev) => prev
+        ? { ...prev, status: newStatus, error_message: payload.error_message || undefined, delete_after_clean: payload.delete_after_clean === true }
+        : prev);
 
       // Clear stale K8s status at the start of any operation or when resources are gone.
       // The watcher will push fresh status via instance.status messages as pods come up.
@@ -919,7 +921,7 @@ const Detail = () => {
         <Button variant="contained" color="warning" disabled>Stopping...</Button>
       )}
       {status === 'cleaning' && (
-        <Button variant="outlined" color="error" disabled>Cleaning...</Button>
+        <Button variant="outlined" color="error" disabled>{instance?.delete_after_clean ? 'Deleting...' : 'Cleaning...'}</Button>
       )}
       {canStop && (
         <Button variant="contained" color="warning" onClick={() => setStopDialogOpen(true)} disabled={stopping}>
@@ -1026,7 +1028,7 @@ const Detail = () => {
             icon={isInProgress ? <CircularProgress size={20} color="inherit" aria-hidden="true" /> : undefined}
             sx={{ py: 0.5 }}
           >
-            Instance is {status}
+            Instance is {status === 'cleaning' && instance?.delete_after_clean ? 'deleting' : status}
             {showError && (
               <Typography
                 variant="body2"
@@ -1108,7 +1110,7 @@ const Detail = () => {
                 onError={showErrorToast}
               />
               <Box component="span" aria-live="polite">
-                <StatusChip status={instance.status} />
+                <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
               </Box>
               {isExpiredByTtl && (
                 <Chip label="Expired" color="error" size="small" />

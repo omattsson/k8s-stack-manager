@@ -17,6 +17,8 @@ export interface DeploymentStatusPayload {
   /** Operation that runs. Older servers omit it. A rollback reports the status "deploying". */
   action?: 'deploy' | 'rollback' | 'stop' | 'clean';
   error_message?: string;
+  /** True on the cleaning status of a clean that starts a delete (#755). */
+  delete_after_clean?: boolean;
 }
 
 type MessageHandler = (msg: WsMessage) => void;

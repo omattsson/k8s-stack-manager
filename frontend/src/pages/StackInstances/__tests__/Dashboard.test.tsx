@@ -257,6 +257,41 @@ describe('Dashboard', () => {
     expect(screen.getAllByText('draft')).toHaveLength(1);
   });
 
+  describe('Deleting chip (#755)', () => {
+    const renderList = async (instance: Parameters<typeof mockInstance>[0]) => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'inst-1', name: 'WS Instance', ...instance }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('WS Instance');
+    };
+    const status = (payload: Record<string, unknown>) => act(() => {
+      broadcastWs({ type: 'deployment.status', payload: { instance_id: 'inst-1', log_id: 'l1', ...payload } });
+    });
+
+    it('shows Deleting… for a stack from the list whose clean starts a delete', async () => {
+      await renderList({ status: 'cleaning', delete_after_clean: true });
+      expect(screen.getByText('Deleting…')).toBeInTheDocument();
+    });
+
+    it('shows Deleting… when a status message starts a delete, and Cleaning for a later plain clean', async () => {
+      await renderList({ status: 'running' });
+      status({ status: 'cleaning', delete_after_clean: true });
+      expect(await screen.findByText('Deleting…')).toBeInTheDocument();
+      status({ status: 'error' });
+      expect(await screen.findByText('Failed')).toBeInTheDocument();
+      status({ status: 'cleaning' });
+      expect(await screen.findByText('Cleaning')).toBeInTheDocument();
+      expect(screen.queryByText('Deleting…')).not.toBeInTheDocument();
+    });
+  });
+
   it('ignores WebSocket messages for unknown instance IDs', async () => {
     (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
       mockInstance({ id: 'inst-1', name: 'My Instance' }),

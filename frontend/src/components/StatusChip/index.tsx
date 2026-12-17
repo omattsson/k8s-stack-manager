@@ -34,6 +34,8 @@ const DEPLOY: Record<string, [string, Tone]> = {
 interface StatusChipProps {
   status: string;
   kind?: 'stack' | 'deploy';
+  /** The clean is the first step of a delete (`delete_after_clean`, #755). */
+  deleting?: boolean;
 }
 
 const lookup = (status: string, kind: StatusChipProps['kind']): [string, Tone] => {
@@ -44,8 +46,8 @@ const lookup = (status: string, kind: StatusChipProps['kind']): [string, Tone] =
 /** The visible word of a status, for accessible names that repeat the chip text (WCAG 2.5.3). */
 export const statusWord = (status: string, kind: StatusChipProps['kind'] = 'stack') => lookup(status, kind)[0];
 
-const StatusChip = ({ status, kind = 'stack' }: StatusChipProps) => {
-  const [word, tone] = lookup(status, kind);
+const StatusChip = ({ status, kind = 'stack', deleting = false }: StatusChipProps) => {
+  const [word, tone] = deleting && kind === 'stack' && status === 'cleaning' ? ['Deleting…', 'info' as const] : lookup(status, kind);
   const [ink, bg] = TONE_COLORS[tone];
   return (
     <Chip

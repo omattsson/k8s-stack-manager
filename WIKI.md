@@ -323,7 +323,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - A `draft` instance is deleted at once (204). `instance.deleted` (`instance_id`) goes to all clients.
 - An instance with an operation in progress (`deploying`, `stopping`, `cleaning`, `queued`, `stabilizing`) gives 409 (in bulk delete an `error` result with the same message). This check runs before the `pre-instance-delete` hook fires.
 - The start of the clean is one conditional database update. It also stores the delete (`stack_instances.delete_after_clean`, migration 57).
-  - The API returns the stored delete as the read-only field `delete_after_clean` (omitted when false). A request body cannot set it. The `deployment.status` message with status `cleaning` has `delete_after_clean: true` when the clean starts a delete.
+  - The API returns the stored delete as the read-only field `delete_after_clean` (omitted when false). A request body cannot set it. The `deployment.status` message with status `cleaning` has `delete_after_clean: true` when the clean starts a delete. The UI then shows "Deleting…" in place of "Cleaning" (#755).
   - Of two deletes at the same time (also on two replicas), one starts the clean. The other gets 409 `Cannot delete: another operation started on the instance`.
   - The replica that finishes the clean deletes the row.
   - When the clean fails, the instance stays with the status `error` and the message `Clean failed; the stack was not deleted. <reason>`.

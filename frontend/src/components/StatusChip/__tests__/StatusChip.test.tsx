@@ -35,6 +35,16 @@ describe('StatusChip', () => {
     expect(chipOf(word)).toHaveAttribute('data-tone', tone);
   });
 
+  it('shows a clean that deletes the stack as "Deleting…" (#755)', () => {
+    renderChip(<StatusChip status="cleaning" deleting />);
+    expect(chipOf('Deleting…')).toHaveAttribute('data-tone', 'info');
+  });
+
+  it('keeps the status word when deleting is set outside a clean', () => {
+    renderChip(<StatusChip status="running" deleting />);
+    expect(chipOf('Running')).toHaveAttribute('data-tone', 'ok');
+  });
+
   it('shows an unknown status as its raw text with the neutral tone', () => {
     renderChip(<StatusChip status="mystery" />);
     expect(chipOf('mystery')).toHaveAttribute('data-tone', 'neutral');

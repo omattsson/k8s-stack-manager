@@ -178,6 +178,8 @@ export interface StackInstance {
   branch: string;
   cluster_id?: string;
   status: string;
+  /** True while the clean of a delete runs; the API omits it when false. Read-only. */
+  delete_after_clean?: boolean;
   error_message?: string;
   last_deployed_at?: string;
   ttl_minutes?: number;
