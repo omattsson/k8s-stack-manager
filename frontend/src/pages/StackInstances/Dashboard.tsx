@@ -323,8 +323,51 @@ const Dashboard = () => {
   // Whether any stack exists, for the setup wizard; null is unknown.
   const [anyStackExists, setAnyStackExists] = useState<boolean | null>(null);
   const { user } = useAuth();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  // The search box has its own state: the router applies URL changes in a transition, and an
+  // input that reads the URL loses keystrokes. For the same reason the `prev` of setSearchParams
+  // can be stale, so URL writes build on the last URL this page wrote (#754).
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const statusParam = searchParams.get('status');
+  const statusFilter = statusParam && STATUSES.includes(statusParam) ? statusParam : 'All';
+  const urlRef = useRef(searchParams.toString());
+  const pendingUrlsRef = useRef<string[]>([]);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const now = searchParams.toString();
+    const own = pendingUrlsRef.current.indexOf(now);
+    if (own >= 0) {
+      pendingUrlsRef.current.splice(0, own + 1);
+      return;
+    }
+    // A link or Back/Forward changed the URL. Keep text being typed unless q changed.
+    const prevQ = new URLSearchParams(urlRef.current).get('q') ?? '';
+    const q = searchParams.get('q') ?? '';
+    pendingUrlsRef.current = [];
+    urlRef.current = now;
+    if (q === prevQ) return;
+    clearTimeout(searchTimerRef.current);
+    setSearch(q);
+  }, [searchParams]);
+  useEffect(() => () => clearTimeout(searchTimerRef.current), []);
+  /** Sets or removes list parameters in the URL; an empty value removes the key. */
+  const setFilterParams = useCallback((values: Record<string, string>) => {
+    const params = new URLSearchParams(urlRef.current);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    const next = params.toString();
+    if (next === urlRef.current) return;
+    urlRef.current = next;
+    pendingUrlsRef.current.push(next);
+    setSearchParams(params, { replace: true });
+  }, [setSearchParams]);
+  // Safari refuses more than 100 history replacements in 10 s, so typing writes the URL late.
+  const changeSearch = useCallback((value: string) => {
+    setSearch(value);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => setFilterParams({ q: value }), 300);
+  }, [setFilterParams]);
   const statusLabelId = useId();
   const [instanceUrls, setInstanceUrls] = useState<Record<string, string>>({});
   const [instanceHealth, setInstanceHealth] = useState<Record<string, K8sHealthStatus>>({});
@@ -456,11 +499,7 @@ const Dashboard = () => {
     scopeRef.current = next;
     setScope(next);
     storeScope(next);
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev);
-      params.set('scope', next);
-      return params;
-    }, { replace: true });
+    setFilterParams({ scope: next });
     setSelectedIds(new Set());
     setScopeError(null);
     setScopeLoading(true);
@@ -487,7 +526,7 @@ const Dashboard = () => {
       setScopeError('Failed to load stacks');
       endScopeLoad();
     });
-  }, [setSearchParams, applyInstances, endScopeLoad, scopeError]);
+  }, [setFilterParams, applyInstances, endScopeLoad, scopeError]);
 
   // Back, Forward or a link can change ?scope= while the page stays mounted.
   // React only to a URL change: a chip click sets scopeRef before the router
@@ -773,14 +812,16 @@ const Dashboard = () => {
         if (selectedIds.size > 0) {
           setSelectedIds(new Set());
         } else if (search) {
+          clearTimeout(searchTimerRef.current);
           setSearch('');
+          setFilterParams({ q: '' });
         }
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIds.size, search]);
+  }, [selectedIds.size, search, setFilterParams]);
 
   const clusterNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -856,9 +897,10 @@ const Dashboard = () => {
   }, [selectableFiltered]);
 
   const handleClearFilters = useCallback(() => {
+    clearTimeout(searchTimerRef.current);
     setSearch('');
-    setStatusFilter('All');
-  }, []);
+    setFilterParams({ q: '', status: '' });
+  }, [setFilterParams]);
 
   const selectedInstances = useMemo(() => {
     return instances.filter((inst) => selectedIds.has(inst.id));
@@ -993,7 +1035,7 @@ const Dashboard = () => {
           size="small"
           placeholder="Search instances..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => changeSearch(e.target.value)}
           inputRef={searchRef}
           slotProps={{
             input: {
@@ -1027,7 +1069,7 @@ const Dashboard = () => {
             labelId={statusLabelId}
             value={statusFilter}
             label="Status"
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => setFilterParams({ status: e.target.value === 'All' ? '' : e.target.value })}
           >
             {STATUSES.map((s) => (
               <MenuItem key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</MenuItem>
