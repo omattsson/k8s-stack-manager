@@ -528,8 +528,9 @@ describe('Dashboard', () => {
       expect(screen.queryByRole('checkbox', { name: 'Select Instance A' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: 'Select Instance B' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: 'Select all instances' })).not.toBeInTheDocument();
-      // Details stay available for every instance.
-      expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(2);
+      // Each stack name stays a link to its page.
+      expect(screen.getByRole('link', { name: 'Instance A' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Instance B' })).toBeInTheDocument();
     });
 
     it('shows checkboxes on each instance card', async () => {
@@ -1751,10 +1752,9 @@ describe('Dashboard', () => {
       });
     });
 
-    it('navigates to detail page when Details button is clicked', async () => {
-      // This test verifies the Details button renders on cards
+    it('links the stack name to the detail page (#754)', async () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance({ id: 'inst-1', name: 'My Stack', namespace: 'stack-my' }),
+        mockInstance({ id: 'inst-1', name: 'My Stack', namespace: 'stack-my', owner_username: 'carol' }),
       ]);
       render(
         <MemoryRouter>
@@ -1766,7 +1766,28 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('My Stack')).toBeInTheDocument();
       });
-      expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument();
+      const link = screen.getByRole('link', { name: 'My Stack' });
+      expect(link).toHaveAttribute('href', '/stack-instances/inst-1');
+      expect(screen.getByRole('heading', { level: 2, name: 'My Stack' })).toContainElement(link);
+      expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+      expect(screen.getByText('Owner: carol')).toBeInTheDocument();
+    });
+
+    it('shows the error reason on a failed card only (#754)', async () => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'e1', name: 'Broken', namespace: 'stack-b', status: 'error', error_message: 'image pull failed' }),
+        mockInstance({ id: 'r1', name: 'Fine', namespace: 'stack-f', status: 'running', error_message: 'old failure' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      const reason = await screen.findByText('image pull failed');
+      expect(reason).toHaveAttribute('title', 'image pull failed');
+      expect(screen.queryByText('old failure')).not.toBeInTheDocument();
     });
   });
 

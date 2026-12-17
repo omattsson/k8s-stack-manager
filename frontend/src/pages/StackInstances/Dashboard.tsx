@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef, useId } from 'react';
 import { timeAgo } from '../../utils/timeAgo';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
@@ -12,7 +12,6 @@ import {
   Grid,
   Card,
   CardContent,
-  CardActions,
   Button,
   Alert,
   TextField,
@@ -216,11 +215,10 @@ interface InstanceCardProps {
   url?: string;
   k8sHealth?: K8sHealthStatus;
   onToggleSelect: (id: string) => void;
-  onNavigate: (path: string) => void;
   onFavoriteChange: (id: string, favorited: boolean) => void;
 }
 
-const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onNavigate, onFavoriteChange }: InstanceCardProps) => (
+const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onFavoriteChange }: InstanceCardProps) => (
   <Card
     sx={{
       height: '100%',
@@ -250,8 +248,11 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
             initialFavorited={isFavorite}
             onChange={(favorited) => onFavoriteChange(instance.id, favorited)}
           />
-          <Typography variant="h6" component="h2" noWrap>
-            {instance.name}
+          <Typography variant="h6" component="h2" sx={{ minWidth: 0 }}>
+            {/* The link clips itself: a clipping h2 would cut its focus ring. */}
+            <Link component={RouterLink} to={`/stack-instances/${instance.id}`} color="inherit" underline="hover" noWrap sx={{ display: 'block' }}>
+              {instance.name}
+            </Link>
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -261,7 +262,20 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           )}
         </Box>
       </Box>
+      {instance.status === 'error' && instance.error_message && (
+        <Typography
+          variant="body2"
+          color="error"
+          title={instance.error_message}
+          sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', mb: 0.5 }}
+        >
+          {instance.error_message}
+        </Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Branch: {instance.branch}</Typography>
+      {instance.owner_username && (
+        <Typography variant="body2" color="text.secondary">Owner: {instance.owner_username}</Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Namespace: {instance.namespace}</Typography>
       {instance.definition_name && (
         <Typography variant="body2" color="text.secondary">Definition: {instance.definition_name}</Typography>
@@ -291,11 +305,6 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
         </Tooltip>
       )}
     </CardContent>
-    <CardActions>
-      <Button size="small" onClick={() => onNavigate(`/stack-instances/${instance.id}`)}>
-        Details
-      </Button>
-    </CardActions>
   </Card>
 );
 
@@ -1288,7 +1297,6 @@ const Dashboard = () => {
                   url={instanceUrls[instance.id]}
                   k8sHealth={instanceHealth[instance.id]}
                   onToggleSelect={toggleSelect}
-                  onNavigate={navigate}
                   onFavoriteChange={handleFavoriteChange}
                 />
               </Grid>
