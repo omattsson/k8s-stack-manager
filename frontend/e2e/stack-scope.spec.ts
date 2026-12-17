@@ -141,7 +141,7 @@ test.describe('Stack list scope', () => {
   // #754: the search and the status are in the URL.
   test('search and status survive a reload, and fast typing keeps every key', async ({ page }) => {
     const stack = (id: string, name: string, status: string) => ({
-      id, name, status, branch: 'main', namespace: `stack-${id}`, owner_id: 'x', cluster_id: '',
+      id, name, status, branch: 'main', namespace: `stack-${id}`, owner_id: `owner-${id}`, owner_username: `user-${id}`, cluster_id: '',
       stack_definition_id: 'def-1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
     });
     await loginAsDevops(page);
@@ -168,5 +168,10 @@ test.describe('Stack list scope', () => {
     await expect(page.getByRole('combobox', { name: 'Status' })).toHaveText('running');
     await expect(heading('url-filter-alpha-stopped')).toHaveCount(0);
     await expect(heading('url-filter-beta-running')).toHaveCount(0);
+
+    await page.goto('/?scope=all&owner=owner-c');
+    await expect(heading('url-filter-beta-running')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Owner' })).toHaveText('user-c');
+    await expect(heading('url-filter-alpha-running')).toHaveCount(0);
   });
 });

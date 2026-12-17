@@ -505,9 +505,13 @@ test.describe('Stack list fold', () => {
     status: i < 2 ? 'error' : 'running',
     error_message: i < 2 ? 'pull failed' : undefined,
     expires_at: i === 2 ? new Date(Date.now() + 30 * 60_000).toISOString() : undefined,
-    owner_id: 'devops',
-    cluster_id: '',
-    stack_definition_id: 'def-1',
+    // 3 owners, 2 definitions and 2 clusters, so all filter dropdowns show.
+    owner_id: `owner-${i % 3}`,
+    owner_username: `owner${i % 3}`,
+    cluster_id: `cluster-${i % 2}`,
+    cluster_name: `cluster${i % 2}`,
+    stack_definition_id: `def-${i % 2}`,
+    definition_name: `definition${i % 2}`,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   }));
@@ -532,6 +536,9 @@ test.describe('Stack list fold', () => {
       await expect(first).toBeVisible({ timeout: 10_000 });
       await expect(pill(page, PILLS.failing)).toBeVisible();
       await expect(pill(page, PILLS.expiring)).toBeVisible();
+      for (const label of ['Cluster', 'Definition', 'Owner']) {
+        await expect(page.getByRole('combobox', { name: label })).toBeVisible();
+      }
       expect((await first.boundingBox())!.y).toBeLessThan(maxY);
     });
   }

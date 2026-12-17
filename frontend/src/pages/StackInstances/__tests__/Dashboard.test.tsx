@@ -2131,6 +2131,80 @@ describe('Dashboard', () => {
         expect(location().get('scope')).toBe('mine');
       });
 
+      describe('cluster, definition and owner filters', () => {
+        const alpha = mockInstance({ id: 'a', name: 'Alpha Stack', owner_id: '1', owner_username: 'alice', stack_definition_id: 'd1', definition_name: 'Web', cluster_id: 'c1', cluster_name: 'east' });
+        const beta = mockInstance({ id: 'b', name: 'Beta Stack', owner_id: '2', owner_username: 'bob', stack_definition_id: 'd2', definition_name: 'Api', cluster_id: 'c2', cluster_name: 'west' });
+        const gamma = mockInstance({ id: 'c', name: 'Gamma Stack', owner_id: '2', owner_username: 'bob', stack_definition_id: 'd1', definition_name: 'Web', cluster_id: '' });
+        const pick = async (user: ReturnType<typeof userEvent.setup>, label: string, option: string) => {
+          await user.click(screen.getByRole('combobox', { name: label }));
+          await user.click(await screen.findByRole('option', { name: option }));
+        };
+        const shown = () => ['Alpha Stack', 'Beta Stack', 'Gamma Stack'].filter((n) => screen.queryByText(n));
+
+        it('filters by owner and definition and writes their IDs to the URL', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all');
+          await screen.findByText('Gamma Stack');
+          await pick(user, 'Owner', 'bob');
+          expect(shown()).toEqual(['Beta Stack', 'Gamma Stack']);
+          await pick(user, 'Definition', 'Web');
+          expect(shown()).toEqual(['Gamma Stack']);
+          await waitFor(() => expect(location().get('owner')).toBe('2'));
+          expect(location().get('definition')).toBe('d1');
+          await pick(user, 'Owner', 'All owners');
+          await waitFor(() => expect(location().has('owner')).toBe(false));
+        });
+
+        it('reads the cluster from the URL and lists only clusters in the scope', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&cluster=c2');
+          expect(await screen.findByText('Beta Stack')).toBeInTheDocument();
+          expect(shown()).toEqual(['Beta Stack']);
+          await user.click(screen.getByRole('combobox', { name: 'Cluster' }));
+          expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['All clusters', 'east', 'west']);
+        });
+
+        it('hides a filter with fewer than two values', async () => {
+          serve({ all: [alpha, mockInstance({ ...alpha, id: 'a2', name: 'Alpha Two' })] });
+          renderAt('/?scope=all');
+          await screen.findByText('Alpha Two');
+          expect(screen.queryByRole('combobox', { name: 'Owner' })).not.toBeInTheDocument();
+          expect(screen.queryByRole('combobox', { name: 'Definition' })).not.toBeInTheDocument();
+          expect(screen.queryByRole('combobox', { name: 'Cluster' })).not.toBeInTheDocument();
+        });
+
+        it('shows the dropdown of an active filter even with one value', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, gamma] });
+          renderAt('/?scope=all&cluster=c1');
+          expect(await screen.findByText('Alpha Stack')).toBeInTheDocument();
+          expect(shown()).toEqual(['Alpha Stack']);
+          await pick(user, 'Cluster', 'All clusters');
+          expect(await screen.findByText('Gamma Stack')).toBeInTheDocument();
+        });
+
+        it('shows all stacks for an unknown ID in the URL', async () => {
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&owner=nobody');
+          await screen.findByText('Gamma Stack');
+          expect(shown()).toEqual(['Alpha Stack', 'Beta Stack', 'Gamma Stack']);
+          expect(screen.getByRole('combobox', { name: 'Owner' })).toHaveTextContent('All owners');
+        });
+
+        it('Clear filters removes them', async () => {
+          const user = userEvent.setup();
+          serve({ all: [alpha, beta, gamma] });
+          renderAt('/?scope=all&owner=1&definition=d2');
+          await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+          expect(await screen.findByText('Gamma Stack')).toBeInTheDocument();
+          expect(location().has('owner')).toBe(false);
+          expect(location().has('definition')).toBe(false);
+          expect(location().get('scope')).toBe('all');
+        });
+      });
+
       it('Escape clears the search in the URL', async () => {
         const user = userEvent.setup();
         serve({ all: [myStack, otherStack] });

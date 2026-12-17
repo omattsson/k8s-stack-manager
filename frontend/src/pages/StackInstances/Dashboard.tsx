@@ -72,6 +72,26 @@ const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
 const STATUSES = ['All', 'draft', 'queued', 'deploying', 'stabilizing', 'running', 'partial', 'stopping', 'stopped', 'cleaning', 'error'];
 
+/** The list filters by ID; each lists only the values of the loaded scope (#754). */
+const ID_FILTERS = [
+  {
+    key: 'cluster', label: 'Cluster', all: 'All clusters',
+    id: (i: StackInstance) => i.cluster_id ?? '',
+    name: (i: StackInstance, clusterNames: Map<string, string>) => i.cluster_name ?? clusterNames.get(i.cluster_id ?? '') ?? i.cluster_id ?? '',
+  },
+  {
+    key: 'definition', label: 'Definition', all: 'All definitions',
+    id: (i: StackInstance) => i.stack_definition_id,
+    name: (i: StackInstance) => i.definition_name ?? i.stack_definition_id,
+  },
+  {
+    key: 'owner', label: 'Owner', all: 'All owners',
+    id: (i: StackInstance) => i.owner_id,
+    name: (i: StackInstance) => i.owner_username ?? i.owner_id,
+  },
+] as const;
+type IdFilterKey = (typeof ID_FILTERS)[number]['key'];
+
 type Scope = 'all' | 'mine' | 'team' | 'following' | 'favorites';
 
 const SCOPES: { value: Scope; label: string; filter?: InstanceListFilter }[] = [
@@ -849,9 +869,30 @@ const Dashboard = () => {
     setInstances((prev) => prev.map((inst) => (inst.id === id ? { ...inst, expires_at: expiresAt } : inst)));
   }, []);
 
+  const filterOptions = useMemo(() => {
+    const lists = {} as Record<IdFilterKey, { value: string; label: string }[]>;
+    for (const f of ID_FILTERS) {
+      const seen = new Map<string, string>();
+      for (const inst of scopedInstances) {
+        const id = f.id(inst);
+        if (id && !seen.has(id)) seen.set(id, f.name(inst, clusterNameMap));
+      }
+      lists[f.key] = [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+    }
+    return lists;
+  }, [scopedInstances, clusterNameMap]);
+  // An ID that is not in the scope counts as no filter.
+  const idFilter = (key: IdFilterKey) => {
+    const value = searchParams.get(key);
+    return value && filterOptions[key].some((o) => o.value === value) ? value : '';
+  };
+
+  const activeIdFilters = ID_FILTERS.map((f) => ({ ...f, value: idFilter(f.key) })).filter((f) => f.value);
+
   const query = search.toLowerCase();
   const filtered = scopedInstances.filter((inst) => {
     if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
+    if (activeIdFilters.some((f) => f.id(inst) !== f.value)) return false;
     if (query && ![inst.name, inst.branch, inst.namespace, inst.owner_username, inst.definition_name]
       .some((field) => field?.toLowerCase().includes(query))) return false;
     return true;
@@ -899,7 +940,7 @@ const Dashboard = () => {
   const handleClearFilters = useCallback(() => {
     clearTimeout(searchTimerRef.current);
     setSearch('');
-    setFilterParams({ q: '', status: '' });
+    setFilterParams({ q: '', status: '', cluster: '', definition: '', owner: '' });
   }, [setFilterParams]);
 
   const selectedInstances = useMemo(() => {
@@ -1076,6 +1117,23 @@ const Dashboard = () => {
             ))}
           </Select>
         </FormControl>
+        {/* An active filter keeps its dropdown, so it can be removed. */}
+        {ID_FILTERS.filter((f) => filterOptions[f.key].length > 1 || idFilter(f.key)).map((f) => (
+          <FormControl key={f.key} size="small" sx={{ minWidth: 140, flex: { xs: '1 1 140px', sm: '0 0 auto' } }}>
+            <InputLabel id={`${statusLabelId}-${f.key}`}>{f.label}</InputLabel>
+            <Select
+              labelId={`${statusLabelId}-${f.key}`}
+              value={idFilter(f.key) || 'All'}
+              label={f.label}
+              onChange={(e) => setFilterParams({ [f.key]: e.target.value === 'All' ? '' : e.target.value })}
+            >
+              <MenuItem value="All">{f.all}</MenuItem>
+              {filterOptions[f.key].map((o) => (
+                <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ))}
       </Box>
 
       <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
