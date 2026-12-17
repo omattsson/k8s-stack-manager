@@ -64,15 +64,13 @@ import { formatStopTime, hasFixedStopTime, stopTimeBounds, stopTimeError } from 
 import { formatDurationShort } from '../../utils/expiry';
 import { useInstanceActions, actionSecondaryText, ActionsIncompleteItem } from '../../components/InstanceActionsMenu';
 import { successfulDeploys, currentDeployLogId, defaultRollbackTarget } from '../../utils/deployHistory';
-import { mergeInstanceUpdate } from '../../utils/instanceState';
+import { mergeInstanceUpdate, DELETE_BLOCKED_STATUSES } from '../../utils/instanceState';
 import CloneDialog from './CloneDialog';
 import RollbackDialog from './RollbackDialog';
 import TeamBadge from '../../components/TeamBadge';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
-// The API refuses a delete in these statuses (409, deleteInstance in stack_instances.go).
-const OPERATION_STATUSES = new Set(['queued', 'deploying', 'stabilizing', 'stopping', 'cleaning']);
 
 /** Marks a field with an unsaved change, next to the save bar summary (#755). */
 // The space keeps "<label> Edited" as the accessible name; a flex row drops it.
@@ -901,7 +899,7 @@ const Detail = () => {
     : deploys.length >= 2);
   const canStop = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'deploying' || instance?.status === 'stabilizing';
   const canClean = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'stopped' || instance?.status === 'error';
-  const deleteBlocked = !!instance && OPERATION_STATUSES.has(instance.status);
+  const deleteBlocked = !!instance && DELETE_BLOCKED_STATUSES.has(instance.status);
   // A status update can start an operation while the dialog is open; its text and name check would be wrong.
   useEffect(() => { if (deleteBlocked) setDeleteOpen(false); }, [deleteBlocked]);
 

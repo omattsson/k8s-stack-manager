@@ -492,6 +492,15 @@ export const DIALOGS: DialogState[] = [
     },
   },
   {
+    name: 'dashboard: bulk delete',
+    setup: () => adminPage('/', 'Stack Instances', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    open: async (page, dialog) => {
+      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Delete', exact: true }).click();
+      await dialog.getByLabel('Type "delete" to confirm').fill('delete');
+    },
+  },
+  {
     name: 'dashboard: bulk result',
     setup: () => adminPage('/', 'Stack Instances', {
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],

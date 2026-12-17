@@ -655,24 +655,98 @@ describe('Dashboard', () => {
       expect(screen.getByText('Instance not found')).toBeInTheDocument();
     });
 
-    it('shows warning alert for bulk delete confirmation', async () => {
-      const user = userEvent.setup({ delay: null });
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Instance A')).toBeInTheDocument();
+    describe('bulk delete dialog (#755)', () => {
+      type Fn = ReturnType<typeof vi.fn>;
+      const mixed = [
+        mockInstance({ id: 'd1', name: 'checkout-feature', namespace: 'stack-checkout', status: 'draft' }),
+        mockInstance({ id: 'r1', name: 'search-v2', namespace: 'stack-search', status: 'running' }),
+        mockInstance({ id: 's1', name: 'old-demo', namespace: 'stack-demo', status: 'stopped' }),
+        mockInstance({ id: 'p1', name: 'payments-hotfix', namespace: 'stack-pay', status: 'deploying' }),
+      ];
+      const openBulkDelete = async (instances = mixed) => {
+        (instanceService.listAll as Fn).mockResolvedValue(instances);
+        const user = userEvent.setup({ delay: null });
+        renderDashboard();
+        await screen.findByText(instances[0].name);
+        for (const inst of instances) {
+          await user.click(screen.getByRole('checkbox', { name: `Select ${inst.name}` }));
+        }
+        await user.click(screen.getByRole('button', { name: 'Delete' }));
+        return { user, dialog: await screen.findByRole('dialog') };
+      };
+      const items = (list: HTMLElement) => within(list).getAllByRole('listitem').map((li) => li.textContent);
+
+      it('groups drafts and deployed stacks and lists the skipped ones', async () => {
+        const { dialog } = await openBulkDelete();
+        expect(dialog).toHaveAccessibleName('Delete 3 of 4 stacks?');
+        expect(items(within(dialog).getByRole('list', { name: 'Removed at once (draft, nothing deployed)' })))
+          .toEqual(['checkout-feature']);
+        expect(items(within(dialog).getByRole('list', { name: 'Uninstalled, then removed' })))
+          .toEqual(['search-v2, namespace stack-search', 'old-demo, namespace stack-demo']);
+        expect(within(dialog).getByText(
+          'Helm releases and namespaces are deleted in the background. Each stack disappears when its cleanup finishes.',
+        )).toBeInTheDocument();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+          'Skipped: payments-hotfix is deploying. Wait for it to finish, or stop it, then delete it.',
+        );
       });
 
-      await user.click(screen.getByRole('checkbox', { name: 'Select Instance A' }));
-      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      it('leaves out the stop advice when a skipped stack cannot be stopped', async () => {
+        const { dialog } = await openBulkDelete([
+          mockInstance({ id: 'd1', name: 'checkout-feature', status: 'draft' }),
+          mockInstance({ id: 'q1', name: 'queued-one', status: 'queued' }),
+          mockInstance({ id: 'c1', name: 'cleaning-one', status: 'cleaning' }),
+        ]);
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+          'Skipped: queued-one is queued, cleaning-one is cleaning. Wait for them to finish, then delete them.',
+        );
+        expect(within(dialog).queryByRole('list', { name: 'Uninstalled, then removed' })).not.toBeInTheDocument();
+      });
 
-      expect(screen.getByText('Confirm Bulk Delete')).toBeInTheDocument();
-      expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
+      it('names only the count when every selected stack can be deleted', async () => {
+        const { dialog } = await openBulkDelete([mockInstance({ id: 'd1', name: 'checkout-feature', status: 'draft' })]);
+        expect(dialog).toHaveAccessibleName('Delete 1 stack?');
+        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Delete 1 stack' })).toBeInTheDocument();
+      });
+
+      it('enables the delete button only after typing delete', async () => {
+        const { user, dialog } = await openBulkDelete();
+        const button = within(dialog).getByRole('button', { name: 'Delete 3 stacks' });
+        const field = within(dialog).getByLabelText('Type "delete" to confirm');
+        expect(button).toBeDisabled();
+        await user.type(field, 'delet');
+        expect(button).toBeDisabled();
+        await user.type(field, 'e');
+        expect(button).toBeEnabled();
+      });
+
+      it('asks to type delete again when a stack drops out while the dialog is open', async () => {
+        const { user, dialog } = await openBulkDelete();
+        const field = within(dialog).getByLabelText('Type "delete" to confirm');
+        await user.type(field, 'delete');
+        act(() => {
+          broadcastWs({ type: 'deployment.status', payload: { instance_id: 'r1', status: 'deploying' } });
+        });
+        await waitFor(() => expect(dialog).toHaveAccessibleName('Delete 2 of 4 stacks?'));
+        expect(field).toHaveValue('');
+        expect(within(dialog).getByRole('button', { name: 'Delete 2 stacks' })).toBeDisabled();
+      });
+
+      it('sends only the stacks that can be deleted', async () => {
+        (instanceService.bulkDelete as Fn).mockResolvedValue({ total: 3, succeeded: 3, failed: 0, results: [] });
+        const { user, dialog } = await openBulkDelete();
+        await user.type(within(dialog).getByLabelText('Type "delete" to confirm'), 'delete');
+        await user.click(within(dialog).getByRole('button', { name: 'Delete 3 stacks' }));
+        expect(instanceService.bulkDelete).toHaveBeenCalledWith(['d1', 'r1', 's1']);
+      });
+
+      it('cannot confirm when no selected stack can be deleted', async () => {
+        const { user, dialog } = await openBulkDelete([mockInstance({ id: 'p1', name: 'payments-hotfix', status: 'deploying' })]);
+        expect(dialog).toHaveAccessibleName('Delete 0 of 1 stack?');
+        await user.type(within(dialog).getByLabelText('Type "delete" to confirm'), 'delete');
+        expect(within(dialog).getByRole('button', { name: 'Delete 0 stacks' })).toBeDisabled();
+      });
     });
 
     it('clears selection when Clear Selection is clicked', async () => {
@@ -929,7 +1003,7 @@ describe('Dashboard', () => {
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
       // Dialog should be gone but selection preserved
-      expect(screen.queryByText('Confirm Bulk Deploy')).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText('Confirm Bulk Deploy')).not.toBeInTheDocument());
       expect(screen.getByText('1 selected')).toBeInTheDocument();
       expect(instanceService.bulkDeploy).not.toHaveBeenCalled();
     });

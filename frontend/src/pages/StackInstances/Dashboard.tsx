@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, useId } from 'react';
 import { timeAgo } from '../../utils/timeAgo';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
@@ -58,6 +58,7 @@ import { useAuth } from '../../context/AuthContext';
 import { canModifyInstance, hasAtLeastRole } from '../../utils/roles';
 import { isSetupWizardDismissed, dismissSetupWizard } from '../../utils/setupWizard';
 import { describeApiError } from '../../utils/apiError';
+import { DELETE_BLOCKED_STATUSES, CLEANUP_FIRST_STATUSES } from '../../utils/instanceState';
 import TeamBadge from '../../components/TeamBadge';
 
 
@@ -107,6 +108,29 @@ const BULK_ACTION_LABELS: Record<BulkAction, string> = {
   stop: 'Stop',
   clean: 'Clean',
   delete: 'Delete',
+};
+
+const stacks = (n: number) => `${n} ${n === 1 ? 'stack' : 'stacks'}`;
+
+/** Splits a bulk delete selection the way the API treats each stack (#755). */
+const planBulkDelete = (selected: StackInstance[]) => {
+  const drafts: StackInstance[] = [];
+  const cleanup: StackInstance[] = [];
+  const skipped: StackInstance[] = [];
+  for (const inst of selected) {
+    if (DELETE_BLOCKED_STATUSES.has(inst.status)) skipped.push(inst);
+    else if (CLEANUP_FIRST_STATUSES.has(inst.status)) cleanup.push(inst);
+    else drafts.push(inst);
+  }
+  return { drafts, cleanup, skipped, ids: [...drafts, ...cleanup].map((inst) => inst.id) };
+};
+
+const skippedMessage = (skipped: StackInstance[]) => {
+  const pronoun = skipped.length === 1 ? 'it' : 'them';
+  // Only a deploy can be stopped; the other blocked statuses must finish.
+  const canStop = skipped.every((inst) => inst.status === 'deploying' || inst.status === 'stabilizing');
+  return `Skipped: ${skipped.map((inst) => `${inst.name} is ${inst.status}`).join(', ')}. `
+    + `Wait for ${pronoun} to finish${canStop ? `, or stop ${pronoun}` : ''}, then delete ${pronoun}.`;
 };
 
 const getPrimaryUrl = (status: NamespaceStatus): string | null => {
@@ -302,6 +326,9 @@ const Dashboard = () => {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkResultOpen, setBulkResultOpen] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkOperationResponse | null>(null);
+  const [bulkDeleteTyped, setBulkDeleteTyped] = useState('');
+  const draftsHeadingId = useId();
+  const cleanupHeadingId = useId();
 
   // Show a loaded list. An empty server-filtered scope says nothing about other
   // stacks, so the wizard asks the server once whether any stack exists.
@@ -810,18 +837,25 @@ const Dashboard = () => {
     return instances.filter((inst) => selectedIds.has(inst.id));
   }, [instances, selectedIds]);
 
+  const bulkDeletePlan = useMemo(() => planBulkDelete(selectedInstances), [selectedInstances]);
+  // A status update can change what a bulk delete sends; the typed confirmation then no longer covers it.
+  const bulkDeleteIdsKey = bulkDeletePlan.ids.join(',');
+  useEffect(() => setBulkDeleteTyped(''), [bulkDeleteIdsKey]);
+
   const handleBulkActionClick = useCallback((action: BulkAction) => {
     setBulkAction(action);
+    setBulkDeleteTyped('');
     setBulkConfirmOpen(true);
   }, []);
 
   const handleBulkConfirm = useCallback(async () => {
-    if (!bulkAction || selectedIds.size === 0) return;
+    // A bulk delete sends only the stacks the API accepts; the dialog lists the skipped ones.
+    const ids = bulkAction === 'delete' ? bulkDeletePlan.ids : Array.from(selectedIds);
+    if (!bulkAction || ids.length === 0) return;
 
     setBulkConfirmOpen(false);
     setBulkLoading(true);
 
-    const ids = Array.from(selectedIds);
     try {
       let result: BulkOperationResponse;
       switch (bulkAction) {
@@ -855,7 +889,7 @@ const Dashboard = () => {
     } finally {
       setBulkLoading(false);
     }
-  }, [bulkAction, selectedIds, showSuccess, showError, refreshInstances]);
+  }, [bulkAction, bulkDeletePlan, selectedIds, showSuccess, showError, refreshInstances]);
 
   const handleBulkResultClose = useCallback(() => {
     setBulkResultOpen(false);
@@ -864,9 +898,9 @@ const Dashboard = () => {
     setBulkAction(null);
   }, []);
 
+  // The action stays until the next click, so the dialog keeps its content while it fades out.
   const handleBulkConfirmCancel = useCallback(() => {
     setBulkConfirmOpen(false);
-    setBulkAction(null);
   }, []);
 
   const handleDismissWizard = useCallback(() => {
@@ -1137,44 +1171,96 @@ const Dashboard = () => {
 
       {/* Bulk Confirm Dialog */}
       <Dialog open={bulkConfirmOpen} onClose={handleBulkConfirmCancel} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          Confirm Bulk {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''}
-        </DialogTitle>
-        <DialogContent>
-          {bulkAction === 'delete' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This action cannot be undone. Selected instances will be permanently deleted.
-            </Alert>
-          )}
-          {bulkAction === 'stop' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This uninstalls all Helm releases of the selected instances. The namespaces stay.
-            </Alert>
-          )}
-          <Typography variant="body1" sx={{ mb: 1 }}>
-            {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {selectedInstances.length} instance{selectedInstances.length === 1 ? '' : 's'}:
-          </Typography>
-          <List dense>
-            {selectedInstances.map((inst) => (
-              <ListItem key={inst.id}>
-                <ListItemText
-                  primary={inst.name}
-                  secondary={`Status: ${inst.status}`}
-                />
-              </ListItem>
-            ))}
-          </List>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
-          <Button
-            onClick={handleBulkConfirm}
-            variant="contained"
-            color={bulkAction === 'delete' ? 'error' : bulkAction === 'stop' ? 'warning' : 'primary'}
-          >
-            {bulkAction ? BULK_ACTION_LABELS[bulkAction] : 'Confirm'}
-          </Button>
-        </DialogActions>
+        {bulkAction === 'delete' ? (
+          <>
+            <DialogTitle>
+              {bulkDeletePlan.skipped.length === 0
+                ? `Delete ${stacks(bulkDeletePlan.ids.length)}?`
+                : `Delete ${bulkDeletePlan.ids.length} of ${stacks(selectedInstances.length)}?`}
+            </DialogTitle>
+            <DialogContent>
+              {bulkDeletePlan.drafts.length > 0 && (
+                <>
+                  <Typography id={draftsHeadingId} variant="subtitle2" component="h3">Removed at once (draft, nothing deployed)</Typography>
+                  <List dense aria-labelledby={draftsHeadingId}>
+                    {bulkDeletePlan.drafts.map((inst) => <ListItem key={inst.id}>{inst.name}</ListItem>)}
+                  </List>
+                </>
+              )}
+              {bulkDeletePlan.cleanup.length > 0 && (
+                <>
+                  <Typography id={cleanupHeadingId} variant="subtitle2" component="h3">Uninstalled, then removed</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Helm releases and namespaces are deleted in the background. Each stack disappears when its cleanup finishes.
+                  </Typography>
+                  <List dense aria-labelledby={cleanupHeadingId}>
+                    {bulkDeletePlan.cleanup.map((inst) => (
+                      <ListItem key={inst.id}>{inst.name}, namespace <code>{inst.namespace}</code></ListItem>
+                    ))}
+                  </List>
+                </>
+              )}
+              {bulkDeletePlan.skipped.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>{skippedMessage(bulkDeletePlan.skipped)}</Alert>
+              )}
+              <TextField
+                label='Type "delete" to confirm'
+                value={bulkDeleteTyped}
+                onChange={(e) => setBulkDeleteTyped(e.target.value)}
+                fullWidth
+                size="small"
+                autoComplete="off"
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
+              <Button
+                onClick={handleBulkConfirm}
+                variant="contained"
+                color="error"
+                disabled={bulkDeleteTyped !== 'delete' || bulkDeletePlan.ids.length === 0}
+              >
+                Delete {stacks(bulkDeletePlan.ids.length)}
+              </Button>
+            </DialogActions>
+          </>
+        ) : (
+          <>
+            <DialogTitle>
+              Confirm Bulk {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''}
+            </DialogTitle>
+            <DialogContent>
+              {bulkAction === 'stop' && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  This uninstalls all Helm releases of the selected instances. The namespaces stay.
+                </Alert>
+              )}
+              <Typography variant="body1" sx={{ mb: 1 }}>
+                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {selectedInstances.length} instance{selectedInstances.length === 1 ? '' : 's'}:
+              </Typography>
+              <List dense>
+                {selectedInstances.map((inst) => (
+                  <ListItem key={inst.id}>
+                    <ListItemText
+                      primary={inst.name}
+                      secondary={`Status: ${inst.status}`}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
+              <Button
+                onClick={handleBulkConfirm}
+                variant="contained"
+                color={bulkAction === 'stop' ? 'warning' : 'primary'}
+              >
+                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : 'Confirm'}
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
       {/* Bulk Results Dialog */}

@@ -287,7 +287,7 @@ test.describe('Bulk Operations', () => {
     await expect(dialog.getByText(/Deploy 2 instances/)).toBeVisible();
   });
 
-  test('delete confirmation shows warning alert', async ({ page }) => {
+  test('delete confirmation says what is removed and asks to type delete', async ({ page }) => {
     await page.getByRole('checkbox', { name: /Select bulk-test-alpha/ }).click();
 
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
@@ -296,11 +296,13 @@ test.describe('Bulk Operations', () => {
     // Click Delete
     await toolbar.getByRole('button', { name: 'Delete' }).click();
 
-    // Confirmation dialog should show a warning
-    await expect(page.getByText('Confirm Bulk Delete')).toBeVisible({ timeout: 5_000 });
-    await expect(
-      page.getByText('This action cannot be undone. Selected instances will be permanently deleted.'),
-    ).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Delete 1 stack?' });
+    await expect(dialog).toBeVisible({ timeout: 5_000 });
+    await expect(dialog.getByRole('list', { name: 'Uninstalled, then removed' }))
+      .toHaveText('bulk-test-alpha, namespace stack-bulk-test-alpha-user');
+    await expect(dialog.getByRole('button', { name: 'Delete 1 stack' })).toBeDisabled();
+    await dialog.getByLabel('Type "delete" to confirm').fill('delete');
+    await expect(dialog.getByRole('button', { name: 'Delete 1 stack' })).toBeEnabled();
   });
 
   test('cancel dismisses confirmation dialog', async ({ page }) => {
@@ -404,15 +406,10 @@ test.describe('Bulk Operations', () => {
 
     // Click Delete in toolbar
     await toolbar.getByRole('button', { name: 'Delete' }).click();
-    await expect(page.getByText('Confirm Bulk Delete')).toBeVisible({ timeout: 5_000 });
-
-    // Warning text must be visible before confirming
-    await expect(
-      page.getByText('This action cannot be undone. Selected instances will be permanently deleted.'),
-    ).toBeVisible();
-
-    // Click the Confirm (Delete) button in the dialog
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete 1 stack?' });
+    await expect(dialog).toBeVisible({ timeout: 5_000 });
+    await dialog.getByLabel('Type "delete" to confirm').fill('delete');
+    await dialog.getByRole('button', { name: 'Delete 1 stack' }).click();
 
     // Results dialog appears with a success alert
     const resultsDialog = page.getByRole('dialog');
