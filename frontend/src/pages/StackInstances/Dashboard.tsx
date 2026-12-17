@@ -35,11 +35,6 @@ import {
   Select,
   MenuItem,
 } from '@mui/material';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
-import CancelIcon from '@mui/icons-material/Cancel';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -50,6 +45,7 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import StatusChip from '../../components/StatusChip';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
+import PodHealthIcon from './PodHealthIcon';
 import InstanceQuickActions from './InstanceQuickActions';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import DeployPreviewDialog from '../../components/DeployPreviewDialog';
@@ -181,33 +177,6 @@ const getPrimaryUrl = (status: NamespaceStatus): string | null => {
 
 type K8sHealthStatus = NamespaceStatus['status'];
 
-/**
- * A shape for each pod health, so that the state does not depend on colour:
- * warning and error are nearly the same lightness in light mode.
- */
-const POD_HEALTH_ICONS: Record<K8sHealthStatus, { Icon: typeof CheckCircleIcon; color: string }> = {
-  healthy: { Icon: CheckCircleIcon, color: 'success.main' },
-  progressing: { Icon: AutorenewIcon, color: 'info.main' },
-  degraded: { Icon: WarningAmberIcon, color: 'warning.main' },
-  error: { Icon: CancelIcon, color: 'error.main' },
-  not_found: { Icon: HelpOutlineIcon, color: 'text.secondary' },
-};
-
-const PodHealthIcon = ({ status }: { status?: K8sHealthStatus }) => {
-  if (!status) return null;
-  const { Icon, color } = POD_HEALTH_ICONS[status] ?? POD_HEALTH_ICONS.not_found;
-  return (
-    <Tooltip title={`Health: ${status}`} arrow>
-      <Icon
-        role="img"
-        aria-hidden={false}
-        aria-label={`Pod health: ${status}`}
-        sx={{ fontSize: 16, color, ml: 1, flexShrink: 0 }}
-      />
-    </Tooltip>
-  );
-};
-
 interface InstanceCardProps {
   instance: StackInstance;
   isSelected: boolean;
@@ -265,9 +234,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
           <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
-          {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing') && k8sHealth && (
-            <PodHealthIcon status={k8sHealth} />
-          )}
+          <PodHealthIcon status={k8sHealth} instanceStatus={instance.status} />
         </Box>
       </Box>
       {instance.status === 'error' && instance.error_message && (
@@ -312,7 +279,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Tooltip>
       )}
-      {canModify && <InstanceQuickActions instance={instance} busy={busy} onDeploy={onDeploy} onStop={onStop} onExtended={onExtended} />}
+      <InstanceQuickActions instance={instance} canModify={canModify} sx={{ mt: 1 }} busy={busy} onDeploy={onDeploy} onStop={onStop} onExtended={onExtended} />
     </CardContent>
   </Card>
 );
