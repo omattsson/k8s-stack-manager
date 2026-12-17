@@ -256,13 +256,13 @@ vi.mock('../../../components/BranchSelector', () => ({
 }));
 
 vi.mock('../../../components/ConfirmDialog', () => ({
-  default: ({ open, title, message, onConfirm, onCancel, confirmText }: {
-    open: boolean; title: string; message: string;
-    onConfirm: () => void; onCancel: () => void; confirmText: string;
+  default: ({ open, title, message, onConfirm, onCancel, confirmText, requireText }: {
+    open: boolean; title: string; message: React.ReactNode;
+    onConfirm: () => void; onCancel: () => void; confirmText: string; requireText?: string;
   }) => open ? (
-    <div data-testid="confirm-dialog" role="dialog" aria-label={title}>
+    <div data-testid="confirm-dialog" role="dialog" aria-label={title} data-require-text={requireText}>
       <div>{title}</div>
-      <div>{message}</div>
+      <div data-testid="confirm-message">{message}</div>
       <button onClick={onConfirm}>{confirmText}</button>
       <button onClick={onCancel}>Cancel</button>
     </div>
@@ -573,8 +573,7 @@ describe('StackInstances Detail', () => {
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
-      expect(screen.getByText(/are you sure you want to delete/i)).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
   });
 
@@ -1499,12 +1498,12 @@ describe('StackInstances Detail', () => {
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     // Click the confirm button inside the dialog
     const dialog = within(screen.getByTestId('confirm-dialog'));
-    await user.click(dialog.getByRole('button', { name: /^delete$/i }));
+    await user.click(dialog.getByRole('button', { name: 'Delete stack and namespace' }));
 
     await waitFor(() => {
       expect(instanceService.delete).toHaveBeenCalledWith('123');
@@ -1524,11 +1523,11 @@ describe('StackInstances Detail', () => {
 
     await clickMenuAction(user, 'Delete');
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     const dialog = within(screen.getByTestId('confirm-dialog'));
-    await user.click(dialog.getByRole('button', { name: /^delete$/i }));
+    await user.click(dialog.getByRole('button', { name: 'Delete stack and namespace' }));
 
     await waitFor(() => {
       expect(screen.getByText('Failed to delete instance')).toBeInTheDocument();
@@ -1914,7 +1913,7 @@ describe('StackInstances Detail', () => {
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     // Click Cancel button in the dialog
@@ -1922,7 +1921,7 @@ describe('StackInstances Detail', () => {
     await user.click(dialog.getByRole('button', { name: /^cancel$/i }));
 
     await waitFor(() => {
-      expect(screen.queryByText('Delete Instance')).not.toBeInTheDocument();
+      expect(screen.queryByText('Delete Test Instance?')).not.toBeInTheDocument();
     });
     expect(instanceService.delete).not.toHaveBeenCalled();
   });
@@ -2349,12 +2348,13 @@ describe('StackInstances Detail', () => {
     const flows: { name: string; status: string; fallback: string; mock: () => MockFn; act: (user: User) => Promise<void> }[] = [
       {
         name: 'delete',
-        status: 'deploying',
+        // A 409 still comes when an operation starts after the page loaded.
+        status: 'running',
         fallback: 'Failed to delete instance',
         mock: () => instanceService.delete as MockFn,
         act: async (user) => {
           await clickMenuAction(user, 'Delete');
-          await user.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: /^delete$/i }));
+          await user.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: 'Delete stack and namespace' }));
         },
       },
       {
@@ -4085,5 +4085,99 @@ describe('save bar (#755)', () => {
       await waitFor(() => expect(bar()).not.toBeInTheDocument());
       expect(edited()).toHaveLength(0);
     });
+  });
+});
+
+describe('delete dialog (#755)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const openDelete = async (instance: Partial<typeof mockInstance> = {}) => {
+    const user = userEvent.setup();
+    setupMocks(instance);
+    renderDetail();
+    await screen.findByText(instance.name ?? 'Test Instance');
+    await clickMenuAction(user, 'Delete');
+    return { user, dialog: screen.getByTestId('confirm-dialog') };
+  };
+
+  it('names the namespace and the cluster and requires the stack name for a running stack', async () => {
+    const { dialog } = await openDelete({ status: 'running', cluster_name: 'dev-west' } as Partial<typeof mockInstance>);
+    expect(dialog).toHaveAttribute('aria-label', 'Delete Test Instance?');
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent(
+      'This uninstalls 1 Helm release and deletes the namespace stack-test on dev-west. It runs in the background and can’t be undone.',
+    );
+    expect(within(screen.getByTestId('confirm-message')).getByText('stack-test').tagName).toBe('CODE');
+    expect(dialog).toHaveAttribute('data-require-text', 'Test Instance');
+    expect(within(dialog).getByRole('button', { name: 'Delete stack and namespace' })).toBeInTheDocument();
+  });
+
+  it('leaves out the release count when the definition has no charts', async () => {
+    const user = userEvent.setup();
+    setupMocks({ status: 'running' });
+    (definitionService.get as MockFn).mockResolvedValue({ ...mockDefinition, charts: [] });
+    renderDetail();
+    await screen.findByText('Test Instance');
+    await clickMenuAction(user, 'Delete');
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent('This uninstalls the Helm releases and deletes the namespace stack-test.');
+  });
+
+  it('closes the dialog when an operation starts while it is open', async () => {
+    await openDelete({ status: 'running' });
+    act(() => {
+      wsState.handler?.({ type: 'deployment.status', payload: { instance_id: '123', status: 'deploying' } });
+    });
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument());
+  });
+
+  it('leaves out the cluster when the stack has none', async () => {
+    await openDelete({ status: 'stopped' });
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent('deletes the namespace stack-test. It runs');
+  });
+
+  it('says only the record is deleted for a draft, with no typed name', async () => {
+    const { dialog } = await openDelete({ status: 'draft' });
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent(
+      'This draft has nothing on the cluster. Only the stack record and its overrides are deleted.',
+    );
+    expect(dialog).not.toHaveAttribute('data-require-text');
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['deploying', 'Wait for it to finish, or stop the stack.'],
+    ['stabilizing', 'Wait for it to finish, or stop the stack.'],
+    ['stopping', 'Wait for it to finish.'],
+    ['cleaning', 'Wait for it to finish.'],
+    ['queued', 'Wait for it to finish.'],
+  ])('disables Delete and says why while %s', async (status, advice) => {
+    const user = userEvent.setup();
+    setupMocks({ status } as Partial<typeof mockInstance>);
+    renderDetail();
+    await screen.findByText('Test Instance');
+    const menu = await openActionsMenu(user);
+    // The name keeps the visible reason (WCAG 2.5.3, axe label-content-name-mismatch).
+    const item = within(menu).getByRole('menuitem', { name: /^Delete Unavailable/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription(`Unavailable while ${status}. ${advice}`);
+    await user.click(item);
+    expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the cleanup message after a 202', async () => {
+    (instanceService.delete as MockFn).mockResolvedValue(true);
+    const { user, dialog } = await openDelete({ status: 'running' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete stack and namespace' }));
+    expect(await screen.findByText('Cleanup started. The stack is removed when it finishes.')).toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('shows no cleanup message after a 204', async () => {
+    (instanceService.delete as MockFn).mockResolvedValue(false);
+    const { user, dialog } = await openDelete({ status: 'draft' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
+    expect(screen.queryByText(/Cleanup started/)).not.toBeInTheDocument();
   });
 });

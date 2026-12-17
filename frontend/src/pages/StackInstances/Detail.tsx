@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
@@ -71,6 +71,8 @@ import TeamBadge from '../../components/TeamBadge';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
+// The API refuses a delete in these statuses (409, deleteInstance in stack_instances.go).
+const OPERATION_STATUSES = new Set(['queued', 'deploying', 'stabilizing', 'stopping', 'cleaning']);
 
 /** Marks a field with an unsaved change, next to the save bar summary (#755). */
 // The space keeps "<label> Edited" as the accessible name; a flex row drops it.
@@ -122,6 +124,7 @@ const Detail = () => {
   const [deletedRemotely, setDeletedRemotely] = useState(false);
   const { showSuccess, showError: showErrorToast } = useNotification();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const deleteBlockedId = useId();
   const [exportMenuAnchor, setExportMenuAnchor] = useState<HTMLElement | null>(null);
   /** Anchor of the header "Actions" menu (custom actions, export, clone, clean, delete). */
   const [actionsMenuAnchor, setActionsMenuAnchor] = useState<HTMLElement | null>(null);
@@ -694,7 +697,8 @@ const Detail = () => {
   const handleDelete = async () => {
     if (!id) return;
     try {
-      await instanceService.delete(id);
+      const cleanupStarted = await instanceService.delete(id);
+      if (cleanupStarted) showSuccess('Cleanup started. The stack is removed when it finishes.');
       navigate('/');
     } catch (err) {
       setError(await describeApiError(err, 'Failed to delete instance'));
@@ -897,6 +901,9 @@ const Detail = () => {
     : deploys.length >= 2);
   const canStop = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'deploying' || instance?.status === 'stabilizing';
   const canClean = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'stopped' || instance?.status === 'error';
+  const deleteBlocked = !!instance && OPERATION_STATUSES.has(instance.status);
+  // A status update can start an operation while the dialog is open; its text and name check would be wrong.
+  useEffect(() => { if (deleteBlocked) setDeleteOpen(false); }, [deleteBlocked]);
 
   const renderStatusActions = (status: string) => (
     <>
@@ -976,11 +983,20 @@ const Detail = () => {
           </MenuItem>,
         );
       }
-      items.push(
+      // The API refuses a delete during an operation (409). The item stays focusable, so the reason is read.
+      items.push(deleteBlocked ? (
+        <MenuItem key="delete" aria-disabled="true" aria-describedby={deleteBlockedId} sx={{ cursor: 'not-allowed' }}>
+          <ListItemText
+            primary="Delete"
+            secondary={`Unavailable while ${instance?.status}. ${canStop ? 'Wait for it to finish, or stop the stack.' : 'Wait for it to finish.'}`}
+            slotProps={{ primary: { color: 'text.disabled' }, secondary: { id: deleteBlockedId, sx: { whiteSpace: 'normal' } } }}
+          />
+        </MenuItem>
+      ) : (
         <MenuItem key="delete" onClick={fromActionsMenu(() => setDeleteOpen(true))} sx={{ color: 'error.main' }}>
           Delete
-        </MenuItem>,
-      );
+        </MenuItem>
+      ));
     }
     return items;
   };
@@ -1160,7 +1176,8 @@ const Detail = () => {
               anchorEl={actionsMenuAnchor}
               open={Boolean(actionsMenuAnchor)}
               onClose={() => setActionsMenuAnchor(null)}
-              slotProps={{ list: { 'aria-labelledby': 'instance-actions-button' } }}
+              // An unavailable item says why, so the keyboard must reach it.
+              slotProps={{ list: { 'aria-labelledby': 'instance-actions-button', disabledItemsFocusable: true } }}
             >
               {renderActionsMenuItems()}
             </Menu>
@@ -1390,11 +1407,17 @@ const Detail = () => {
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Delete Instance"
-        message={`Are you sure you want to delete "${instance.name}"? This action cannot be undone.`}
+        title={`Delete ${instance.name}?`}
+        message={canClean ? (
+          <>
+            This uninstalls {charts.length === 0 ? 'the Helm releases' : `${charts.length} Helm ${charts.length === 1 ? 'release' : 'releases'}`} and deletes the namespace <code>{instance.namespace}</code>
+            {instance.cluster_name && <> on <strong>{instance.cluster_name}</strong></>}. It runs in the background and can’t be undone.
+          </>
+        ) : 'This draft has nothing on the cluster. Only the stack record and its overrides are deleted.'}
         onConfirm={handleDelete}
         onCancel={() => setDeleteOpen(false)}
-        confirmText="Delete"
+        confirmText={canClean ? 'Delete stack and namespace' : 'Delete'}
+        requireText={canClean ? instance.name : undefined}
       />
 
       <ConfirmDialog

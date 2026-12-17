@@ -461,7 +461,7 @@ export interface InstantiateTemplateRequest {
   team_id?: string;
 }
 
-export type StackStatus = 'draft' | 'deploying' | 'stabilizing' | 'running' | 'partial' | 'stopped' | 'error' | 'stopping' | 'cleaning';
+export type StackStatus = 'draft' | 'queued' | 'deploying' | 'stabilizing' | 'running' | 'partial' | 'stopped' | 'error' | 'stopping' | 'cleaning';
 
 export interface CreateUserRequest {
   username: string;

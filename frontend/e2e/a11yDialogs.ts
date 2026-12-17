@@ -217,8 +217,12 @@ export const DIALOGS: DialogState[] = [
   {
     name: 'instance: delete',
     setup: () => instancePage('running'),
-    open: (page) => openActions(page, 'Delete'),
-    hover: (d) => d.getByRole('button', { name: 'Delete' }),
+    // The typed name enables the delete button, so it can be hovered.
+    open: async (page) => {
+      await openActions(page, 'Delete');
+      await page.getByRole('dialog').getByLabel(`Type "${seed.instanceName}" to confirm`).fill(seed.instanceName);
+    },
+    hover: (d) => d.getByRole('button', { name: 'Delete stack and namespace' }),
   },
   {
     name: 'instance: stop',
