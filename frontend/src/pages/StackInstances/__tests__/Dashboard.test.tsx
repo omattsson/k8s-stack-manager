@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within, act } from '@testing-library/react';
+import { render, screen, waitFor, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import Dashboard from '../Dashboard';
@@ -40,6 +40,7 @@ vi.mock('../../../api/client', () => ({
     bulkDelete: vi.fn(),
     getStatus: vi.fn().mockRejectedValue(new Error('no status')),
     getPods: vi.fn().mockRejectedValue(new Error('no pods')),
+    extend: vi.fn(),
   },
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
@@ -97,6 +98,12 @@ const mockInstance = (overrides: Record<string, unknown> = {}) => ({
   updated_at: '',
   ...overrides,
 });
+
+/** Picks a status in the Status dropdown (#754). */
+async function pickStatus(user: ReturnType<typeof userEvent.setup>, status: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Status' }));
+  await user.click(await screen.findByRole('option', { name: status }));
+}
 
 describe('Dashboard', () => {
   afterEach(() => {
@@ -165,7 +172,7 @@ describe('Dashboard', () => {
     expect(instanceService.listAll).toHaveBeenCalledTimes(1);
     expect(screen.getByText('30 instances')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'running' }));
+    await pickStatus(user, 'running');
     expect(screen.getByText('Showing 4 of 30 instances')).toBeInTheDocument();
   });
 
@@ -239,7 +246,6 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('WS Instance')).toBeInTheDocument();
     });
-    // The status chip shows the word; the filter chip keeps the raw 'draft'.
     expect(screen.getByText('Draft')).toBeInTheDocument();
 
     // Simulate a WebSocket deployment.status message.
@@ -253,8 +259,7 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Deploying')).toBeInTheDocument();
     });
-    // 'draft' should now only appear in the status filter chip
-    expect(screen.getAllByText('draft')).toHaveLength(1);
+    expect(screen.queryByText('Draft')).not.toBeInTheDocument();
   });
 
   describe('Deleting chip (#755)', () => {
@@ -863,8 +868,6 @@ describe('Dashboard', () => {
       ];
       const header = () => screen.getByRole('checkbox', { name: 'Select all instances' });
       const toolbar = () => within(screen.getByRole('toolbar', { name: 'Bulk actions' }));
-      const filterBy = (user: ReturnType<typeof userEvent.setup>, status: string) =>
-        user.click(screen.getByRole('button', { name: status }));
       const setup = async () => {
         authState.user = devops;
         (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(threeRunningTwoDraft);
@@ -875,24 +878,24 @@ describe('Dashboard', () => {
 
       it('counts hidden stacks in the toolbar and keeps them selected', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
         expect(toolbar().getByText('3 selected')).toBeInTheDocument();
 
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         expect(toolbar().getByText('3 selected (3 not shown)')).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'Select Draft One' })).not.toBeChecked();
 
-        await filterBy(user, 'All Statuses');
+        await pickStatus(user, 'All Statuses');
         expect(toolbar().getByText('3 selected')).toBeInTheDocument();
       });
 
       it('shows the header as empty when no visible stack is selected', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         expect(header()).not.toBeChecked();
         expect(header()).toHaveAttribute('data-indeterminate', 'false');
@@ -903,7 +906,7 @@ describe('Dashboard', () => {
         const user = await setup();
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
         await user.click(screen.getByRole('checkbox', { name: 'Select Run Two' }));
-        await filterBy(user, 'draft'); // two visible stacks, two other stacks selected
+        await pickStatus(user, 'draft'); // two visible stacks, two other stacks selected
 
         expect(header()).not.toBeChecked();
         expect(screen.queryByText(/Deselect all/)).not.toBeInTheDocument();
@@ -911,7 +914,7 @@ describe('Dashboard', () => {
 
       it('shows the header as partly selected from the visible stacks only', async () => {
         const user = await setup();
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         await user.click(screen.getByRole('checkbox', { name: 'Select Draft One' }));
 
         expect(header()).toHaveAttribute('data-indeterminate', 'true');
@@ -919,9 +922,9 @@ describe('Dashboard', () => {
 
       it('select all adds to the hidden selection, and deselect all keeps it', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         await user.click(header());
         expect(toolbar().getByText('5 selected (3 not shown)')).toBeInTheDocument();
@@ -936,7 +939,7 @@ describe('Dashboard', () => {
         const user = await setup();
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
         await user.click(screen.getByRole('checkbox', { name: 'Select Run Two' }));
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         expect(toolbar().getByText('2 selected (2 not shown)')).toBeInTheDocument();
 
         // Run One was deleted without an instance.deleted message. A new stack triggers the reload.
@@ -954,7 +957,7 @@ describe('Dashboard', () => {
         const user = await setup();
         (instanceService.bulkStop as ReturnType<typeof vi.fn>).mockResolvedValue({ total: 1, succeeded: 1, failed: 0, results: [] });
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         await user.click(toolbar().getByRole('button', { name: 'Stop' }));
 
         const dialog = within(await screen.findByRole('dialog'));
@@ -1044,107 +1047,234 @@ describe('Dashboard', () => {
     });
   });
 
-  describe('Dashboard Widgets', () => {
-    it('renders cluster health widget from dashboard API', async () => {
+  describe('Dashboard summary row (#754)', () => {
+    type Overview = { clusters?: unknown[]; recent_deployments?: unknown[] };
+    const overview = async (o: Overview = {}) => {
       const { dashboardService } = await import('../../../api/client');
       (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [
-          { id: 'c1', name: 'prod', health_status: 'healthy' },
-          { id: 'c2', name: 'staging', health_status: 'degraded' },
-          { id: 'c3', name: 'dev', health_status: 'unreachable' },
-        ],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
+        clusters: [], recent_deployments: [], expiring_soon: [], failing_instances: [], ...o,
       });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance(),
-      ]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Cluster Health')).toBeInTheDocument();
-      });
-      expect(screen.getByText('prod')).toBeInTheDocument();
-      expect(screen.getByText('staging')).toBeInTheDocument();
-      expect(screen.getByText('dev')).toBeInTheDocument();
+      return dashboardService;
+    };
+    const renderPage = () => render(
+      <MemoryRouter>
+        <NotificationProvider>
+          <Dashboard />
+        </NotificationProvider>
+      </MemoryRouter>
+    );
+    const pill = (name: RegExp) => screen.findByRole('button', { name });
+    const soon = () => new Date(Date.now() + 30 * 60_000).toISOString();
+
+    it('counts unreachable clusters and shows all clusters in the panel', async () => {
+      const user = userEvent.setup();
+      await overview({ clusters: [
+        { id: 'c1', name: 'prod', health_status: 'healthy' },
+        { id: 'c2', name: 'staging', health_status: 'degraded' },
+        { id: 'c3', name: 'dev', health_status: 'unreachable' },
+      ] });
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      await user.click(await pill(/^1 cluster down/));
+      const panel = screen.getByRole('region', { name: 'Cluster Health' });
+      for (const name of ['prod', 'staging', 'dev']) expect(within(panel).getByText(name)).toBeInTheDocument();
     });
 
-    it('renders empty state when no clusters', async () => {
-      const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance(),
-      ]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Cluster Health')).toBeInTheDocument();
-      });
-      await waitFor(() => {
-        expect(screen.getByText('No clusters registered.')).toBeInTheDocument();
-      });
+    it('shows the empty cluster state', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      await user.click(await pill(/^0 clusters down/));
+      expect(screen.getByText('No clusters registered.')).toBeInTheDocument();
     });
 
     it('formats cluster capacity in cores and binary units', async () => {
-      const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [{
-          id: 'c1', name: 'prod', health_status: 'healthy', node_count: 3, ready_node_count: 3,
-          allocatable_cpu: '191000m', total_cpu: '192000m', allocatable_memory: '740.8Gi', total_memory: '741.1Gi',
-        }],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
+      const user = userEvent.setup();
+      await overview({ clusters: [{
+        id: 'c1', name: 'prod', health_status: 'healthy', node_count: 3, ready_node_count: 3,
+        allocatable_cpu: '191000m', total_cpu: '192000m', allocatable_memory: '740.8Gi', total_memory: '741.1Gi',
+      }] });
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      expect(await screen.findByText('CPU: 191 allocatable / 192 cores')).toBeInTheDocument();
+      renderPage();
+      await user.click(await pill(/clusters? down/));
+      expect(screen.getByText('CPU: 191 allocatable / 192 cores')).toBeInTheDocument();
       expect(screen.getByText('Memory: 741 GiB allocatable / 741 GiB')).toBeInTheDocument();
     });
 
-    it('hides the cluster health widget for role user', async () => {
+    it('hides the cluster pill for role user', async () => {
+      authState.user = { id: '2', username: 'alice', role: 'user', display_name: 'Alice' };
+      await overview({ clusters: [{ id: 'c1', name: 'prod', health_status: '' }] });
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      expect(await pill(/^0 recent deploys/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /clusters? down/ })).not.toBeInTheDocument();
+      expect(screen.queryByText('unknown')).not.toBeInTheDocument();
+    });
+
+    it('hides the failing and expiring pills at 0', async () => {
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      expect(await pill(/^0 recent deploys/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /failing/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /expiring/ })).not.toBeInTheDocument();
+    });
+
+    it('opens one panel at a time', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error', error_message: 'boom' }),
+        mockInstance({ id: 'e1', name: 'Short', expires_at: soon() }),
+      ]);
+      renderPage();
+      const failing = await pill(/^1 failing/);
+      const expiring = screen.getByRole('button', { name: /^1 expiring within 1 h/ });
+      expect(failing).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(failing);
+      expect(failing).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('region', { name: 'Failing Instances' })).toBeInTheDocument();
+
+      await user.click(expiring);
+      expect(failing).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Expiring Soon' })).toBeInTheDocument();
+
+      await user.click(expiring);
+      expect(screen.queryByRole('region', { name: 'Expiring Soon' })).not.toBeInTheDocument();
+    });
+
+    it('puts search, scope and status under the title, then the summary row', async () => {
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error' }),
+      ]);
+      renderPage();
+      const failing = await pill(/^1 failing/);
+      const order = [
+        screen.getByRole('heading', { level: 1 }),
+        screen.getByPlaceholderText('Search instances...'),
+        screen.getByRole('group', { name: 'Stack scope' }),
+        screen.getByRole('combobox', { name: 'Status' }),
+        failing,
+      ];
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(screen.queryByRole('button', { name: 'All Statuses' })).not.toBeInTheDocument();
+    });
+
+    it('keeps a panel closed when its pill comes back', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error', error_message: 'boom' }),
+      ]);
+      renderPage();
+      await user.click(await pill(/^1 failing/));
+      act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'f1', status: 'running' } }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: /failing/ })).not.toBeInTheDocument());
+      act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'f1', status: 'error', error_message: 'again' } }));
+      expect(await pill(/^1 failing/)).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+    });
+
+    it('names only recent deploys in the error caption for role user', async () => {
       authState.user = { id: '2', username: 'alice', role: 'user', display_name: 'Alice' };
       const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [{ id: 'c1', name: 'prod', health_status: '' }],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
+      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
-      render(
-        <MemoryRouter>
+      renderPage();
+      expect(await screen.findByText('Recent deploys did not load.')).toBeInTheDocument();
+    });
+
+    it('keeps the failing pill when the dashboard API fails', async () => {
+      const { dashboardService } = await import('../../../api/client');
+      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error' }),
+      ]);
+      renderPage();
+      expect(await pill(/^1 failing/)).toBeInTheDocument();
+      expect(await screen.findByText(/Cluster health and recent deploys did not load/)).toBeInTheDocument();
+    });
+
+    describe('failing and expiring follow the scope (#754)', () => {
+      const renderMine = () => render(
+        <MemoryRouter initialEntries={['/?scope=mine']}>
           <NotificationProvider>
             <Dashboard />
           </NotificationProvider>
         </MemoryRouter>
       );
-      expect(await screen.findByText('Recent Deployments')).toBeInTheDocument();
-      expect(screen.queryByText('Cluster Health')).not.toBeInTheDocument();
-      expect(screen.queryByText('unknown')).not.toBeInTheDocument();
+      const region = (name: string) => screen.getByRole('region', { name });
+      const openPill = async (name: RegExp) => fireEvent.click(await screen.findByRole('button', { name }));
+      const serverLists = async () => {
+        const { dashboardService } = await import('../../../api/client');
+        (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
+          clusters: [],
+          recent_deployments: [],
+          expiring_soon: [],
+          failing_instances: [{ id: 'o1', name: 'Their Broken', namespace: 'ns', status: 'error', error_message: 'their error', updated_at: '' }],
+        });
+      };
+
+      it('lists the failing stacks of the scope with their error, not the server list', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockImplementation((p?: { owner?: string }) => Promise.resolve(p?.owner
+          ? [mockInstance({ id: 'm1', name: 'My Broken', status: 'error', error_message: 'my error' })]
+          : []));
+        renderMine();
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/my error/)).toBeInTheDocument();
+        expect(screen.queryByText(/their error/)).not.toBeInTheDocument();
+      });
+
+      it('shows the error of a live status message', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({ id: 'm1', name: 'My Stack' })]);
+        renderMine();
+        await screen.findAllByText('My Stack');
+        act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error', error_message: 'pull failed' } }));
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/pull failed/)).toBeInTheDocument();
+      });
+
+      it('a live failure shows the new time and drops the old error text', async () => {
+        await serverLists();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance({
+          id: 'm1', name: 'My Stack', status: 'running', error_message: 'old failure', updated_at: '2026-01-01T00:00:00Z',
+        })]);
+        renderMine();
+        await screen.findAllByText('My Stack');
+        act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error' } }));
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/Unknown error — just now/)).toBeInTheDocument();
+        expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
+      });
+
+      it('takes an extended stack out of the expiring list', async () => {
+        const user = userEvent.setup();
+        await serverLists();
+        const soon = new Date(Date.now() + 30 * 60_000).toISOString();
+        const later = new Date(Date.now() + 5 * 3600_000).toISOString();
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+          mockInstance({ id: 'm1', name: 'Short Stack', expires_at: soon }),
+        ]);
+        (instanceService.extend as ReturnType<typeof vi.fn>).mockResolvedValue(mockInstance({ id: 'm1', name: 'Short Stack', expires_at: later }));
+        renderMine();
+        await openPill(/^1 expiring within 1 h/);
+        const expiring = region('Expiring Soon');
+        expect(within(expiring).getByText('Short Stack')).toBeInTheDocument();
+        await user.click(within(expiring).getByRole('button', { name: /Extend TTL/ }));
+        await user.click(await screen.findByRole('menuitem', { name: '+4 h' }));
+        await waitFor(() => expect(screen.queryByRole('region', { name: 'Expiring Soon' })).not.toBeInTheDocument());
+        expect(screen.queryByRole('button', { name: /expiring/ })).not.toBeInTheDocument();
+      });
     });
+
   });
 
   describe('Filtering and Search', () => {
@@ -1166,9 +1296,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Running Instance')).toBeInTheDocument();
       });
 
-      // Filter by draft status - use getAllByText since status badge also shows 'draft'
-      const draftChips = screen.getAllByText('draft');
-      await user.click(draftChips[0]);
+      await pickStatus(user, 'draft');
       expect(screen.getByText('Draft Instance')).toBeInTheDocument();
       expect(screen.queryByText('Running Instance')).not.toBeInTheDocument();
       expect(screen.queryByText('Stopped Instance')).not.toBeInTheDocument();
@@ -1238,7 +1366,7 @@ describe('Dashboard', () => {
       renderPage();
       await screen.findByText('Test Instance');
 
-      await user.click(screen.getByRole('button', { name: 'stopped' }));
+      await pickStatus(user, 'stopped');
       await user.type(screen.getByPlaceholderText('Search instances...'), 'zzz');
 
       expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
@@ -1745,7 +1873,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('Test Instance')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: 'stopped' }));
+      await pickStatus(user, 'stopped');
       await waitFor(() => {
         expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
       });
@@ -2447,7 +2575,7 @@ describe('Dashboard', () => {
       expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
       expect(screen.getByText('My Draft')).toBeInTheDocument();
       await user.clear(screen.getByPlaceholderText('Search instances...'));
-      await user.click(screen.getByRole('button', { name: 'running' }));
+      await pickStatus(user, 'running');
       expect(screen.getByText('My Stack')).toBeInTheDocument();
       expect(screen.queryByText('My Draft')).not.toBeInTheDocument();
       expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();

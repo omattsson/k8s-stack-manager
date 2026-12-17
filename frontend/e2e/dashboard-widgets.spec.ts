@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
+  mockListAPI,
+  loginAsDevops,
   loginAsAdmin,
   loginAsUser,
   uniqueName,
@@ -77,12 +79,29 @@ async function apiDeleteDefinition(
   });
 }
 
-function accordionHeader(page: import('@playwright/test').Page, label: string) {
-  return page.locator('.MuiAccordion-root .MuiAccordionSummary-root', { hasText: label });
+type Page = import('@playwright/test').Page;
+
+const PILLS = {
+  failing: /^\d+ failing/,
+  expiring: /^\d+ expiring within 1 h/,
+  clusters: /^\d+ clusters? down/,
+  deployments: /^\d+ recent deploys?/,
+};
+
+function pill(page: Page, name: RegExp) {
+  return page.getByRole('button', { name });
 }
 
-function accordion(page: import('@playwright/test').Page, label: string) {
-  return page.locator('.MuiAccordion-root', { has: page.locator('.MuiAccordionSummary-content', { hasText: label }) });
+/** Opens the panel of a summary pill (#754) and returns it. Opens it again after a reload. */
+async function openPanel(page: Page, name: RegExp, region: string) {
+  const panel = page.getByRole('region', { name: region });
+  if (!(await panel.isVisible())) {
+    // Fail fast when the pill is absent, so a toPass loop reloads instead of waiting out its deadline.
+    await expect(pill(page, name)).toBeVisible({ timeout: 5_000 });
+    await pill(page, name).click();
+  }
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
 // Use test.describe.configure to run all describes in this file serially
@@ -109,37 +128,39 @@ test.describe('Dashboard Widgets - Structure', () => {
     await loginAsAdmin(page);
   });
 
-  test('all four widget accordions render on the dashboard', async ({ page }) => {
+  test('the cluster and deploy pills render on the dashboard', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(accordionHeader(page, 'Cluster Health')).toBeVisible({ timeout: 10_000 });
-    await expect(accordionHeader(page, 'Recent Deployments')).toBeVisible();
-    await expect(accordionHeader(page, 'Expiring Soon')).toBeVisible();
-    await expect(accordionHeader(page, 'Failing Instances')).toBeVisible();
+    await expect(pill(page, PILLS.clusters)).toBeVisible({ timeout: 10_000 });
+    await expect(pill(page, PILLS.deployments)).toBeVisible();
   });
 
-  test('cluster health widget shows registered cluster', async ({ page }) => {
+  test('a pill opens its panel and closes it again', async ({ page }) => {
     await page.goto('/');
+    const clusters = pill(page, PILLS.clusters);
+    await expect(clusters).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
+    await clusters.click();
+    await expect(clusters).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('region', { name: 'Cluster Health' })).toBeVisible();
+    await pill(page, PILLS.deployments).click();
+    await expect(page.getByRole('region', { name: 'Cluster Health' })).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Recent Deployments' })).toBeVisible();
+    await pill(page, PILLS.deployments).click();
+    await expect(page.getByRole('region', { name: 'Recent Deployments' })).toBeHidden();
+  });
 
-    const widget = accordion(page, 'Cluster Health');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
-
-    // Count chip should show at least 1
-    const countChip = widget.locator('.MuiAccordionSummary-content .MuiChip-root');
-    await expect(countChip).toBeVisible({ timeout: 10_000 });
-
-    // Cluster card with health chip
+  test('cluster health panel shows registered cluster', async ({ page }) => {
+    await page.goto('/');
+    const widget = await openPanel(page, PILLS.clusters, 'Cluster Health');
     await expect(widget.locator('.MuiCard-root').first()).toBeVisible({ timeout: 10_000 });
     await expect(widget.locator('.MuiCard-root .MuiChip-root').first()).toBeVisible();
   });
 
   test('recent deployments table has correct column headers or empty state', async ({ page }) => {
     await page.goto('/');
-
-    const widget = accordion(page, 'Recent Deployments');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
+    const widget = await openPanel(page, PILLS.deployments, 'Recent Deployments');
 
     const hasTable = await widget.locator('table').isVisible().catch(() => false);
     if (hasTable) {
@@ -153,88 +174,20 @@ test.describe('Dashboard Widgets - Structure', () => {
     }
   });
 
-  test('expiring soon widget shows empty state or instance list', async ({ page }) => {
-    await page.goto('/');
-
-    const widget = accordion(page, 'Expiring Soon');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
-
-    // Either empty state text or at least one Extend TTL button
-    const emptyText = widget.getByText('No instances expiring soon.');
-    const extendBtn = widget.getByRole('button', { name: 'Extend TTL' }).first();
-    await expect(emptyText.or(extendBtn)).toBeVisible({ timeout: 5_000 });
-  });
-
-  test('failing instances widget shows empty state or error list', async ({ page }) => {
-    await page.goto('/');
-
-    const widget = accordion(page, 'Failing Instances');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
-
-    // Either empty state text or at least one failing instance link
-    const emptyText = widget.getByText('No failing instances.');
-    const anyLink = widget.locator('.MuiAccordionDetails-root a').first();
-    await expect(emptyText.or(anyLink)).toBeVisible({ timeout: 5_000 });
-  });
-
-  test('widgets render above the instance list', async ({ page }) => {
+  test('the summary row sits under the search bar', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
       timeout: 10_000,
     });
 
-    const widgetBox = page.locator('.MuiAccordion-root').first();
+    const summary = pill(page, PILLS.deployments);
     const searchBar = page.getByPlaceholder('Search instances...');
-    await expect(widgetBox).toBeVisible({ timeout: 10_000 });
+    await expect(summary).toBeVisible({ timeout: 10_000 });
     await expect(searchBar).toBeVisible();
 
-    const widgetY = (await widgetBox.boundingBox())!.y;
+    const summaryY = (await summary.boundingBox())!.y;
     const searchY = (await searchBar.boundingBox())!.y;
-    expect(widgetY).toBeLessThan(searchY);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Collapse persistence
-// ---------------------------------------------------------------------------
-test.describe('Dashboard Widgets - Collapse Persistence', () => {
-  let clusterId: string | null;
-
-  test.beforeAll(async ({ request }) => {
-    const token = await apiLogin(request);
-    clusterId = await ensureDefaultCluster(request, token);
-  });
-
-  test.afterAll(async ({ request }) => {
-    const token = await apiLogin(request);
-    await deleteCluster(request, token, clusterId);
-  });
-
-  test('collapsed state persists across page navigation', async ({ page }) => {
-    await loginAsAdmin(page);
-    await page.goto('/');
-
-    const widget = accordion(page, 'Cluster Health');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
-
-    // Collapse the Cluster Health accordion
-    await widget.locator('.MuiAccordionSummary-root').click();
-    await expect(widget.locator('.MuiAccordionDetails-root')).toBeHidden({ timeout: 5_000 });
-
-    // Navigate away and back
-    await page.goto('/about');
-    await page.goto('/');
-    await expect(accordion(page, 'Cluster Health')).toBeVisible({ timeout: 10_000 });
-
-    // Cluster Health should still be collapsed
-    await expect(
-      accordion(page, 'Cluster Health').locator('.MuiAccordionDetails-root'),
-    ).toBeHidden();
-
-    // Recent Deployments should still be expanded
-    await expect(
-      accordion(page, 'Recent Deployments').locator('.MuiAccordionDetails-root'),
-    ).toBeVisible();
+    expect(searchY).toBeLessThan(summaryY);
   });
 });
 
@@ -289,11 +242,9 @@ test.describe('Dashboard Widgets - Expiring Soon', () => {
 
     await page.goto('/');
 
-    const widget = accordion(page, 'Expiring Soon');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
-
     await expect(async () => {
       await page.reload();
+      const widget = await openPanel(page, PILLS.expiring, 'Expiring Soon');
       await expect(widget.getByText(/e2e-expiring/)).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -314,10 +265,9 @@ test.describe('Dashboard Widgets - Expiring Soon', () => {
 
     await page.goto('/');
 
-    const widget = accordion(page, 'Expiring Soon');
-
     await expect(async () => {
       await page.reload();
+      const widget = await openPanel(page, PILLS.expiring, 'Expiring Soon');
       await expect(widget.getByText(/e2e-expiring/)).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -378,11 +328,11 @@ test.describe('Dashboard Widgets - Failing Instances', () => {
     }
 
     await page.goto('/');
-    const widget = accordion(page, 'Failing Instances');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
+    const widget = page.getByRole('region', { name: 'Failing Instances' });
 
     await expect(async () => {
       await page.reload();
+      await openPanel(page, PILLS.failing, 'Failing Instances');
       await expect(widget.getByText(/e2e-failing/)).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -391,11 +341,7 @@ test.describe('Dashboard Widgets - Failing Instances', () => {
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', `/stack-instances/${instanceId}`);
 
-    // Error-colored count badge
-    const badge = widget
-      .locator('.MuiAccordionSummary-content')
-      .locator('.MuiChip-colorError');
-    await expect(badge).toBeVisible();
+    await expect(pill(page, PILLS.failing)).toHaveClass(/MuiChip-colorError/);
   });
 });
 
@@ -446,11 +392,11 @@ test.describe('Dashboard Widgets - Recent Deployments', () => {
     await loginAsAdmin(page);
     await page.goto('/');
 
-    const widget = accordion(page, 'Recent Deployments');
-    await expect(widget).toBeVisible({ timeout: 10_000 });
+    const widget = page.getByRole('region', { name: 'Recent Deployments' });
 
     await expect(async () => {
       await page.reload();
+      await openPanel(page, PILLS.deployments, 'Recent Deployments');
       await expect(widget.locator('table')).toBeVisible({ timeout: 5_000 });
       await expect(widget.getByText(/e2e-deployed/)).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
@@ -484,9 +430,10 @@ test.describe('Dashboard Widgets - Recent Deployments', () => {
     await loginAsAdmin(page);
     await page.goto('/');
 
-    const widget = accordion(page, 'Recent Deployments');
+    const widget = page.getByRole('region', { name: 'Recent Deployments' });
     await expect(async () => {
       await page.reload();
+      await openPanel(page, PILLS.deployments, 'Recent Deployments');
       await expect(widget.getByText(/e2e-deployed/)).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -518,7 +465,7 @@ test.describe('Dashboard Widgets - Role-Based Visibility', () => {
     await loginAsAdmin(page);
     await page.goto('/');
 
-    const widget = accordion(page, 'Cluster Health');
+    const widget = await openPanel(page, PILLS.clusters, 'Cluster Health');
     const card = widget.locator('.MuiCard-root').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -541,7 +488,51 @@ test.describe('Dashboard Widgets - Role-Based Visibility', () => {
 
     // The API sends cluster health only to admin and devops, so the widget
     // is hidden for role user (no "unknown" chip).
-    await expect(accordionHeader(page, 'Recent Deployments')).toBeVisible({ timeout: 10_000 });
-    await expect(accordionHeader(page, 'Cluster Health')).toBeHidden();
+    await expect(pill(page, PILLS.deployments)).toBeVisible({ timeout: 10_000 });
+    await expect(pill(page, PILLS.clusters)).toBeHidden();
   });
+});
+
+// ---------------------------------------------------------------------------
+// The first stack is above the fold, with the failing and expiring pills shown (#754)
+// ---------------------------------------------------------------------------
+test.describe('Stack list fold', () => {
+  const stacks = Array.from({ length: 19 }, (_, i) => ({
+    id: `fold-${i}`,
+    name: `fold-stack-${i}`,
+    branch: 'main',
+    namespace: `stack-fold-${i}`,
+    status: i < 2 ? 'error' : 'running',
+    error_message: i < 2 ? 'pull failed' : undefined,
+    expires_at: i === 2 ? new Date(Date.now() + 30 * 60_000).toISOString() : undefined,
+    owner_id: 'devops',
+    cluster_id: '',
+    stack_definition_id: 'def-1',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }));
+
+  for (const { name, viewport, maxY } of [
+    { name: 'desktop', viewport: { width: 1440, height: 900 }, maxY: 900 },
+    { name: 'phone', viewport: { width: 390, height: 844 }, maxY: 844 },
+  ]) {
+    test(`first stack starts within ${maxY} px on ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await loginAsDevops(page);
+      await mockListAPI(page, '/api/v1/stack-instances', stacks);
+      await page.route(/\/api\/v1\/dashboard$/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clusters: [], recent_deployments: [], expiring_soon: [], failing_instances: [] }),
+        }),
+      );
+      await page.goto('/?scope=all');
+      const first = page.getByText('fold-stack-0', { exact: true });
+      await expect(first).toBeVisible({ timeout: 10_000 });
+      await expect(pill(page, PILLS.failing)).toBeVisible();
+      await expect(pill(page, PILLS.expiring)).toBeVisible();
+      expect((await first.boundingBox())!.y).toBeLessThan(maxY);
+    });
+  }
 });
