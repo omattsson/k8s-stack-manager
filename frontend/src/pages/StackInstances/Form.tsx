@@ -13,13 +13,16 @@ import {
 import axios from 'axios';
 import { instanceService, definitionService, clusterService } from '../../api/client';
 import { useTeams } from '../../hooks/useTeams';
-import type { StackDefinition, Cluster } from '../../types';
+import type { StackDefinition, Cluster, StackInstance } from '../../types';
 import TtlSelector from '../../components/TtlSelector';
 import TeamSelect from '../../components/TeamSelect';
+import BranchSelector from '../../components/BranchSelector';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
 import LoadingState from '../../components/LoadingState';
-import { INSTANCE_NAME_MAX_LENGTH, INSTANCE_NAME_RULE, validateInstanceName } from '../../utils/instanceName';
+import { INSTANCE_NAME_MAX_LENGTH, INSTANCE_NAME_RULE, previewNamespace, validateInstanceName } from '../../utils/instanceName';
+import { useAuth } from '../../context/AuthContext';
 import { describeApiError } from '../../utils/apiError';
 import { defaultTeamId } from '../../utils/teamDefault';
 
@@ -38,15 +41,20 @@ const Form = () => {
 
   const [definitions, setDefinitions] = useState<StackDefinition[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
+  // Own stacks for the usage of the limit; null when they did not load.
+  const [myInstances, setMyInstances] = useState<StackInstance[] | null>(null);
   const [selectedDefId, setSelectedDefId] = useState('');
   const [selectedClusterId, setSelectedClusterId] = useState('');
   const [name, setName] = useState('');
-  const [branch, setBranch] = useState('master');
+  const [branch, setBranch] = useState('');
+  // Repository URLs of the charts of the picked definition: the list does not load the charts.
+  const [repoUrls, setRepoUrls] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   // null: the user has not changed the TTL field. The field shows the server
   // default and the request leaves out ttl_minutes, so the server applies its
   // own default (DEFAULT_INSTANCE_TTL_MINUTES).
   const { defaultTtlMinutes, maxTtlDays } = useBranding();
+  const { user } = useAuth();
   const [ttlChoice, setTtlChoice] = useState<number | null>(null);
   const ttlMinutes = ttlChoice ?? defaultTtlMinutes;
   // The field is hidden and the request leaves out team_id until the lists load, so the server
@@ -57,7 +65,8 @@ const Form = () => {
   // "Custom stop time": a fixed stop time (expires_at) instead of a TTL.
   const [stopTime, setStopTime] = useState<string | null | undefined>(undefined);
   const stopTimeInvalid = stopTime !== undefined && stopTimeError(stopTime, stopTimeBounds(maxTtlDays)) !== null;
-  const [saving, setSaving] = useState(false);
+  // The button the user clicked, while the create request runs.
+  const [saving, setSaving] = useState<false | 'create' | 'deploy'>(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
@@ -88,6 +97,29 @@ const Form = () => {
     };
   }, [requestedDefId]);
 
+  // Apart from the form data: without it the form still works, only the usage is left out.
+  useEffect(() => {
+    let stale = false;
+    instanceService.listAll({ owner: 'me' })
+      .then((list) => { if (!stale) setMyInstances(list); })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setRepoUrls([]);
+    if (!selectedDefId) return;
+    let stale = false;
+    definitionService.get(selectedDefId)
+      .then((def) => { if (!stale) setRepoUrls((def.charts ?? []).map((c) => c.source_repo_url ?? '')); })
+      .catch(() => {}); // Without the URLs the user types the branch.
+    return () => {
+      stale = true;
+    };
+  }, [selectedDefId]);
+
   useEffect(() => {
     const def = definitions.find((d) => d.id === selectedDefId);
     if (def) {
@@ -100,11 +132,18 @@ const Form = () => {
 
   // Show the rule violation only after the user has typed something.
   const nameError = name ? validateInstanceName(name) : null;
+  const namespace = previewNamespace(name, user?.username ?? '');
+  const namespaceHint = namespace ? `Namespace: ${namespace}` : 'The namespace is generated from the name and the owner.';
 
-  const handleCreate = async () => {
+  const isDirty = name !== '' || selectedClusterId !== '' || ttlChoice !== null || stopTime !== undefined
+    || teamChoice !== null || (selectedDefId !== '' && selectedDefId !== requestedDefId)
+    || (selectedDef !== undefined && branch !== (selectedDef.default_branch || 'master'));
+  useUnsavedChanges(isDirty && !saving);
+
+  const handleCreate = async (deploy: boolean) => {
     setError(null);
     setSuggestions([]);
-    setSaving(true);
+    setSaving(deploy ? 'deploy' : 'create');
     try {
       const instance = await instanceService.create({
         stack_definition_id: selectedDefId,
@@ -114,7 +153,7 @@ const Form = () => {
         ...(selectedClusterId ? { cluster_id: selectedClusterId } : {}),
         ...(stopTime ? { expires_at: stopTime } : ttlChoice !== null ? { ttl_minutes: ttlChoice } : {}),
       });
-      navigate(`/stack-instances/${instance.id}`);
+      navigate(`/stack-instances/${instance.id}${deploy ? '?deploy=1' : ''}`);
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         const data = err.response.data as ConflictResponse;
@@ -131,6 +170,8 @@ const Form = () => {
       setSaving(false);
     }
   };
+
+  const createDisabled = saving !== false || !name || !selectedDefId || nameError !== null || stopTimeInvalid;
 
   const handleSuggestionClick = (suggestion: string) => {
     setName(suggestion);
@@ -200,17 +241,12 @@ const Form = () => {
             required
             fullWidth
             helperText={nameError
-              ?? `${INSTANCE_NAME_RULE} ${name.length}/${INSTANCE_NAME_MAX_LENGTH} characters. The namespace is generated from the name and the owner.`}
+              ?? `${INSTANCE_NAME_RULE} ${name.length}/${INSTANCE_NAME_MAX_LENGTH} characters. ${namespaceHint}`}
             error={nameError !== null}
             slotProps={{ htmlInput: { maxLength: INSTANCE_NAME_MAX_LENGTH } }}
           />
 
-          <TextField
-            label="Branch"
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-            fullWidth
-          />
+          <BranchSelector repoUrl={repoUrls} value={branch} onChange={setBranch} disabled={!selectedDefId} />
 
           <TtlSelector value={ttlMinutes} onChange={setTtlChoice} stopTime={stopTime} onStopTimeChange={setStopTime} />
 
@@ -235,11 +271,10 @@ const Form = () => {
                     {c.region && (
                       <Chip label={c.region} size="small" variant="outlined" />
                     )}
-                    <Chip
-                      label={c.health_status || 'unknown'}
-                      size="small"
-                      color={healthColor}
-                    />
+                    {/* The cluster summary for roles below devops has no health. */}
+                    {c.health_status && (
+                      <Chip label={c.health_status} size="small" color={healthColor} />
+                    )}
                     {c.is_default && (
                       <Chip label="Default" size="small" variant="outlined" color="primary" />
                     )}
@@ -255,9 +290,12 @@ const Form = () => {
               ? clusters.find((c) => c.id === selectedClusterId)
               : clusters.find((c) => c.is_default);
             if (selected && selected.max_instances_per_user > 0) {
+              // The rule of CountForInstanceLimit: stacks without a cluster count on the default cluster.
+              const used = myInstances?.filter((i) => i.cluster_id === selected.id || (selected.is_default && !i.cluster_id)).length;
               return (
                 <Alert severity="info">
                   This cluster allows a maximum of {selected.max_instances_per_user} instances per user.
+                  {used !== undefined && ` You use ${used} of ${selected.max_instances_per_user}.`}
                 </Alert>
               );
             }
@@ -269,12 +307,11 @@ const Form = () => {
           <Button variant="outlined" onClick={() => navigate('/')}>
             Cancel
           </Button>
-          <Button
-            variant="contained"
-            onClick={handleCreate}
-            disabled={saving || !name || !selectedDefId || nameError !== null || stopTimeInvalid}
-          >
-            {saving ? 'Creating...' : 'Create Instance'}
+          <Button variant="outlined" onClick={() => handleCreate(false)} disabled={createDisabled}>
+            {saving === 'create' ? 'Creating...' : 'Create Instance'}
+          </Button>
+          <Button variant="contained" onClick={() => handleCreate(true)} disabled={createDisabled}>
+            {saving === 'deploy' ? 'Creating...' : 'Create and deploy'}
           </Button>
         </Box>
       </Paper>

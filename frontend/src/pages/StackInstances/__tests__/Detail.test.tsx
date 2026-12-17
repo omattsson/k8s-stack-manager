@@ -3266,6 +3266,32 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
     (useCountdown as unknown as MockFn).mockReturnValue(null);
   });
+  describe('?deploy=1 from the create form (#755)', () => {
+    it('opens the deploy preview for a draft stack and removes the parameter', async () => {
+      setupMocks({ status: 'draft' });
+      renderDetail('/stack-instances/123?deploy=1');
+      expect(await screen.findByTestId('deploy-preview-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('location-search')).toBeEmptyDOMElement();
+    });
+
+    it('does not open the preview for a user who cannot deploy', async () => {
+      authState.user = { id: 'other', username: 'bob', role: 'user', display_name: 'Bob' };
+      setupMocks({ status: 'draft' });
+      renderDetail('/stack-instances/123?deploy=1');
+      await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+    });
+
+    it('does not open the preview for a running stack', async () => {
+      setupMocks({ status: 'running' });
+      renderDetail('/stack-instances/123?deploy=1');
+      await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+    });
+  });
+
   describe('deploy with unsaved changes', () => {
     const editAndClickRedeploy = async (user: ReturnType<typeof userEvent.setup>) => {
       await waitFor(() => {

@@ -897,6 +897,17 @@ const Detail = () => {
 
   const canDeploy = instance?.status === 'draft' || instance?.status === 'stopped';
   const canRedeploy = DEPLOYED_STATUSES.has(instance?.status ?? '');
+
+  // ?deploy=1 comes from "Create and deploy". Remove it at once, so a reload does not open the preview again.
+  useEffect(() => {
+    if (!instance || searchParams.get('deploy') !== '1') return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('deploy');
+      return next;
+    }, { replace: true });
+    if (canDeploy && canModify) setDeployPreviewOpen(true);
+  }, [instance, searchParams, setSearchParams, canDeploy, canModify]);
   const deploys = rollbackTargets.deploys;
   // An older server sends no highlights: then find the current deploy in the loaded rows.
   const currentLogId = useMemo(

@@ -764,7 +764,7 @@ test.describe('Definitions Inline Deploy Button', () => {
     await expect(page.getByRole('combobox', { name: 'Stack Definition' })).toHaveText(/My App/, {
       timeout: 10_000,
     });
-    await expect(page.getByRole('textbox', { name: 'Branch' })).toHaveValue('main');
+    await expect(page.getByRole('combobox', { name: 'Branch' })).toHaveValue('main');
   });
 });
 

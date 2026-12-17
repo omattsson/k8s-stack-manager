@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { loginAsDevops, uniqueName, createAndPublishTemplate, instantiateTemplate, API_BASE, ADMIN_PASSWORD, ensureDefaultCluster, deleteCluster } from './helpers';
+import { loginAsDevops, loginAsUser, mockListAPI, uniqueName, createAndPublishTemplate, instantiateTemplate, API_BASE, ADMIN_PASSWORD, ensureDefaultCluster, deleteCluster } from './helpers';
 
 test.describe('Stack Instance Management', () => {
   let clusterId: string | null;
@@ -60,6 +60,42 @@ test.describe('Stack Instance Management', () => {
     await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({
       timeout: 10_000,
     });
+  });
+
+  test('"Create and deploy" opens the deploy preview once (#755)', async ({ page }) => {
+    const tplName = uniqueName('tpl-for-inst');
+    const templateId = await createAndPublishTemplate(page, tplName);
+    const defName = uniqueName('def-for-inst');
+    await instantiateTemplate(page, templateId, defName);
+
+    await page.goto('/stack-instances/new');
+    await page.getByLabel('Stack Definition').click();
+    await page.getByRole('option', { name: new RegExp(defName) }).click();
+    const instName = uniqueName('inst');
+    await page.getByLabel('Instance Name').fill(instName);
+    await page.getByRole('button', { name: 'Create and deploy' }).click();
+
+    const dialog = page.getByRole('dialog', { name: new RegExp(`First deploy — ${instName}`) });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await expect(page).not.toHaveURL(/deploy=1/);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a user sees the cluster limit and usage, and no unknown health chip (#755)', async ({ page }) => {
+    await loginAsUser(page);
+    // The summary shape that roles below devops get: no health_status.
+    const summary = { id: 'e2e-c1', name: 'e2e-limited', is_default: true, allow_port_forward: false, allow_exec: false, max_instances_per_user: 3 };
+    await page.route(/\/api\/v1\/clusters$/, (route) => route.fulfill({ json: [summary] }));
+    await mockListAPI(page, '/api/v1/stack-instances', [{ id: 'm1', cluster_id: 'e2e-c1' }, { id: 'm2', cluster_id: '' }]);
+    await page.goto('/stack-instances/new');
+
+    await expect(page.getByText('This cluster allows a maximum of 3 instances per user. You use 2 of 3.')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('combobox', { name: /cluster/i }).click();
+    await expect(page.getByRole('option', { name: /e2e-limited/ })).toBeVisible();
+    await expect(page.getByText('unknown', { exact: true })).toHaveCount(0);
   });
 
   test('instance appears on dashboard after creation', async ({ page }) => {

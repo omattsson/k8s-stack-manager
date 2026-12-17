@@ -272,6 +272,10 @@ definitions:
         type: string
       is_default:
         type: boolean
+      max_instances_per_user:
+        description: MaxInstancesPerUser is the instance limit per user on this cluster.
+          0 means no limit.
+        type: integer
       name:
         type: string
     type: object
@@ -4600,7 +4604,7 @@ paths:
     get:
       description: Returns all registered clusters. Kubeconfig data is never included
         in responses. Admin/DevOps users receive full cluster details; other roles
-        receive a summary (id, name, is_default, allow_port_forward, allow_exec).
+        receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
       produces:
       - application/json
       responses:
@@ -4705,7 +4709,7 @@ paths:
     get:
       description: Returns a single cluster by ID. Kubeconfig data is never included.
         Admin/DevOps users receive full cluster details; other roles receive a summary
-        (id, name, is_default, allow_port_forward, allow_exec).
+        (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
       parameters:
       - description: Cluster ID
         in: path
