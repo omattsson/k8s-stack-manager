@@ -11852,6 +11852,11 @@ const docTemplate = `{
                     "type": "string",
                     "readOnly": true
                 },
+                "delete_after_clean": {
+                    "description": "DeleteAfterClean is true while a clean runs as the first step of a\ndelete. The stack is deleted when the clean succeeds.",
+                    "type": "boolean",
+                    "readOnly": true
+                },
                 "error_message": {
                     "type": "string"
                 },
@@ -15431,6 +15436,11 @@ const docTemplate = `{
                 "definition_name": {
                     "description": "DefinitionName is the name of the stack definition. Omitted when the\ndefinition no longer exists.",
                     "type": "string",
+                    "readOnly": true
+                },
+                "delete_after_clean": {
+                    "description": "DeleteAfterClean is true while a clean runs as the first step of a\ndelete. The stack is deleted when the clean succeeds.",
+                    "type": "boolean",
                     "readOnly": true
                 },
                 "error_message": {

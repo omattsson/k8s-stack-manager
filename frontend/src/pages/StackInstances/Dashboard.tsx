@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
-import type { WsMessage } from '../../hooks/useWebSocket';
+import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import {
   Box,
   Typography,
@@ -230,7 +230,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <StatusChip status={instance.status} />
+          <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
           {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing') && k8sHealth && (
             <PodHealthIcon status={k8sHealth} />
           )}
@@ -668,7 +668,7 @@ const Dashboard = () => {
       return;
     }
     if (msg.type === 'deployment.status') {
-      const payload = msg.payload as { instance_id?: string; status?: string };
+      const payload = msg.payload as DeploymentStatusPayload;
       if (!payload.instance_id || !payload.status) return;
       const id = payload.instance_id;
       // A deploy where only some charts succeed finishes as partial.
@@ -694,7 +694,9 @@ const Dashboard = () => {
       if (finished) scheduleFinishedReload();
       const withStatus = (prev: StackInstance[]) =>
         prev.map((inst) =>
-          inst.id === payload.instance_id ? { ...inst, status: payload.status as string } : inst
+          inst.id === payload.instance_id
+            ? { ...inst, status: payload.status as string, delete_after_clean: payload.delete_after_clean === true }
+            : inst
         );
       setInstances(withStatus);
     }

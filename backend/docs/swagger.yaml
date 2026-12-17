@@ -189,6 +189,12 @@ definitions:
           definition no longer exists.
         readOnly: true
         type: string
+      delete_after_clean:
+        description: |-
+          DeleteAfterClean is true while a clean runs as the first step of a
+          delete. The stack is deleted when the clean succeeds.
+        readOnly: true
+        type: boolean
       error_message:
         type: string
       expires_at:
@@ -2909,6 +2915,12 @@ definitions:
           definition no longer exists.
         readOnly: true
         type: string
+      delete_after_clean:
+        description: |-
+          DeleteAfterClean is true while a clean runs as the first step of a
+          delete. The stack is deleted when the clean succeeds.
+        readOnly: true
+        type: boolean
       error_message:
         type: string
       expires_at:

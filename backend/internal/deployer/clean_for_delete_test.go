@@ -2,6 +2,7 @@ package deployer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -98,6 +99,8 @@ func TestManager_CleanForDelete(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotEmpty(t, logID)
+			assert.Equal(t, !tt.plainClean, cleaningMarksDelete(t, hub),
+				"the cleaning message says whether a delete follows (#755)")
 
 			if tt.wantDeleted {
 				require.Eventually(t, func() bool {
@@ -220,4 +223,24 @@ func TestManager_CleanVersusDelete_Concurrent(t *testing.T) {
 		assert.Len(t, logRepo.items, 1, "the loser creates no log")
 		logRepo.mu.RUnlock()
 	}
+}
+
+// cleaningMarksDelete returns delete_after_clean of the first cleaning status message.
+func cleaningMarksDelete(t *testing.T, hub *mockBroadcaster) bool {
+	t.Helper()
+	for _, msg := range hub.getMessages() {
+		var envelope struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Status           string `json:"status"`
+				DeleteAfterClean *bool  `json:"delete_after_clean"`
+			} `json:"payload"`
+		}
+		require.NoError(t, json.Unmarshal(msg, &envelope))
+		if envelope.Type == "deployment.status" && envelope.Payload.Status == models.StackStatusCleaning {
+			return envelope.Payload.DeleteAfterClean != nil && *envelope.Payload.DeleteAfterClean
+		}
+	}
+	t.Fatal("no cleaning status message")
+	return false
 }
