@@ -62,6 +62,28 @@ test.describe('Stack Instance Management', () => {
     });
   });
 
+  test('"Create and deploy" opens the deploy preview once (#755)', async ({ page }) => {
+    const tplName = uniqueName('tpl-for-inst');
+    const templateId = await createAndPublishTemplate(page, tplName);
+    const defName = uniqueName('def-for-inst');
+    await instantiateTemplate(page, templateId, defName);
+
+    await page.goto('/stack-instances/new');
+    await page.getByLabel('Stack Definition').click();
+    await page.getByRole('option', { name: new RegExp(defName) }).click();
+    const instName = uniqueName('inst');
+    await page.getByLabel('Instance Name').fill(instName);
+    await page.getByRole('button', { name: 'Create and deploy' }).click();
+
+    const dialog = page.getByRole('dialog', { name: new RegExp(`First deploy — ${instName}`) });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await expect(page).not.toHaveURL(/deploy=1/);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('a user sees the cluster limit and usage, and no unknown health chip (#755)', async ({ page }) => {
     await loginAsUser(page);
     // The summary shape that roles below devops get: no health_status.

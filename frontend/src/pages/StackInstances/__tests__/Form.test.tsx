@@ -34,12 +34,14 @@ vi.mock('../../../api/client', () => ({
   },
   definitionService: {
     listAll: vi.fn(),
+    get: vi.fn().mockResolvedValue({ charts: [] }),
   },
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
   },
   gitService: {
     branches: vi.fn().mockResolvedValue([]),
+    providers: vi.fn().mockResolvedValue([]),
   },
   teamService: {
     list: vi.fn().mockResolvedValue([]),
@@ -47,7 +49,7 @@ vi.mock('../../../api/client', () => ({
   },
 }));
 
-import { instanceService, definitionService, clusterService, teamService } from '../../../api/client';
+import { instanceService, definitionService, clusterService, teamService, gitService } from '../../../api/client';
 
 const mockDefinitions = [
   {
@@ -197,6 +199,80 @@ describe('StackInstances Form', () => {
     fireEvent.change(nameInput, { target: { value: 'a--b' } });
     expect(screen.queryByText(/Namespace: /)).not.toBeInTheDocument();
     expect(screen.getByText(/namespace is generated from the name and the owner/i)).toBeInTheDocument();
+  });
+
+  describe('create form (#755)', () => {
+    const pickWebStack = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByRole('combobox', { name: /stack definition/i }));
+      await user.click(screen.getByRole('option', { name: /Web Stack/ }));
+    };
+    const renderForm = () => render(
+      <MemoryRouter>
+        <Form />
+      </MemoryRouter>
+    );
+
+    it('loads the branches of the repositories of the picked definition', async () => {
+      const user = userEvent.setup();
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockDefinitions[0],
+        charts: [{ source_repo_url: 'https://github.com/acme/web' }, { source_repo_url: '' }],
+      });
+      renderForm();
+      expect(await screen.findByRole('combobox', { name: 'Branch' })).toBeDisabled();
+
+      await pickWebStack(user);
+
+      expect(definitionService.get).toHaveBeenCalledWith('def1');
+      await waitFor(() => expect(gitService.branches).toHaveBeenCalledWith('https://github.com/acme/web', expect.anything()));
+      expect(screen.getByRole('combobox', { name: 'Branch' })).toBeEnabled();
+      expect(screen.getByRole('combobox', { name: 'Branch' })).toHaveValue('main');
+    });
+
+    it('creates and opens the deploy on "Create and deploy"', async () => {
+      const user = userEvent.setup();
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+      (instanceService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'inst-new', name: 'web' });
+      renderForm();
+      await pickWebStack(user);
+      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'web');
+
+      expect(screen.getByRole('button', { name: 'Create Instance' })).toHaveClass('MuiButton-outlined');
+      await user.click(screen.getByRole('button', { name: 'Create and deploy' }));
+
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-instances/inst-new?deploy=1'));
+      expect(instanceService.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the progress on the button the user clicked', async () => {
+      const user = userEvent.setup();
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+      (instanceService.create as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      renderForm();
+      await pickWebStack(user);
+      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'web');
+      await user.click(screen.getByRole('button', { name: 'Create and deploy' }));
+
+      expect(screen.getByRole('button', { name: 'Creating...' })).toHaveClass('MuiButton-contained');
+      expect(screen.getByRole('button', { name: 'Create Instance' })).toBeDisabled();
+    });
+
+    it('warns on reload only after the user has changed the form', async () => {
+      const user = userEvent.setup();
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+      renderForm();
+      const unload = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+      expect(unload()).toBe(false);
+
+      await user.type(nameInput, 'web');
+      expect(unload()).toBe(true);
+    });
   });
 
   it('creates an instance on form submit', async () => {
@@ -461,7 +537,7 @@ describe('StackInstances Form', () => {
 
     // Branch field should update to the definition's default branch
     await waitFor(() => {
-      const branchInput = screen.getByRole('textbox', { name: /branch/i });
+      const branchInput = screen.getByRole('combobox', { name: /branch/i });
       expect(branchInput).toHaveValue('develop');
     });
   });
@@ -725,9 +801,9 @@ describe('StackInstances Form', () => {
     // The user picks another definition and changes its branch.
     await user.click(select);
     await user.click(screen.getByRole('option', { name: /API Stack/ }));
-    const branch = screen.getByRole('textbox', { name: 'Branch' });
+    const branch = screen.getByRole('combobox', { name: 'Branch' });
     await user.clear(branch);
-    await user.type(branch, 'feature/x');
+    await user.type(branch, 'feature/x{Enter}');
     await act(async () => resolveFirst(mockDefinitions));
     expect(select).toHaveTextContent('API Stack');
     expect(branch).toHaveValue('feature/x');

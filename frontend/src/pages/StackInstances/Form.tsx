@@ -16,6 +16,8 @@ import { useTeams } from '../../hooks/useTeams';
 import type { StackDefinition, Cluster, StackInstance } from '../../types';
 import TtlSelector from '../../components/TtlSelector';
 import TeamSelect from '../../components/TeamSelect';
+import BranchSelector from '../../components/BranchSelector';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
 import LoadingState from '../../components/LoadingState';
@@ -44,7 +46,9 @@ const Form = () => {
   const [selectedDefId, setSelectedDefId] = useState('');
   const [selectedClusterId, setSelectedClusterId] = useState('');
   const [name, setName] = useState('');
-  const [branch, setBranch] = useState('master');
+  const [branch, setBranch] = useState('');
+  // Repository URLs of the charts of the picked definition: the list does not load the charts.
+  const [repoUrls, setRepoUrls] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   // null: the user has not changed the TTL field. The field shows the server
   // default and the request leaves out ttl_minutes, so the server applies its
@@ -61,7 +65,8 @@ const Form = () => {
   // "Custom stop time": a fixed stop time (expires_at) instead of a TTL.
   const [stopTime, setStopTime] = useState<string | null | undefined>(undefined);
   const stopTimeInvalid = stopTime !== undefined && stopTimeError(stopTime, stopTimeBounds(maxTtlDays)) !== null;
-  const [saving, setSaving] = useState(false);
+  // The button the user clicked, while the create request runs.
+  const [saving, setSaving] = useState<false | 'create' | 'deploy'>(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
@@ -104,6 +109,18 @@ const Form = () => {
   }, []);
 
   useEffect(() => {
+    setRepoUrls([]);
+    if (!selectedDefId) return;
+    let stale = false;
+    definitionService.get(selectedDefId)
+      .then((def) => { if (!stale) setRepoUrls((def.charts ?? []).map((c) => c.source_repo_url ?? '')); })
+      .catch(() => {}); // Without the URLs the user types the branch.
+    return () => {
+      stale = true;
+    };
+  }, [selectedDefId]);
+
+  useEffect(() => {
     const def = definitions.find((d) => d.id === selectedDefId);
     if (def) {
       setBranch(def.default_branch || 'master');
@@ -118,10 +135,15 @@ const Form = () => {
   const namespace = previewNamespace(name, user?.username ?? '');
   const namespaceHint = namespace ? `Namespace: ${namespace}` : 'The namespace is generated from the name and the owner.';
 
-  const handleCreate = async () => {
+  const isDirty = name !== '' || selectedClusterId !== '' || ttlChoice !== null || stopTime !== undefined
+    || teamChoice !== null || (selectedDefId !== '' && selectedDefId !== requestedDefId)
+    || (selectedDef !== undefined && branch !== (selectedDef.default_branch || 'master'));
+  useUnsavedChanges(isDirty && !saving);
+
+  const handleCreate = async (deploy: boolean) => {
     setError(null);
     setSuggestions([]);
-    setSaving(true);
+    setSaving(deploy ? 'deploy' : 'create');
     try {
       const instance = await instanceService.create({
         stack_definition_id: selectedDefId,
@@ -131,7 +153,7 @@ const Form = () => {
         ...(selectedClusterId ? { cluster_id: selectedClusterId } : {}),
         ...(stopTime ? { expires_at: stopTime } : ttlChoice !== null ? { ttl_minutes: ttlChoice } : {}),
       });
-      navigate(`/stack-instances/${instance.id}`);
+      navigate(`/stack-instances/${instance.id}${deploy ? '?deploy=1' : ''}`);
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         const data = err.response.data as ConflictResponse;
@@ -148,6 +170,8 @@ const Form = () => {
       setSaving(false);
     }
   };
+
+  const createDisabled = saving !== false || !name || !selectedDefId || nameError !== null || stopTimeInvalid;
 
   const handleSuggestionClick = (suggestion: string) => {
     setName(suggestion);
@@ -222,12 +246,7 @@ const Form = () => {
             slotProps={{ htmlInput: { maxLength: INSTANCE_NAME_MAX_LENGTH } }}
           />
 
-          <TextField
-            label="Branch"
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-            fullWidth
-          />
+          <BranchSelector repoUrl={repoUrls} value={branch} onChange={setBranch} disabled={!selectedDefId} />
 
           <TtlSelector value={ttlMinutes} onChange={setTtlChoice} stopTime={stopTime} onStopTimeChange={setStopTime} />
 
@@ -288,12 +307,11 @@ const Form = () => {
           <Button variant="outlined" onClick={() => navigate('/')}>
             Cancel
           </Button>
-          <Button
-            variant="contained"
-            onClick={handleCreate}
-            disabled={saving || !name || !selectedDefId || nameError !== null || stopTimeInvalid}
-          >
-            {saving ? 'Creating...' : 'Create Instance'}
+          <Button variant="outlined" onClick={() => handleCreate(false)} disabled={createDisabled}>
+            {saving === 'create' ? 'Creating...' : 'Create Instance'}
+          </Button>
+          <Button variant="contained" onClick={() => handleCreate(true)} disabled={createDisabled}>
+            {saving === 'deploy' ? 'Creating...' : 'Create and deploy'}
           </Button>
         </Box>
       </Paper>
