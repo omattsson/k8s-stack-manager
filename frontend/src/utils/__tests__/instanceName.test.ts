@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { validateInstanceName, suggestCloneName, INSTANCE_NAME_MAX_LENGTH } from '../instanceName';
+import { validateInstanceName, suggestCloneName, previewNamespace, INSTANCE_NAME_MAX_LENGTH } from '../instanceName';
 
 describe('validateInstanceName', () => {
   it.each(['a', 'my-app', 'app1', '1app', 'a-b-c-9', 'x'.repeat(INSTANCE_NAME_MAX_LENGTH)])(
@@ -39,5 +42,25 @@ describe('suggestCloneName', () => {
     const suggestion = suggestCloneName('a'.repeat(INSTANCE_NAME_MAX_LENGTH));
     expect(suggestion.length).toBeLessThanOrEqual(INSTANCE_NAME_MAX_LENGTH);
     expect(validateInstanceName(suggestion)).toBeNull();
+  });
+});
+
+/**
+ * Shared with `backend/internal/api/handlers/build_namespace_test.go`: the preview
+ * shows stack-<name>-<owner> only where buildNamespace keeps that form (#755).
+ */
+const PREVIEW_CASES: { name: string; instance: string; owner: string; namespace: string | null }[] = JSON.parse(readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../../../../backend/internal/api/handlers/testdata/namespace_preview_cases.json'),
+  'utf8',
+));
+
+describe('previewNamespace', () => {
+  it.each(PREVIEW_CASES)('$name', ({ instance, owner, namespace }) => {
+    expect(previewNamespace(instance, owner)).toBe(namespace);
+  });
+
+  it('shows nothing for an invalid name or no owner', () => {
+    expect(previewNamespace('Web', 'alice')).toBeNull();
+    expect(previewNamespace('web', '')).toBeNull();
   });
 });

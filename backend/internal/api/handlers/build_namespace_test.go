@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -444,6 +445,37 @@ func TestUpdateInstance_RenameKeepsNamespace(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.newName, stored.Name)
 			assert.Equal(t, ns, stored.Namespace)
+		})
+	}
+}
+
+// namespacePreviewCase is one row of testdata/namespace_preview_cases.json, shared with
+// frontend/src/utils/__tests__/instanceName.test.ts (#755).
+type namespacePreviewCase struct {
+	Name      string  `json:"name"`
+	Instance  string  `json:"instance"`
+	Owner     string  `json:"owner"`
+	Namespace *string `json:"namespace"`
+}
+
+func TestBuildNamespace_PreviewCases(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/namespace_preview_cases.json")
+	require.NoError(t, err)
+	var cases []namespacePreviewCase
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.NotEmpty(t, cases)
+
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			got := buildNamespace(tc.Instance, tc.Owner)
+			if tc.Namespace != nil {
+				assert.Equal(t, *tc.Namespace, got)
+			} else {
+				// The form shows no preview here, because the simple form is wrong.
+				assert.NotEqual(t, "stack-"+tc.Instance+"-"+tc.Owner, got)
+				assert.LessOrEqual(t, len(got), maxNamespaceLen)
+			}
 		})
 	}
 }

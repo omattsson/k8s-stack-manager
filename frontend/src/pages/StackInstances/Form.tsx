@@ -19,7 +19,8 @@ import TeamSelect from '../../components/TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
 import { stopTimeBounds, stopTimeError } from '../../utils/stopTime';
 import LoadingState from '../../components/LoadingState';
-import { INSTANCE_NAME_MAX_LENGTH, INSTANCE_NAME_RULE, validateInstanceName } from '../../utils/instanceName';
+import { INSTANCE_NAME_MAX_LENGTH, INSTANCE_NAME_RULE, previewNamespace, validateInstanceName } from '../../utils/instanceName';
+import { useAuth } from '../../context/AuthContext';
 import { describeApiError } from '../../utils/apiError';
 import { defaultTeamId } from '../../utils/teamDefault';
 
@@ -49,6 +50,7 @@ const Form = () => {
   // default and the request leaves out ttl_minutes, so the server applies its
   // own default (DEFAULT_INSTANCE_TTL_MINUTES).
   const { defaultTtlMinutes, maxTtlDays } = useBranding();
+  const { user } = useAuth();
   const [ttlChoice, setTtlChoice] = useState<number | null>(null);
   const ttlMinutes = ttlChoice ?? defaultTtlMinutes;
   // The field is hidden and the request leaves out team_id until the lists load, so the server
@@ -113,6 +115,8 @@ const Form = () => {
 
   // Show the rule violation only after the user has typed something.
   const nameError = name ? validateInstanceName(name) : null;
+  const namespace = previewNamespace(name, user?.username ?? '');
+  const namespaceHint = namespace ? `Namespace: ${namespace}` : 'The namespace is generated from the name and the owner.';
 
   const handleCreate = async () => {
     setError(null);
@@ -213,7 +217,7 @@ const Form = () => {
             required
             fullWidth
             helperText={nameError
-              ?? `${INSTANCE_NAME_RULE} ${name.length}/${INSTANCE_NAME_MAX_LENGTH} characters. The namespace is generated from the name and the owner.`}
+              ?? `${INSTANCE_NAME_RULE} ${name.length}/${INSTANCE_NAME_MAX_LENGTH} characters. ${namespaceHint}`}
             error={nameError !== null}
             slotProps={{ htmlInput: { maxLength: INSTANCE_NAME_MAX_LENGTH } }}
           />

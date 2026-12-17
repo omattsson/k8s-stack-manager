@@ -43,3 +43,11 @@ export function suggestCloneName(sourceName: string): string {
     .replace(/^-+|-+$/g, '');
   return `${base || 'stack'}${suffix}`;
 }
+
+/** The namespace buildNamespace gives, or null where the backend changes or cuts the name (#755). */
+export function previewNamespace(name: string, owner: string): string | null {
+  if (validateInstanceName(name) !== null || !RFC1123_LABEL.test(owner)) return null;
+  if (name.includes('--') || owner.includes('--')) return null;
+  const namespace = `stack-${name}-${owner}`;
+  return namespace.length <= 63 ? namespace : null;
+}

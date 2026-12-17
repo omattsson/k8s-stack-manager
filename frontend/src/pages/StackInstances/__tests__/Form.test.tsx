@@ -17,6 +17,16 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
+vi.mock('../../../context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 'user1', username: 'alice', role: 'user', display_name: 'Alice' },
+    isAuthenticated: true,
+    isLoading: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}));
+
 vi.mock('../../../api/client', () => ({
   instanceService: {
     create: vi.fn(),
@@ -160,6 +170,32 @@ describe('StackInstances Form', () => {
       expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
     });
 
+    expect(screen.getByText(/namespace is generated from the name and the owner/i)).toBeInTheDocument();
+  });
+
+  it('previews the namespace from the name and the current user (#755)', async () => {
+    const user = userEvent.setup();
+    (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+    render(
+      <MemoryRouter>
+        <Form />
+      </MemoryRouter>
+    );
+    const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+    await user.type(nameInput, 'web');
+    expect(screen.getByText(/Namespace: stack-web-alice/)).toBeInTheDocument();
+  });
+
+  it('shows no namespace preview when the backend would change the name (#755)', async () => {
+    (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+    render(
+      <MemoryRouter>
+        <Form />
+      </MemoryRouter>
+    );
+    const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+    fireEvent.change(nameInput, { target: { value: 'a--b' } });
+    expect(screen.queryByText(/Namespace: /)).not.toBeInTheDocument();
     expect(screen.getByText(/namespace is generated from the name and the owner/i)).toBeInTheDocument();
   });
 
