@@ -20,6 +20,7 @@ vi.mock('react-router-dom', async () => {
 vi.mock('../../../api/client', () => ({
   instanceService: {
     create: vi.fn(),
+    listAll: vi.fn().mockResolvedValue([]),
   },
   definitionService: {
     listAll: vi.fn(),
@@ -488,6 +489,37 @@ describe('StackInstances Form', () => {
     // The default cluster has max_instances_per_user: 5, so info should show
     await waitFor(() => {
       expect(screen.getByText(/maximum of 5 instances per user/)).toBeInTheDocument();
+    });
+  });
+
+  describe('cluster limit for role user (#755)', () => {
+    const summary = { id: 'c1', name: 'production', is_default: true, allow_port_forward: false, allow_exec: false, max_instances_per_user: 5 };
+    const show = async (mine: Promise<unknown>) => {
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([summary, { ...summary, id: 'c2', name: 'staging', is_default: false }]);
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockReturnValue(mine);
+      render(<MemoryRouter><Form /></MemoryRouter>);
+      await screen.findByText(/maximum of 5 instances per user/);
+    };
+
+    it('counts the own stacks on the cluster, with the unassigned ones on the default cluster', async () => {
+      await show(Promise.resolve([{ cluster_id: 'c1' }, { cluster_id: '' }, { cluster_id: 'c2' }]));
+      expect(await screen.findByText(/You use 2 of 5\./)).toBeInTheDocument();
+      expect(instanceService.listAll).toHaveBeenCalledWith({ owner: 'me' });
+    });
+
+    it('still shows the limit when the own stacks fail to load', async () => {
+      await show(Promise.reject(new Error('down')));
+      await waitFor(() => expect(instanceService.listAll).toHaveBeenCalled());
+      expect(screen.queryByText(/You use/)).not.toBeInTheDocument();
+    });
+
+    it('shows no health chip when the summary has no health', async () => {
+      const user = userEvent.setup();
+      await show(Promise.resolve([]));
+      await user.click(screen.getByRole('combobox', { name: /cluster/i }));
+      expect(await screen.findByRole('option', { name: /staging/ })).toBeInTheDocument();
+      expect(screen.queryByText('unknown')).not.toBeInTheDocument();
     });
   });
 

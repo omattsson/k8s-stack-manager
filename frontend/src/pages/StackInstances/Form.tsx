@@ -13,7 +13,7 @@ import {
 import axios from 'axios';
 import { instanceService, definitionService, clusterService } from '../../api/client';
 import { useTeams } from '../../hooks/useTeams';
-import type { StackDefinition, Cluster } from '../../types';
+import type { StackDefinition, Cluster, StackInstance } from '../../types';
 import TtlSelector from '../../components/TtlSelector';
 import TeamSelect from '../../components/TeamSelect';
 import { useBranding } from '../../context/BrandingContext';
@@ -38,6 +38,8 @@ const Form = () => {
 
   const [definitions, setDefinitions] = useState<StackDefinition[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
+  // Own stacks for the usage of the limit; null when they did not load.
+  const [myInstances, setMyInstances] = useState<StackInstance[] | null>(null);
   const [selectedDefId, setSelectedDefId] = useState('');
   const [selectedClusterId, setSelectedClusterId] = useState('');
   const [name, setName] = useState('');
@@ -87,6 +89,17 @@ const Form = () => {
       stale = true;
     };
   }, [requestedDefId]);
+
+  // Apart from the form data: without it the form still works, only the usage is left out.
+  useEffect(() => {
+    let stale = false;
+    instanceService.listAll({ owner: 'me' })
+      .then((list) => { if (!stale) setMyInstances(list); })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, []);
 
   useEffect(() => {
     const def = definitions.find((d) => d.id === selectedDefId);
@@ -235,11 +248,10 @@ const Form = () => {
                     {c.region && (
                       <Chip label={c.region} size="small" variant="outlined" />
                     )}
-                    <Chip
-                      label={c.health_status || 'unknown'}
-                      size="small"
-                      color={healthColor}
-                    />
+                    {/* The cluster summary for roles below devops has no health. */}
+                    {c.health_status && (
+                      <Chip label={c.health_status} size="small" color={healthColor} />
+                    )}
                     {c.is_default && (
                       <Chip label="Default" size="small" variant="outlined" color="primary" />
                     )}
@@ -255,9 +267,12 @@ const Form = () => {
               ? clusters.find((c) => c.id === selectedClusterId)
               : clusters.find((c) => c.is_default);
             if (selected && selected.max_instances_per_user > 0) {
+              // The rule of CountForInstanceLimit: stacks without a cluster count on the default cluster.
+              const used = myInstances?.filter((i) => i.cluster_id === selected.id || (selected.is_default && !i.cluster_id)).length;
               return (
                 <Alert severity="info">
                   This cluster allows a maximum of {selected.max_instances_per_user} instances per user.
+                  {used !== undefined && ` You use ${used} of ${selected.max_instances_per_user}.`}
                 </Alert>
               );
             }
