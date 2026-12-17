@@ -1238,51 +1238,48 @@ const Detail = () => {
         <Divider sx={{ my: 2 }} />
 
         {renderLifecycle(instance.status, instance.error_message)}
+      </Paper>
 
-        {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
-        {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
-          <AccessUrls
-            status={k8sStatus}
-            showPortForward={hasAtLeastRole(user?.role, 'devops')}
-            portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
-            execEnabled={needExecFlag && clusterAllowsExec}
-            instanceName={instance.name}
-            streamApiKeysAllowed={streamApiKeysAllowed}
-          />
-        )}
+      {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
+      {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
+        <AccessUrls
+          status={k8sStatus}
+          showPortForward={hasAtLeastRole(user?.role, 'devops')}
+          portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
+          execEnabled={needExecFlag && clusterAllowsExec}
+          instanceName={instance.name}
+          streamApiKeysAllowed={streamApiKeysAllowed}
+        />
+      )}
 
-        {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
-          <Box sx={{ mb: 2 }}>
-            <Typography variant="subtitle2" component="h2" gutterBottom>Cluster Resources</Typography>
-            <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
-          </Box>
-        )}
-
+      <Paper component="section" aria-labelledby="instance-settings-heading" sx={{ p: 3, mb: 3 }}>
+        <Typography variant="h6" component="h2" id="instance-settings-heading" sx={{ mb: 2 }}>Settings</Typography>
         {/* The fields have their own labels ("Branch", "TTL (Time to Live)"). */}
-        <Box sx={{ ...editedRowSx, mt: 1 }}>
-          <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
-            <BranchSelector
-              repoUrl={allRepoUrls}
-              value={branch}
-              onChange={setBranch}
-              disabled={!canModify}
-            />
+        <Box sx={{ ...editedRowSx, columnGap: 4 }}>
+          <Box sx={{ ...editedRowSx, flex: '1 1 300px' }}>
+            <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
+              <BranchSelector
+                repoUrl={allRepoUrls}
+                value={branch}
+                onChange={setBranch}
+                disabled={!canModify}
+              />
+            </Box>
+            {dirty.branch && <FieldEditedTag />}
           </Box>
-          {dirty.branch && <FieldEditedTag />}
-        </Box>
-
-        <Box sx={{ ...editedRowSx, mt: 2 }}>
-          <Box sx={expiryDirty ? editedFieldSx : undefined}>
-            <TtlSelector
-              value={ttlDraft ?? instance.ttl_minutes ?? 0}
-              onChange={setTtlDraft}
-              stopTime={stopDraft}
-              onStopTimeChange={setStopDraft}
-              acceptStopTime={savedStopTime}
-              disabled={saving || !canModify}
-            />
+          <Box sx={editedRowSx}>
+            <Box sx={expiryDirty ? editedFieldSx : undefined}>
+              <TtlSelector
+                value={ttlDraft ?? instance.ttl_minutes ?? 0}
+                onChange={setTtlDraft}
+                stopTime={stopDraft}
+                onStopTimeChange={setStopDraft}
+                acceptStopTime={savedStopTime}
+                disabled={saving || !canModify}
+              />
+            </Box>
+            {expiryDirty && <FieldEditedTag />}
           </Box>
-          {expiryDirty && <FieldEditedTag />}
         </Box>
       </Paper>
 
@@ -1371,6 +1368,13 @@ const Detail = () => {
       )}
 
       <InstanceQuotaSection key={`quota-${instance.id}`} instanceId={instance.id} />
+
+      {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
+        <Paper component="section" aria-labelledby="cluster-resources-heading" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" component="h2" id="cluster-resources-heading" gutterBottom>Cluster Resources</Typography>
+          <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
+        </Paper>
+      )}
 
       <DeploymentHistory
         key={id ?? instance.id}

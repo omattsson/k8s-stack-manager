@@ -197,6 +197,7 @@ const AccessUrls = ({ status, showPortForward = false, portForwardEnabled = fals
   const { showSuccess, showError } = useNotification();
   // Unique per component, so two AccessUrls on a page do not share the id.
   const helpId = useId();
+  const headingId = useId();
 
   const entries = buildEntries(status, showPortForward, portForwardEnabled ? instanceName : undefined, execEnabled ? instanceName : undefined);
 
@@ -221,10 +222,10 @@ const AccessUrls = ({ status, showPortForward = false, portForwardEnabled = fals
   };
 
   return (
-    <Box sx={{ mb: 2 }}>
+    <Paper component="section" aria-labelledby={headingId} sx={{ p: 3, mb: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <LanguageIcon fontSize="small" color="primary" />
-        <Typography variant="subtitle2" component="h2">Access URLs</Typography>
+        <Typography variant="h6" component="h2" id={headingId}>Access URLs</Typography>
       </Box>
       <Paper variant="outlined">
         <List dense disablePadding>
@@ -284,7 +285,7 @@ const AccessUrls = ({ status, showPortForward = false, portForwardEnabled = fals
           {stackctlHelp}
         </Typography>
       )}
-    </Box>
+    </Paper>
   );
 };
 

@@ -603,6 +603,23 @@ describe('StackInstances Detail', () => {
       expect(screen.queryByText(/^Cluster\b/, { selector: 'span' })).not.toBeInTheDocument();
       expect(screen.queryByText(/^Definition\b/, { selector: 'span' })).not.toBeInTheDocument();
     });
+
+    it('orders the cards: Access URLs, Settings, Resource quota, Cluster Resources', async () => {
+      const k8sStatus = { namespace: 'stack-test', pods: [], services: [], ingresses: [{ url: 'https://a.example' }] };
+      setupMocks({ status: 'running' }, { k8sStatus });
+      renderDetail();
+      const access = await screen.findByTestId('access-urls');
+      const settings = screen.getByRole('region', { name: 'Settings' });
+      const cluster = await screen.findByRole('region', { name: 'Cluster Resources' });
+      expect(within(settings).getByTestId('branch-selector')).toHaveAttribute('data-label', 'Branch');
+      expect(within(settings).getByTestId('ttl-selector')).toBeInTheDocument();
+      expect(within(cluster).getByTestId('pod-status-display')).toBeInTheDocument();
+      const order = [access, settings, screen.getByTestId('instance-quota-section'), cluster];
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(settings.contains(access)).toBe(false);
+    });
   });
 
   it('shows Deploy button for draft instance', async () => {

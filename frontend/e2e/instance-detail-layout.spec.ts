@@ -11,9 +11,9 @@ import {
 } from './helpers';
 
 /**
- * Instance page layout (#718): for a running or partial instance the
- * "Access URLs" section comes before "Cluster Resources" (one pod card per
- * chart would otherwise push the URLs down). Without a cluster no deploy
+ * Instance page layout (#718, #755): for a running or partial instance the
+ * cards run Access URLs, Settings, Cluster Resources (one pod card per chart
+ * would otherwise push the URLs down). Without a cluster no deploy
  * succeeds, so the instance status and the namespace status are mocked.
  */
 
@@ -85,16 +85,15 @@ test.describe('Instance detail layout', () => {
   });
 
   for (const status of ['running', 'partial']) {
-    test(`Access URLs come before Cluster Resources for a ${status} instance`, async ({ page }) => {
+    test(`Access URLs, Settings and Cluster Resources come in order for a ${status} instance`, async ({ page }) => {
       const id = await apiCreateInstance(api, adminToken, definitionId, uniqueName('e2e-layout'));
       createdInstances.push(id);
       await loginAsAdmin(page);
       await mockRunningInstance(page, id, status);
       await page.goto(`/stack-instances/${id}`);
 
-      // Both sections are subtitle2 Typography, which MUI renders as h6.
-      await expect(page.getByRole('heading', { name: /^(Access URLs|Cluster Resources)$/ }))
-        .toHaveText(['Access URLs', 'Cluster Resources'], { timeout: 10_000 });
+      await expect(page.getByRole('main').getByRole('heading', { name: /^(Access URLs|Settings|Cluster Resources)$/ }))
+        .toHaveText(['Access URLs', 'Settings', 'Cluster Resources'], { timeout: 10_000 });
     });
   }
 
