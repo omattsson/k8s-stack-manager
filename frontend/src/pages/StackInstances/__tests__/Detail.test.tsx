@@ -3271,7 +3271,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
       setupMocks({ status: 'draft' });
       renderDetail('/stack-instances/123?deploy=1');
       expect(await screen.findByTestId('deploy-preview-dialog')).toBeInTheDocument();
-      expect(screen.getByTestId('location-search')).toBeEmptyDOMElement();
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
     });
 
     it('does not open the preview for a user who cannot deploy', async () => {
