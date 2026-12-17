@@ -31,6 +31,10 @@ import {
   CircularProgress,
   LinearProgress,
   Tooltip,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from '@mui/material';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CancelIcon from '@mui/icons-material/Cancel';
@@ -321,6 +325,7 @@ const Dashboard = () => {
   const { user } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const statusLabelId = useId();
   const [instanceUrls, setInstanceUrls] = useState<Record<string, string>>({});
   const [instanceHealth, setInstanceHealth] = useState<Record<string, K8sHealthStatus>>({});
   const navigate = useNavigate();
@@ -981,22 +986,7 @@ const Dashboard = () => {
         </Box>
       </Box>
 
-      <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
-
-      <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-        {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (
-          <Chip
-            key={s.value}
-            label={s.label}
-            onClick={() => handleScopeChange(s.value)}
-            aria-pressed={scope === s.value}
-            color={scope === s.value ? 'primary' : 'default'}
-            variant={scope === s.value ? 'filled' : 'outlined'}
-          />
-        ))}
-      </Box>
-
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'center', flexWrap: 'wrap' }}>
+      <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <TextField
           size="small"
           placeholder="Search instances..."
@@ -1012,23 +1002,39 @@ const Dashboard = () => {
               ),
             },
           }}
-          sx={{ minWidth: 250 }}
+          sx={{ flex: 1, minWidth: 250 }}
         />
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5, display: { xs: 'none', md: 'inline' } }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', md: 'inline' } }}>
           Press <Box component="kbd" sx={{ fontFamily: 'monospace', px: 0.5, border: '1px solid', borderRadius: 3, fontSize: '0.75rem' }}>/</Box> to search
         </Typography>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {STATUSES.map((s) => (
+        <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (
             <Chip
-              key={s}
-              label={s === 'All' ? 'All Statuses' : s}
-              onClick={() => setStatusFilter(s)}
-              color={statusFilter === s ? 'primary' : 'default'}
-              variant={statusFilter === s ? 'filled' : 'outlined'}
+              key={s.value}
+              label={s.label}
+              onClick={() => handleScopeChange(s.value)}
+              aria-pressed={scope === s.value}
+              color={scope === s.value ? 'primary' : 'default'}
+              variant={scope === s.value ? 'filled' : 'outlined'}
             />
           ))}
         </Box>
+        <FormControl size="small" sx={{ minWidth: 160 }}>
+          <InputLabel id={statusLabelId}>Status</InputLabel>
+          <Select
+            labelId={statusLabelId}
+            value={statusFilter}
+            label="Status"
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            {STATUSES.map((s) => (
+              <MenuItem key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
       </Box>
+
+      <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
 
       {/* Bulk Action Toolbar */}
       {selectedIds.size > 0 && (

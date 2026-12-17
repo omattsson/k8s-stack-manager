@@ -99,6 +99,12 @@ const mockInstance = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** Picks a status in the Status dropdown (#754). */
+async function pickStatus(user: ReturnType<typeof userEvent.setup>, status: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Status' }));
+  await user.click(await screen.findByRole('option', { name: status }));
+}
+
 describe('Dashboard', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -166,7 +172,7 @@ describe('Dashboard', () => {
     expect(instanceService.listAll).toHaveBeenCalledTimes(1);
     expect(screen.getByText('30 instances')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'running' }));
+    await pickStatus(user, 'running');
     expect(screen.getByText('Showing 4 of 30 instances')).toBeInTheDocument();
   });
 
@@ -240,7 +246,6 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('WS Instance')).toBeInTheDocument();
     });
-    // The status chip shows the word; the filter chip keeps the raw 'draft'.
     expect(screen.getByText('Draft')).toBeInTheDocument();
 
     // Simulate a WebSocket deployment.status message.
@@ -254,8 +259,7 @@ describe('Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Deploying')).toBeInTheDocument();
     });
-    // 'draft' should now only appear in the status filter chip
-    expect(screen.getAllByText('draft')).toHaveLength(1);
+    expect(screen.queryByText('Draft')).not.toBeInTheDocument();
   });
 
   describe('Deleting chip (#755)', () => {
@@ -864,8 +868,6 @@ describe('Dashboard', () => {
       ];
       const header = () => screen.getByRole('checkbox', { name: 'Select all instances' });
       const toolbar = () => within(screen.getByRole('toolbar', { name: 'Bulk actions' }));
-      const filterBy = (user: ReturnType<typeof userEvent.setup>, status: string) =>
-        user.click(screen.getByRole('button', { name: status }));
       const setup = async () => {
         authState.user = devops;
         (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(threeRunningTwoDraft);
@@ -876,24 +878,24 @@ describe('Dashboard', () => {
 
       it('counts hidden stacks in the toolbar and keeps them selected', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
         expect(toolbar().getByText('3 selected')).toBeInTheDocument();
 
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         expect(toolbar().getByText('3 selected (3 not shown)')).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'Select Draft One' })).not.toBeChecked();
 
-        await filterBy(user, 'All Statuses');
+        await pickStatus(user, 'All Statuses');
         expect(toolbar().getByText('3 selected')).toBeInTheDocument();
       });
 
       it('shows the header as empty when no visible stack is selected', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         expect(header()).not.toBeChecked();
         expect(header()).toHaveAttribute('data-indeterminate', 'false');
@@ -904,7 +906,7 @@ describe('Dashboard', () => {
         const user = await setup();
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
         await user.click(screen.getByRole('checkbox', { name: 'Select Run Two' }));
-        await filterBy(user, 'draft'); // two visible stacks, two other stacks selected
+        await pickStatus(user, 'draft'); // two visible stacks, two other stacks selected
 
         expect(header()).not.toBeChecked();
         expect(screen.queryByText(/Deselect all/)).not.toBeInTheDocument();
@@ -912,7 +914,7 @@ describe('Dashboard', () => {
 
       it('shows the header as partly selected from the visible stacks only', async () => {
         const user = await setup();
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         await user.click(screen.getByRole('checkbox', { name: 'Select Draft One' }));
 
         expect(header()).toHaveAttribute('data-indeterminate', 'true');
@@ -920,9 +922,9 @@ describe('Dashboard', () => {
 
       it('select all adds to the hidden selection, and deselect all keeps it', async () => {
         const user = await setup();
-        await filterBy(user, 'running');
+        await pickStatus(user, 'running');
         await user.click(header());
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
 
         await user.click(header());
         expect(toolbar().getByText('5 selected (3 not shown)')).toBeInTheDocument();
@@ -937,7 +939,7 @@ describe('Dashboard', () => {
         const user = await setup();
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
         await user.click(screen.getByRole('checkbox', { name: 'Select Run Two' }));
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         expect(toolbar().getByText('2 selected (2 not shown)')).toBeInTheDocument();
 
         // Run One was deleted without an instance.deleted message. A new stack triggers the reload.
@@ -955,7 +957,7 @@ describe('Dashboard', () => {
         const user = await setup();
         (instanceService.bulkStop as ReturnType<typeof vi.fn>).mockResolvedValue({ total: 1, succeeded: 1, failed: 0, results: [] });
         await user.click(screen.getByRole('checkbox', { name: 'Select Run One' }));
-        await filterBy(user, 'draft');
+        await pickStatus(user, 'draft');
         await user.click(toolbar().getByRole('button', { name: 'Stop' }));
 
         const dialog = within(await screen.findByRole('dialog'));
@@ -1144,6 +1146,26 @@ describe('Dashboard', () => {
       expect(screen.queryByRole('region', { name: 'Expiring Soon' })).not.toBeInTheDocument();
     });
 
+    it('puts search, scope and status under the title, then the summary row', async () => {
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error' }),
+      ]);
+      renderPage();
+      const failing = await pill(/^1 failing/);
+      const order = [
+        screen.getByRole('heading', { level: 1 }),
+        screen.getByPlaceholderText('Search instances...'),
+        screen.getByRole('group', { name: 'Stack scope' }),
+        screen.getByRole('combobox', { name: 'Status' }),
+        failing,
+      ];
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(screen.queryByRole('button', { name: 'All Statuses' })).not.toBeInTheDocument();
+    });
+
     it('keeps a panel closed when its pill comes back', async () => {
       const user = userEvent.setup();
       await overview();
@@ -1274,9 +1296,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Running Instance')).toBeInTheDocument();
       });
 
-      // Filter by draft status - use getAllByText since status badge also shows 'draft'
-      const draftChips = screen.getAllByText('draft');
-      await user.click(draftChips[0]);
+      await pickStatus(user, 'draft');
       expect(screen.getByText('Draft Instance')).toBeInTheDocument();
       expect(screen.queryByText('Running Instance')).not.toBeInTheDocument();
       expect(screen.queryByText('Stopped Instance')).not.toBeInTheDocument();
@@ -1346,7 +1366,7 @@ describe('Dashboard', () => {
       renderPage();
       await screen.findByText('Test Instance');
 
-      await user.click(screen.getByRole('button', { name: 'stopped' }));
+      await pickStatus(user, 'stopped');
       await user.type(screen.getByPlaceholderText('Search instances...'), 'zzz');
 
       expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
@@ -1853,7 +1873,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('Test Instance')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: 'stopped' }));
+      await pickStatus(user, 'stopped');
       await waitFor(() => {
         expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
       });
@@ -2555,7 +2575,7 @@ describe('Dashboard', () => {
       expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
       expect(screen.getByText('My Draft')).toBeInTheDocument();
       await user.clear(screen.getByPlaceholderText('Search instances...'));
-      await user.click(screen.getByRole('button', { name: 'running' }));
+      await pickStatus(user, 'running');
       expect(screen.getByText('My Stack')).toBeInTheDocument();
       expect(screen.queryByText('My Draft')).not.toBeInTheDocument();
       expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();

@@ -131,6 +131,12 @@ async function mockDashboardAPIs(page: import('@playwright/test').Page) {
   );
 }
 
+/** Picks a status in the Status dropdown (#754). */
+async function pickStatus(page: import('@playwright/test').Page, status: string) {
+  await page.getByRole('combobox', { name: 'Status' }).click();
+  await page.getByRole('option', { name: status }).click();
+}
+
 test.describe('Bulk Operations', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsDevops(page);
@@ -180,18 +186,18 @@ test.describe('Bulk Operations', () => {
 
   // #753: the selection stays across filters, and the page says so.
   test('toolbar counts stacks that the filter hides', async ({ page }) => {
-    await page.getByRole('button', { name: 'running' }).click();
+    await pickStatus(page, 'running');
     await page.getByRole('checkbox', { name: 'Select all instances' }).click();
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(toolbar.getByText('1 selected', { exact: true })).toBeVisible({ timeout: 5_000 });
 
-    await page.getByRole('button', { name: 'draft' }).click();
+    await pickStatus(page, 'draft');
 
     await expect(toolbar.getByText('1 selected (1 not shown)', { exact: true })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /Select bulk-test-gamma/ })).not.toBeChecked();
     await expect(toolbar.getByRole('button', { name: 'Delete' })).toBeEnabled();
 
-    await page.getByRole('button', { name: 'All Statuses' }).click();
+    await pickStatus(page, 'All Statuses');
     await expect(toolbar.getByText('1 selected', { exact: true })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /Select bulk-test-beta/ })).toBeChecked();
   });
@@ -201,7 +207,7 @@ test.describe('Bulk Operations', () => {
 
     // One stack selected under `running`; `draft` also shows one stack, another one.
     await page.getByRole('checkbox', { name: /Select bulk-test-beta/ }).click();
-    await page.getByRole('button', { name: 'draft' }).click();
+    await pickStatus(page, 'draft');
     await expect(header).not.toBeChecked();
     await expect(page.getByText('Select all (1)')).toBeVisible();
     await expect(page.getByText(/Deselect all/)).toHaveCount(0);
@@ -232,7 +238,7 @@ test.describe('Bulk Operations', () => {
     });
 
     await page.getByRole('checkbox', { name: /Select bulk-test-beta/ }).click();
-    await page.getByRole('button', { name: 'draft' }).click();
+    await pickStatus(page, 'draft');
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await toolbar.getByRole('button', { name: 'Stop' }).click();
 

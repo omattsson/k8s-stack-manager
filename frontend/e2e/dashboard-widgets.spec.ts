@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
+  mockListAPI,
+  loginAsDevops,
   loginAsAdmin,
   loginAsUser,
   uniqueName,
@@ -172,20 +174,20 @@ test.describe('Dashboard Widgets - Structure', () => {
     }
   });
 
-  test('widgets render above the instance list', async ({ page }) => {
+  test('the summary row sits under the search bar', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
       timeout: 10_000,
     });
 
-    const widgetBox = pill(page, PILLS.deployments);
+    const summary = pill(page, PILLS.deployments);
     const searchBar = page.getByPlaceholder('Search instances...');
-    await expect(widgetBox).toBeVisible({ timeout: 10_000 });
+    await expect(summary).toBeVisible({ timeout: 10_000 });
     await expect(searchBar).toBeVisible();
 
-    const widgetY = (await widgetBox.boundingBox())!.y;
+    const summaryY = (await summary.boundingBox())!.y;
     const searchY = (await searchBar.boundingBox())!.y;
-    expect(widgetY).toBeLessThan(searchY);
+    expect(searchY).toBeLessThan(summaryY);
   });
 });
 
@@ -489,4 +491,48 @@ test.describe('Dashboard Widgets - Role-Based Visibility', () => {
     await expect(pill(page, PILLS.deployments)).toBeVisible({ timeout: 10_000 });
     await expect(pill(page, PILLS.clusters)).toBeHidden();
   });
+});
+
+// ---------------------------------------------------------------------------
+// The first stack is above the fold, with the failing and expiring pills shown (#754)
+// ---------------------------------------------------------------------------
+test.describe('Stack list fold', () => {
+  const stacks = Array.from({ length: 19 }, (_, i) => ({
+    id: `fold-${i}`,
+    name: `fold-stack-${i}`,
+    branch: 'main',
+    namespace: `stack-fold-${i}`,
+    status: i < 2 ? 'error' : 'running',
+    error_message: i < 2 ? 'pull failed' : undefined,
+    expires_at: i === 2 ? new Date(Date.now() + 30 * 60_000).toISOString() : undefined,
+    owner_id: 'devops',
+    cluster_id: '',
+    stack_definition_id: 'def-1',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }));
+
+  for (const { name, viewport, maxY } of [
+    { name: 'desktop', viewport: { width: 1440, height: 900 }, maxY: 900 },
+    { name: 'phone', viewport: { width: 390, height: 844 }, maxY: 844 },
+  ]) {
+    test(`first stack starts within ${maxY} px on ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await loginAsDevops(page);
+      await mockListAPI(page, '/api/v1/stack-instances', stacks);
+      await page.route(/\/api\/v1\/dashboard$/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clusters: [], recent_deployments: [], expiring_soon: [], failing_instances: [] }),
+        }),
+      );
+      await page.goto('/?scope=all');
+      const first = page.getByText('fold-stack-0', { exact: true });
+      await expect(first).toBeVisible({ timeout: 10_000 });
+      await expect(pill(page, PILLS.failing)).toBeVisible();
+      await expect(pill(page, PILLS.expiring)).toBeVisible();
+      expect((await first.boundingBox())!.y).toBeLessThan(maxY);
+    });
+  }
 });
