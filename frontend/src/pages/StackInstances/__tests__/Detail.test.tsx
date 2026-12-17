@@ -136,6 +136,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   const { checkYamlValues } = await import('../../../utils/yamlValidation');
   const MockYamlEditor = (props: {
     label?: string;
+    labelEnd?: React.ReactNode;
     value: string;
     readOnly?: boolean;
     onChange?: (v: string) => void;
@@ -150,7 +151,7 @@ vi.mock('../../../components/YamlEditor', async () => {
     }, [blocking]);
     return (
       <div data-testid="yaml-editor">
-        <span>{props.label}</span>
+        <span>{props.label}</span>{props.labelEnd}
         <pre>{props.value}</pre>
         {!props.readOnly && (
           <>
@@ -4004,6 +4005,54 @@ describe('save bar (#755)', () => {
       await user.click(screen.getByTestId('ttl-change'));
       await user.click(screen.getByTestId('ttl-60'));
       expect(bar()).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Edited markers (#755)', () => {
+    const edited = () => screen.queryAllByText('Edited');
+    const rowOf = (el: HTMLElement) => el.parentElement!.parentElement!;
+
+    it('shows no Edited marker without changes', async () => {
+      await openPage();
+      expect(edited()).toHaveLength(0);
+    });
+
+    it('marks the branch field after a branch edit', async () => {
+      const user = await openPage();
+      await user.click(screen.getAllByText('change-branch')[0]);
+      expect(edited()).toHaveLength(1);
+      expect(within(rowOf(screen.getAllByTestId('branch-selector')[0])).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the TTL field after a TTL change', async () => {
+      const user = await openPage({ ttl_minutes: 60 });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(edited()).toHaveLength(1);
+      expect(within(rowOf(screen.getByTestId('ttl-selector'))).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the chart tab and Your Overrides after an override edit', async () => {
+      const user = await openPage();
+      await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+      expect(screen.getByRole('tab', { name: 'frontend Edited' })).toBeInTheDocument();
+      const editor = screen.getByRole('button', { name: 'edit Your Overrides' }).closest('[data-testid="yaml-editor"]') as HTMLElement;
+      expect(within(editor).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the chart tab and the chart branch field after a chart branch change', async () => {
+      const user = await openPage();
+      await user.click(screen.getAllByText('change-branch')[1]);
+      expect(screen.getByRole('tab', { name: 'frontend Edited' })).toBeInTheDocument();
+      expect(within(rowOf(screen.getAllByTestId('branch-selector')[1])).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('removes the markers after Save', async () => {
+      const user = await openPage();
+      (instanceService.setOverride as MockFn).mockResolvedValue({});
+      await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(edited()).toHaveLength(0);
     });
   });
 });

@@ -108,9 +108,11 @@ test.describe('Instance detail layout', () => {
     await branch.fill('e2e-bar-branch');
     await page.keyboard.press('Enter');
     await expect(bar).toContainText('Unsaved changes: branch');
+    await expect(page.getByText('Edited', { exact: true })).toHaveCount(1);
 
     await bar.getByRole('button', { name: 'Discard' }).click();
     await expect(bar).toHaveCount(0);
+    await expect(page.getByText('Edited', { exact: true })).toHaveCount(0);
     await expect(branch).toHaveValue('main');
 
     await branch.fill('e2e-bar-branch');

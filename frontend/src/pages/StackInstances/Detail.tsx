@@ -72,6 +72,30 @@ import TeamBadge from '../../components/TeamBadge';
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
 
+/** Marks a field with an unsaved change, next to the save bar summary (#755). */
+// The space keeps "<label> Edited" as the accessible name; a flex row drops it.
+const EditedTag = () => (<>{' '}
+  <Box
+    component="span"
+    sx={{
+      display: 'inline-block', ml: 0.5, px: 0.75, border: 1, borderRadius: 1,
+      borderColor: 'tokens.warnLine', color: 'tokens.warnInk',
+      fontSize: 11, fontWeight: 600, lineHeight: 1.6, verticalAlign: 'middle', textTransform: 'none',
+    }}
+  >
+    Edited
+  </Box>
+</>);
+// The tag beside a field, level with the input.
+const FieldEditedTag = () => <Box component="span" sx={{ mt: 1.25 }}><EditedTag /></Box>;
+const editedRowSx = { display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' } as const;
+// A changed outlined field: a 2 px warn border on a warn wash.
+const editedFieldSx = {
+  '& .MuiOutlinedInput-root': { bgcolor: 'tokens.warnWash' },
+  // Focus and error keep their own outline.
+  '& .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover:not(.Mui-focused):not(.Mui-error) .MuiOutlinedInput-notchedOutline': { borderColor: 'tokens.warnLine', borderWidth: 2 },
+} as const;
+
 const Detail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -200,24 +224,30 @@ const Detail = () => {
 
   // Changes after each save, so isDirty compares with the saved state again.
   const [saveCount, setSaveCount] = useState(0);
-  // What is unsaved, in the words of the save bar. A cleared editor equals no override, as handleSave sends it.
-  const dirtyParts = useMemo(() => {
+  // What is unsaved. A cleared editor equals no override, as handleSave sends it.
+  const dirty = useMemo(() => {
     const overrideOf = (values: string | undefined) => (values?.trim() ? values : '');
-    const parts: string[] = [];
-    if (branch !== initialBranchRef.current) parts.push('branch');
-    if (expiryDirty) parts.push(stopDraftChanged ? 'stop time' : 'TTL');
-    for (const chart of charts) {
-      if (overrideOf(editedOverrides[chart.id]) !== overrideOf(initialOverridesRef.current[chart.id])) {
-        parts.push(`${chart.chart_name} overrides`);
-      }
-      if ((branchOverrides[chart.id] ?? '') !== (initialBranchOverridesRef.current[chart.id] ?? '')) {
-        parts.push(`${chart.chart_name} branch`);
-      }
-    }
-    return parts;
+    return {
+      branch: branch !== initialBranchRef.current,
+      overrides: new Set(charts.filter((c) => (
+        overrideOf(editedOverrides[c.id]) !== overrideOf(initialOverridesRef.current[c.id])
+      )).map((c) => c.id)),
+      chartBranches: new Set(charts.filter((c) => (
+        (branchOverrides[c.id] ?? '') !== (initialBranchOverridesRef.current[c.id] ?? '')
+      )).map((c) => c.id)),
+    };
     // saveCount: the saved state is in refs; a save changes them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [charts, branch, expiryDirty, stopDraftChanged, editedOverrides, branchOverrides, saveCount]);
+  }, [charts, branch, editedOverrides, branchOverrides, saveCount]);
+  // The same, in the words of the save bar.
+  const dirtyParts = [
+    ...(dirty.branch ? ['branch'] : []),
+    ...(expiryDirty ? [stopDraftChanged ? 'stop time' : 'TTL'] : []),
+    ...charts.flatMap((c) => [
+      ...(dirty.overrides.has(c.id) ? [`${c.chart_name} overrides`] : []),
+      ...(dirty.chartBranches.has(c.id) ? [`${c.chart_name} branch`] : []),
+    ]),
+  ];
   const isDirty = dirtyParts.length > 0;
 
   useUnsavedChanges(isDirty);
@@ -1197,17 +1227,20 @@ const Detail = () => {
         )}
 
         {/* The fields have their own labels ("Branch", "TTL (Time to Live)"). */}
-        <Box sx={{ maxWidth: 400, mt: 1 }}>
-          <BranchSelector
-            repoUrl={allRepoUrls}
-            value={branch}
-            onChange={setBranch}
-            disabled={!canModify}
-          />
+        <Box sx={{ ...editedRowSx, mt: 1 }}>
+          <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
+            <BranchSelector
+              repoUrl={allRepoUrls}
+              value={branch}
+              onChange={setBranch}
+              disabled={!canModify}
+            />
+          </Box>
+          {dirty.branch && <FieldEditedTag />}
         </Box>
 
-        <Box sx={{ mt: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+        <Box sx={{ ...editedRowSx, mt: 2 }}>
+          <Box sx={expiryDirty ? editedFieldSx : undefined}>
             <TtlSelector
               value={ttlDraft ?? instance.ttl_minutes ?? 0}
               onChange={setTtlDraft}
@@ -1217,6 +1250,7 @@ const Detail = () => {
               disabled={saving || !canModify}
             />
           </Box>
+          {expiryDirty && <FieldEditedTag />}
         </Box>
       </Paper>
 
@@ -1224,7 +1258,12 @@ const Detail = () => {
         <Paper sx={{ mb: 3 }}>
           <Tabs value={activeTab} onChange={(_e, v: number) => setActiveTab(v)} variant="scrollable">
             {charts.map((chart) => (
-              <Tab key={chart.id} label={chart.chart_name} />
+              <Tab
+                key={chart.id}
+                label={dirty.overrides.has(chart.id) || dirty.chartBranches.has(chart.id)
+                  ? <span>{chart.chart_name}<EditedTag /></span>
+                  : chart.chart_name}
+              />
             ))}
           </Tabs>
           <Box sx={{ p: 3 }}>
@@ -1238,7 +1277,7 @@ const Detail = () => {
 
                 {/* On a phone the chip goes below the field, so the helper text keeps its width. */}
                 <Box sx={{ mb: 2, display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-                  <Box sx={{ maxWidth: 300, flex: '1 1 240px', minWidth: 0 }}>
+                  <Box sx={{ maxWidth: 300, flex: '1 1 240px', minWidth: 0, ...(dirty.chartBranches.has(chart.id) && editedFieldSx) }}>
                     <BranchSelector
                       repoUrl={chart.source_repo_url || getRepoUrl()}
                       value={branchOverrides[chart.id] || branch}
@@ -1247,6 +1286,7 @@ const Detail = () => {
                       disabled={!canModify}
                     />
                   </Box>
+                  {dirty.chartBranches.has(chart.id) && <FieldEditedTag />}
                   {branchOverrides[chart.id] ? (
                     <Chip
                       label={`Override: ${branchOverrides[chart.id]}`}
@@ -1279,6 +1319,7 @@ const Detail = () => {
                     {canModify ? (
                       <YamlEditor
                         label="Your Overrides"
+                        labelEnd={dirty.overrides.has(chart.id) ? <EditedTag /> : undefined}
                         value={editedOverrides[chart.id] || ''}
                         onChange={(val) => setEditedOverrides({ ...editedOverrides, [chart.id]: val })}
                         onValidationChange={(message) => handleOverrideValidation(chart.id, message)}
