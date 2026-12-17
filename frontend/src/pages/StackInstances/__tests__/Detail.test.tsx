@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
@@ -317,6 +317,9 @@ const renderDetail = () =>
       </NotificationProvider>
     </MemoryRouter>
   );
+
+/** The Save button of the save bar (#755). */
+const barSave = () => within(screen.getByRole('region', { name: 'Page actions' })).getByRole('button', { name: 'Save' });
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -1708,44 +1711,31 @@ describe('StackInstances Detail', () => {
     });
   });
 
-  it('saves branch changes when Save Changes is clicked', async () => {
+  it('saves a branch change with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks({ branch: 'main' });
-    (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'develop' });
+    (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'feature/new-branch' });
     renderDetail();
+    await screen.findByText('Test Instance');
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
-    });
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(barSave());
 
-    // Click Save Changes (there may be no actual branch change in this test since
-    // the branch selector is mocked, but we still exercise the handler)
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => {
-      // Save should complete without error - the handler checks if branch changed
-      expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(instanceService.update).toHaveBeenCalledWith('123', { branch: 'feature/new-branch' }));
   });
 
   it('shows error when save fails', async () => {
     const user = userEvent.setup();
-    setupMocks({ branch: 'old-branch' });
+    setupMocks({ branch: 'main' });
     (instanceService.update as MockFn).mockRejectedValue(new Error('Server error'));
     renderDetail();
+    await screen.findByText('Test Instance');
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
-    });
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(barSave());
 
-    // We need to trigger a branch change for the save to actually call update.
-    // Since BranchSelector is mocked as readOnly, we directly test the save button
-    // which will try to save overrides even without branch change.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    // If no changes, no API call and no error
-    // To trigger actual save failure, we'd need to modify the branch input
-    // But the handler still runs through the save path
+    expect(await screen.findByText(/Failed to save changes/)).toBeInTheDocument();
+    expect(barSave()).toBeInTheDocument();
   });
 
   it('confirms clean dialog and calls instanceService.clean', async () => {
@@ -1971,7 +1961,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('replicaCount: 1')).toBeInTheDocument();
   });
 
-  it('saves a chart branch override only with Save Changes', async () => {
+  it('saves a chart branch override only with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks();
     (branchOverrideService.set as MockFn).mockResolvedValue({});
@@ -1989,7 +1979,7 @@ describe('StackInstances Detail', () => {
     expect(branchOverrideService.set).not.toHaveBeenCalled();
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(true);
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(branchOverrideService.set).toHaveBeenCalledWith('123', 'chart1', 'feature/new-branch');
@@ -2000,15 +1990,12 @@ describe('StackInstances Detail', () => {
       expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
     });
 
-    // A second save sends nothing.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(screen.getAllByText('Changes saved successfully').length).toBeGreaterThan(0);
-    });
+    // Nothing is left to save.
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(branchOverrideService.set).toHaveBeenCalledTimes(1);
   });
 
-  it('removes a branch override with Save Changes after a reset to the instance branch', async () => {
+  it('removes a branch override with Save after a reset to the instance branch', async () => {
     const user = userEvent.setup();
     setupMocks({}, { branchOverrides: [{ chart_config_id: 'chart1', branch: 'old-branch' }] });
     (branchOverrideService.delete as MockFn).mockResolvedValue(undefined);
@@ -2025,7 +2012,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('Using instance branch')).toBeInTheDocument();
     expect(branchOverrideService.delete).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(branchOverrideService.delete).toHaveBeenCalledWith('123', 'chart1');
@@ -2045,11 +2032,7 @@ describe('StackInstances Detail', () => {
     await user.click(screen.getAllByText('change-branch')[1]);
     await user.click(screen.getAllByText('clear-branch')[1]);
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
-
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(branchOverrideService.set).not.toHaveBeenCalled();
     expect(branchOverrideService.delete).not.toHaveBeenCalled();
   });
@@ -2065,7 +2048,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getAllByText('change-branch')[1]);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText(/Failed to save changes/)).toBeInTheDocument();
@@ -2085,7 +2068,7 @@ describe('StackInstances Detail', () => {
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(true);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
@@ -2093,7 +2076,7 @@ describe('StackInstances Detail', () => {
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
   });
 
-  it('saves override values when Save Changes is clicked with edited overrides', async () => {
+  it('saves edited override values with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks();
     (instanceService.setOverride as MockFn).mockResolvedValue({});
@@ -2104,14 +2087,13 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance')).toBeInTheDocument();
     });
 
-    // The save button should exist
-    const saveButton = screen.getByRole('button', { name: /save changes/i });
-    await user.click(saveButton);
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(barSave());
 
-    // Save should complete without error (no overrides to save, no branch change)
     await waitFor(() => {
-      expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
+      expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
+    expect(instanceService.update).not.toHaveBeenCalled();
   });
 
   it('deletes an existing override when its editor is cleared and saved', async () => {
@@ -2128,7 +2110,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.deleteOverride).toHaveBeenCalledWith('123', 'chart1');
@@ -2138,11 +2120,9 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
     });
 
-    // A second save does not send the DELETE again.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
-    });
+    // Nothing is left to save, so the DELETE is not sent again.
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
   });
 
   it('does not send DELETE or PUT for an empty override that never existed', async () => {
@@ -2155,11 +2135,8 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(instanceService.deleteOverride).not.toHaveBeenCalled();
     expect(instanceService.setOverride).not.toHaveBeenCalled();
   });
@@ -2175,7 +2152,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
@@ -2211,14 +2188,14 @@ describe('StackInstances Detail', () => {
     const editButtons = screen.getAllByRole('button', { name: 'edit Your Overrides', hidden: true });
     await user.click(clearButtons[0]);
     await user.click(editButtons[1]);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Failed to save changes (HTTP 500: Internal server error)')).toBeInTheDocument();
     });
     expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledTimes(2);
@@ -2241,7 +2218,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
@@ -2256,7 +2233,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('replicaCount: 7')).toBeInTheDocument();
 
     // The newer edit is still unsaved, so the next save sends it.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenLastCalledWith('123', 'chart1', { values: 'replicaCount: 7' });
     });
@@ -2279,7 +2256,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
@@ -2303,7 +2280,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Failed to save changes (HTTP 403: Access denied)')).toBeInTheDocument();
@@ -2442,7 +2419,7 @@ describe('StackInstances Detail', () => {
         { ...mockDefinition.charts[0], id: 'chart2', chart_name: 'backend', deploy_order: 2 },
       ],
     };
-    const saveButton = () => screen.getByRole('button', { name: /save changes/i });
+    const saveButton = () => barSave();
 
     it('blocks the save and names the chart while a value is invalid', async () => {
       const user = userEvent.setup();
@@ -2516,12 +2493,8 @@ describe('StackInstances Detail', () => {
 
       expect(await screen.findByText(stored)).toBeInTheDocument();
       expect(screen.queryByTestId('invalid-override-message')).not.toBeInTheDocument();
-      expect(saveButton()).toBeEnabled();
-
-      // Save without a change: the stored value is not sent.
-      await user.click(saveButton());
-      await waitFor(() => expect(saveButton()).toBeEnabled());
-      expect(instanceService.setOverride).not.toHaveBeenCalled();
+      // The stored value alone is not a change.
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
 
       // Another invalid edit blocks; the fix saves.
       await user.click(screen.getByRole('button', { name: 'invalid again Your Overrides' }));
@@ -2548,7 +2521,7 @@ describe('StackInstances Detail', () => {
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
-      await user.click(await screen.findByRole('button', { name: 'Save and deploy' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save and deploy' }));
 
       expect(await screen.findByTestId('save-refused-message')).toBeInTheDocument();
       expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
@@ -2632,7 +2605,7 @@ describe('StackInstances Detail permissions', () => {
       expect(screen.getByText('Test Instance')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'edit Your Overrides' })).toBeInTheDocument();
     expect(screen.getByText('Your Overrides')).toBeInTheDocument();
     expect(screen.queryByText(/Overrides are visible to the owner/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Read-only: you are not the owner/)).not.toBeInTheDocument();
@@ -2672,7 +2645,7 @@ describe('StackInstances Detail permissions', () => {
       expect(screen.getByText('Test Instance')).toBeInTheDocument();
     });
     expect(screen.getByText('Read-only: you are not the owner of this stack.')).toBeInTheDocument();
-    for (const name of ['Deploy', 'Stop', 'Save Changes', 'Extend']) {
+    for (const name of ['Deploy', 'Stop', 'Extend']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
     expect(screen.getByRole('button', { name: 'Back to Dashboard' })).toBeInTheDocument();
@@ -2842,23 +2815,12 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await user.click(barSave());
 
     const hint = await screen.findByText('Saved. Redeploy to apply.');
     const alert = hint.closest('[role="alert"]') as HTMLElement;
     await user.click(within(alert).getByRole('button', { name: 'Redeploy' }));
     expect(screen.getByTestId('deploy-preview-dialog')).toBeInTheDocument();
-  });
-
-  it('does not show the redeploy hint after a save without changes', async () => {
-    const user = userEvent.setup();
-    setupMocks({ status: 'running' });
-    renderDetail();
-    await waitForPage();
-
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(screen.getByText('Changes saved successfully')).toBeInTheDocument());
-    expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
   });
 
   it('does not show the redeploy hint for a draft instance', async () => {
@@ -2869,7 +2831,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await user.click(barSave());
     await waitFor(() => expect(screen.getByText('Changes saved successfully')).toBeInTheDocument());
     expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
   });
@@ -3817,5 +3779,131 @@ describe('Detail exec hints from getPods and the watcher', () => {
 
     expect(await screen.findByText('platform')).toBeInTheDocument();
     expect(screen.getByText('platform').closest('.MuiChip-root')).toHaveTextContent('Team: platform');
+  });
+});
+
+describe('save bar (#755)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const bar = () => screen.queryByRole('region', { name: 'Page actions' });
+  const openPage = async (instance: Partial<typeof mockInstance> = {}) => {
+    const user = userEvent.setup();
+    setupMocks(instance);
+    renderDetail();
+    await screen.findByRole('tab', { name: 'frontend' });
+    return user;
+  };
+
+  it('shows no Page actions bar and no Save without changes', async () => {
+    await openPage();
+    expect(bar()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^save/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the bar with "Unsaved changes: branch" after a branch edit', async () => {
+    const user = await openPage();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    expect(bar()).toHaveTextContent('Unsaved changes: branch');
+  });
+
+  it('lists "<chart> overrides" and "<chart> branch" for chart edits', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(screen.getAllByText('change-branch')[1]);
+    expect(bar()).toHaveTextContent('Unsaved changes: frontend overrides, frontend branch');
+  });
+
+  it('hides the bar when an empty editor is typed into and cleared', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(bar()).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
+    expect(bar()).not.toBeInTheDocument();
+    expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
+  });
+
+  it('Discard restores the saved branch, overrides and chart branches', async () => {
+    const user = await openPage();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(screen.getAllByText('change-branch')[1]);
+
+    await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+
+    expect(bar()).not.toBeInTheDocument();
+    expect(within(screen.getAllByTestId('branch-selector')[0]).getByText('main')).toBeInTheDocument();
+    expect(screen.queryByText('replicaCount: 5')).not.toBeInTheDocument();
+    expect(screen.queryByText('Override: feature/new-branch')).not.toBeInTheDocument();
+    expect(instanceService.update).not.toHaveBeenCalled();
+    expect(instanceService.setOverride).not.toHaveBeenCalled();
+  });
+
+  it('Save in the bar saves and hides the bar', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' }));
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('Save and deploy in the bar saves, then opens the deploy preview', async () => {
+    const user = await openPage({ status: 'running' });
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save and deploy' }));
+    await waitFor(() => expect(instanceService.setOverride).toHaveBeenCalled());
+    expect(await screen.findByTestId('deploy-preview-dialog')).toBeInTheDocument();
+  });
+
+  it('hides Save and deploy while the stack is deploying', async () => {
+    const user = await openPage({ status: 'deploying' });
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(within(bar()!).queryByRole('button', { name: 'Save and deploy' })).not.toBeInTheDocument();
+  });
+
+  it('disables Save and Discard while saving', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(bar()!).getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
+    expect(within(bar()!).getByRole('button', { name: 'Discard' })).toBeDisabled();
+  });
+
+  it('moves focus to the page heading after Discard and after Save', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    const heading = screen.getByRole('heading', { level: 1, name: 'Test Instance' });
+
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+    expect(heading).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+    expect(heading).toHaveFocus();
+  });
+
+  it('shows a failed save in the bar', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockRejectedValue(new Error('network'));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).toHaveTextContent('Failed to save changes'));
+  });
+
+  it('disables Save and deploy while a deploy request runs', async () => {
+    const user = await openPage({ status: 'running' });
+    (instanceService.deploy as MockFn).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole('button', { name: 'Redeploy' }));
+    await user.click(within(screen.getByTestId('deploy-preview-dialog')).getByRole('button', { name: 'Deploy' }));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
   });
 });

@@ -48,6 +48,7 @@ import { instanceService, definitionService, branchOverrideService, clusterServi
 import type { RollbackResponse, StackInstance, ChartConfig, ValueOverride, ChartBranchOverride, DeploymentLog, NamespaceStatus } from '../../types';
 import YamlEditor from '../../components/YamlEditor';
 import TtlSelector from '../../components/TtlSelector';
+import BottomBar from '../../components/BottomBar';
 import useCountdown from '../../hooks/useCountdown';
 import { useNotification } from '../../context/NotificationContext';
 import LoadingState from '../../components/LoadingState';
@@ -69,12 +70,6 @@ import TeamBadge from '../../components/TeamBadge';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
-
-/** True when both records have the same keys with the same values. */
-const sameRecord = (a: Record<string, string>, b: Record<string, string>): boolean => {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => b[k] === a[k]);
-};
 
 const Detail = () => {
   const { id } = useParams<{ id: string }>();
@@ -124,6 +119,9 @@ const Detail = () => {
   const [streamingLines, setStreamingLines] = useState<Record<string, string[]>>({});
   const streamingBufferRef = useRef<Record<string, string[]>>({});
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Takes the focus when the save bar goes away, so it does not fall to the body.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [k8sStatus, setK8sStatus] = useState<NamespaceStatus | null>(null);
   // Mirror of k8sStatus for the WebSocket handler, which compares the old and the new pod set.
   const k8sStatusRef = useRef<NamespaceStatus | null>(null);
@@ -186,14 +184,24 @@ const Detail = () => {
   const initialBranchOverridesRef = useRef<Record<string, string>>({});
   // Changes after each save, so isDirty compares with the saved state again.
   const [saveCount, setSaveCount] = useState(0);
-  const isDirty = useMemo(() =>
-    branch !== initialBranchRef.current
-    || JSON.stringify(editedOverrides) !== JSON.stringify(initialOverridesRef.current)
-    || !sameRecord(branchOverrides, initialBranchOverridesRef.current),
+  // What is unsaved, in the words of the save bar. A cleared editor equals no override, as handleSave sends it.
+  const dirtyParts = useMemo(() => {
+    const overrideOf = (values: string | undefined) => (values?.trim() ? values : '');
+    const parts: string[] = [];
+    if (branch !== initialBranchRef.current) parts.push('branch');
+    for (const chart of charts) {
+      if (overrideOf(editedOverrides[chart.id]) !== overrideOf(initialOverridesRef.current[chart.id])) {
+        parts.push(`${chart.chart_name} overrides`);
+      }
+      if ((branchOverrides[chart.id] ?? '') !== (initialBranchOverridesRef.current[chart.id] ?? '')) {
+        parts.push(`${chart.chart_name} branch`);
+      }
+    }
+    return parts;
     // saveCount: the saved state is in refs; a save changes them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [branch, editedOverrides, branchOverrides, saveCount]
-  );
+  }, [charts, branch, editedOverrides, branchOverrides, saveCount]);
+  const isDirty = dirtyParts.length > 0;
 
   useUnsavedChanges(isDirty);
 
@@ -453,7 +461,7 @@ const Detail = () => {
   }, [id, subscribeInstance]);
 
   /**
-   * Set the branch override of a chart in the page state. Save Changes stores
+   * Set the branch override of a chart in the page state. Save in the save bar stores
    * it. An empty branch or the instance branch removes the override.
    */
   const handleChartBranchChange = (chartId: string, newBranch: string) => {
@@ -475,14 +483,15 @@ const Detail = () => {
   const handleSave = async (): Promise<boolean> => {
     if (!id || !instance) return false;
     // "Save and deploy" also comes here, while the Save button is disabled.
-    // The button is at the top of the page, so the message shows there too.
     if (invalidOverrideMessage) {
       setError(null);
+      setSaveError(null);
       setSaveRefused(true);
       return false;
     }
     setSaving(true);
     setError(null);
+    setSaveError(null);
     const hadChanges = isDirty;
     // The chart of the override request that runs, for the error message.
     let savingChartId: string | undefined;
@@ -566,6 +575,7 @@ const Detail = () => {
         return next;
       });
       showSuccess('Changes saved successfully');
+      headingRef.current?.focus();
       if (hadChanges && DEPLOYED_STATUSES.has(instance.status)) setSavedPendingRedeploy(true);
       return true;
     } catch (err) {
@@ -574,7 +584,8 @@ const Detail = () => {
       const refusedChart = getApiErrorInfo(err).status === 400
         ? charts.find((c) => c.id === savingChartId)
         : undefined;
-      setError(await describeApiError(err, refusedChart
+      // The save bar stays while changes are unsaved, so the message shows there, next to Save.
+      setSaveError(await describeApiError(err, refusedChart
         ? `Failed to save the overrides of chart "${refusedChart.chart_name}"`
         : 'Failed to save changes'));
       return false;
@@ -582,6 +593,16 @@ const Detail = () => {
       setSaving(false);
       setSaveCount((n) => n + 1);
     }
+  };
+
+  const handleDiscard = () => {
+    setBranch(initialBranchRef.current);
+    setEditedOverrides({ ...initialOverridesRef.current });
+    setBranchOverrides({ ...initialBranchOverridesRef.current });
+    setSaveRefused(false);
+    setError(null);
+    setSaveError(null);
+    headingRef.current?.focus();
   };
 
   /**
@@ -1021,6 +1042,11 @@ const Detail = () => {
 
   if (!instance) return null;
 
+  // The label stays "Save" while saving: BottomBar keys its buttons by label, and a new key would drop the focus.
+  const saveAction = { label: 'Save', onClick: handleSave, disabled: saving || invalidOverrideMessage !== null };
+  const discardAction = { label: 'Discard', onClick: handleDiscard, disabled: saving };
+  const canDeployNow = canDeploy || canRedeploy;
+
   return (
     <Box>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -1034,7 +1060,7 @@ const Detail = () => {
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 1 }}>
-              <Typography variant="h4" component="h1">
+              <Typography variant="h4" component="h1" ref={headingRef} tabIndex={-1} sx={{ '&:focus': { outline: 'none' } }}>
                 {instance.name}
               </Typography>
               <FavoriteButton entityType="instance" entityId={instance.id} size="medium" />
@@ -1328,12 +1354,19 @@ const Detail = () => {
         <Button variant="outlined" onClick={() => navigate('/')}>
           Back to Dashboard
         </Button>
-        {canModify && (
-          <Button variant="contained" onClick={handleSave} disabled={saving || invalidOverrideMessage !== null}>
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
-        )}
       </Box>
+
+      {canModify && isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
+          warning={saveError ?? undefined}
+          actions={canDeployNow ? [discardAction, saveAction] : [discardAction]}
+          mainAction={canDeployNow
+            ? { label: 'Save and deploy', onClick: handleSaveAndDeploy, disabled: saving || deploying || rollingBack }
+            : saveAction}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteOpen}

@@ -175,8 +175,8 @@ test.describe('Per-chart branch overrides (UI)', () => {
     // The chip reflects the override immediately (local state).
     await expect(page.getByText(`Override: ${overrideBranch}`)).toBeVisible({ timeout: 10_000 });
 
-    // Save Changes persists it — confirm via the API.
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    // Save in the save bar persists it — confirm via the API.
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
     await expect
       .poll(
         async () => {
@@ -196,8 +196,8 @@ test.describe('Per-chart branch overrides (UI)', () => {
 
     await expect(page.getByText('Using instance branch')).toBeVisible({ timeout: 10_000 });
 
-    // Save Changes removes it — confirm via the API.
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    // Save in the save bar removes it — confirm via the API.
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
     await expect
       .poll(
         async () => (await listBranchOverrides(page.request, token, instId)).length,

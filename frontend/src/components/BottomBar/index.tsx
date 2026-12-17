@@ -11,6 +11,7 @@ const applyScrollPadding = () => {
 interface BarAction {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
 }
 
 interface BottomBarProps {
@@ -110,16 +111,16 @@ const BottomBar = ({ label, summary, warning, mainAction, actions = [] }: Bottom
             slotProps={{ list: { 'aria-labelledby': moreId } }}
           >
             {actions.map((a) => (
-              <MenuItem key={a.label} onClick={() => { setMenuAnchor(null); a.onClick(); }}>{a.label}</MenuItem>
+              <MenuItem key={a.label} disabled={a.disabled} onClick={() => { setMenuAnchor(null); a.onClick(); }}>{a.label}</MenuItem>
             ))}
           </Menu>
         </>
       )}
       {!phone && actions.map((a) => (
-        <Button key={a.label} variant="outlined" sx={outlinedSx} onClick={a.onClick}>{a.label}</Button>
+        <Button key={a.label} variant="outlined" sx={outlinedSx} disabled={a.disabled} onClick={a.onClick}>{a.label}</Button>
       ))}
       {mainAction && (
-        <Button variant="contained" disableElevation sx={mainSx} onClick={mainAction.onClick}>{mainAction.label}</Button>
+        <Button variant="contained" disableElevation sx={mainSx} disabled={mainAction.disabled} onClick={mainAction.onClick}>{mainAction.label}</Button>
       )}
     </Box>
   );

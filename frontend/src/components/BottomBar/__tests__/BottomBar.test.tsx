@@ -27,6 +27,25 @@ const phone = () => {
 describe('BottomBar', () => {
   afterEach(() => { vi.clearAllMocks(); vi.restoreAllMocks(); });
 
+  it('disables an action and its More menu item when disabled', async () => {
+    const off = [{ label: 'Discard', onClick: vi.fn(), disabled: true }];
+    const { unmount } = render(
+      <BottomBar label="Unsaved changes" summary="1 change" mainAction={{ ...save, disabled: true }} actions={off} />,
+    );
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
+    unmount();
+
+    const restore = phone();
+    try {
+      render(<BottomBar label="Unsaved changes" summary="1 change" actions={off} />);
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getByRole('menuitem', { name: 'Discard' })).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      restore();
+    }
+  });
+
   it('is a named region with the summary, the warning and every action, main action last', async () => {
     render(
       <BottomBar label="Unsaved changes" summary="3 changes" warning="Deploy restarts 2 pods" mainAction={save} actions={others} />,

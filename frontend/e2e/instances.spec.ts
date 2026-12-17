@@ -109,7 +109,8 @@ test.describe('Stack Instance Management', () => {
       timeout: 10_000,
     });
     await expect(page.getByText('Namespace:')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+    // The save bar shows only with unsaved changes (#755).
+    await expect(page.getByRole('region', { name: 'Page actions' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to Dashboard' })).toBeVisible();
     // Export, clone and delete are in the Actions menu.
     await page.getByRole('button', { name: 'Actions' }).click();

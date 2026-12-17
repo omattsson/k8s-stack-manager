@@ -170,6 +170,7 @@ test.describe('Per-chart value overrides (UI)', () => {
     await expect(page.getByRole('tab', { name: chartName })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Default Values')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Your Overrides')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible({ timeout: 10_000 });
+    // The save bar shows only with unsaved changes (#755).
+    await expect(page.getByRole('region', { name: 'Page actions' })).toHaveCount(0);
   });
 });
