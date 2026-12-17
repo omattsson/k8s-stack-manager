@@ -61,6 +61,7 @@ import { downloadBlob } from '../../utils/download';
 import ExtendTtlMenu from '../../components/ExtendTtlMenu';
 import { useBranding } from '../../context/BrandingContext';
 import { formatStopTime, hasFixedStopTime, stopTimeBounds, stopTimeError } from '../../utils/stopTime';
+import { formatDurationShort } from '../../utils/expiry';
 import { useInstanceActions, actionSecondaryText, ActionsIncompleteItem } from '../../components/InstanceActionsMenu';
 import { successfulDeploys, currentDeployLogId, defaultRollbackTarget } from '../../utils/deployHistory';
 import { mergeInstanceUpdate } from '../../utils/instanceState';
@@ -90,6 +91,8 @@ const Detail = () => {
   // Stop time in the TTL field: undefined (a preset), null (incomplete
   // input) or the ISO time. It starts with the saved fixed stop time.
   const [stopDraft, setStopDraft] = useState<string | null | undefined>(undefined);
+  // TTL preset picked in the TTL field and not yet saved.
+  const [ttlDraft, setTtlDraft] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   /** Set when an instance.deleted message for this instance arrives. */
   const [deletedRemotely, setDeletedRemotely] = useState(false);
@@ -182,6 +185,19 @@ const Detail = () => {
   const initialOverridesRef = useRef<Record<string, string>>({});
   const initialBranchRef = useRef('');
   const initialBranchOverridesRef = useRef<Record<string, string>>({});
+  // Show the saved fixed stop time in the TTL field after a load or a save.
+  const savedStopTime = hasFixedStopTime(instance) ? instance?.expires_at : undefined;
+  useEffect(() => {
+    setStopDraft(savedStopTime);
+  }, [savedStopTime]);
+
+  const { maxTtlDays, portForwardEnabled, execEnabled, streamApiKeysAllowed } = useBranding();
+  const stopDraftChanged = stopDraft !== undefined && stopDraft !== savedStopTime;
+  const stopDraftError = stopDraftChanged ? stopTimeError(stopDraft, stopTimeBounds(maxTtlDays)) : null;
+  // A preset restarts the expiry from the save; a stop time or No expiry does not.
+  const expiryDirty = stopDraftChanged || (stopDraft === undefined && ttlDraft !== undefined
+    && (hasFixedStopTime(instance) || ttlDraft !== (instance?.ttl_minutes ?? 0)));
+
   // Changes after each save, so isDirty compares with the saved state again.
   const [saveCount, setSaveCount] = useState(0);
   // What is unsaved, in the words of the save bar. A cleared editor equals no override, as handleSave sends it.
@@ -189,6 +205,7 @@ const Detail = () => {
     const overrideOf = (values: string | undefined) => (values?.trim() ? values : '');
     const parts: string[] = [];
     if (branch !== initialBranchRef.current) parts.push('branch');
+    if (expiryDirty) parts.push(stopDraftChanged ? 'stop time' : 'TTL');
     for (const chart of charts) {
       if (overrideOf(editedOverrides[chart.id]) !== overrideOf(initialOverridesRef.current[chart.id])) {
         parts.push(`${chart.chart_name} overrides`);
@@ -200,7 +217,7 @@ const Detail = () => {
     return parts;
     // saveCount: the saved state is in refs; a save changes them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [charts, branch, editedOverrides, branchOverrides, saveCount]);
+  }, [charts, branch, expiryDirty, stopDraftChanged, editedOverrides, branchOverrides, saveCount]);
   const isDirty = dirtyParts.length > 0;
 
   useUnsavedChanges(isDirty);
@@ -489,19 +506,29 @@ const Detail = () => {
       setSaveRefused(true);
       return false;
     }
+    // The bar shows the reason.
+    if (stopDraftError) return false;
     setSaving(true);
     setError(null);
     setSaveError(null);
-    const hadChanges = isDirty;
+    // The expiry is not part of the deployed values; dirtyParts has at most one expiry item.
+    const hadChanges = dirtyParts.length > (expiryDirty ? 1 : 0);
     // The chart of the override request that runs, for the error message.
     let savingChartId: string | undefined;
     try {
-      // Update branch if changed
-      if (branch !== instance.branch) {
-        const updated = await instanceService.update(id, { branch });
+      // One update for the branch and the expiry. ttl_minutes > 0 restarts
+      // the expiry from now and 0 clears it; expires_at sets a fixed stop time.
+      const submittedTtl = ttlDraft;
+      const changes: Partial<StackInstance> = {};
+      if (branch !== instance.branch) changes.branch = branch;
+      if (stopDraftChanged && stopDraft) changes.expires_at = stopDraft;
+      else if (expiryDirty && submittedTtl !== undefined) changes.ttl_minutes = submittedTtl;
+      if (Object.keys(changes).length > 0) {
+        const updated = await instanceService.update(id, changes);
         setInstance((prev) => mergeInstanceUpdate(prev, updated));
       }
       initialBranchRef.current = branch;
+      setTtlDraft((prev) => (prev === submittedTtl ? undefined : prev));
 
       // Save changed overrides. A cleared editor deletes an existing
       // override instead of storing an empty one. The saved state is
@@ -597,6 +624,8 @@ const Detail = () => {
 
   const handleDiscard = () => {
     setBranch(initialBranchRef.current);
+    setStopDraft(savedStopTime);
+    setTtlDraft(undefined);
     setEditedOverrides({ ...initialOverridesRef.current });
     setBranchOverrides({ ...initialBranchOverridesRef.current });
     setSaveRefused(false);
@@ -764,54 +793,6 @@ const Detail = () => {
       ));
     } catch (e) { console.error('Failed to refresh instance after rollback', e); }
     refreshDeployLogs();
-  };
-
-  // Show the saved fixed stop time in the TTL field after a load or a save.
-  const savedStopTime = hasFixedStopTime(instance) ? instance?.expires_at : undefined;
-  useEffect(() => {
-    setStopDraft(savedStopTime);
-  }, [savedStopTime]);
-
-  const { maxTtlDays, portForwardEnabled, execEnabled, streamApiKeysAllowed } = useBranding();
-  const stopDraftChanged = stopDraft !== undefined && stopDraft !== savedStopTime;
-  const stopDraftError = stopDraftChanged ? stopTimeError(stopDraft, stopTimeBounds(maxTtlDays)) : null;
-
-  const handleStopTimeSave = async () => {
-    if (!id || !stopDraft || stopDraftError) return;
-    setSaving(true);
-    setError(null);
-    try {
-      // A fixed stop time: ttl_minutes becomes 0, and a deploy keeps the time.
-      const updated = await instanceService.update(id, { expires_at: stopDraft });
-      setInstance((prev) => mergeInstanceUpdate(prev, updated));
-      showSuccess(`Stop time set: ${formatStopTime(updated.expires_at)}`);
-    } catch (err) {
-      setError(await describeApiError(err, 'Failed to set the stop time'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTtlChange = async (ttlMinutes: number) => {
-    if (!id || !instance) return;
-    // Back from an unsaved stop time to the current TTL: nothing to save
-    // (a PUT would restart the TTL).
-    if (!hasFixedStopTime(instance) && ttlMinutes === (instance.ttl_minutes ?? 0)) return;
-    setSaving(true);
-    setError(null);
-    try {
-      // The update is partial. ttl_minutes > 0 sets the TTL and restarts the
-      // expiry from now; 0 clears the expiry (also a fixed stop time).
-      const updated: StackInstance = await instanceService.update(id, { ttl_minutes: ttlMinutes });
-      // Keep the follow state if the response does not have it.
-      setInstance((prev) => mergeInstanceUpdate(prev, updated));
-      showSuccess('TTL updated');
-    } catch (err) {
-      setStopDraft(savedStopTime);
-      setError(await describeApiError(err, 'Failed to update TTL'));
-    } finally {
-      setSaving(false);
-    }
   };
 
   // Source repository of the first chart that has one. The first chart can
@@ -1043,7 +1024,11 @@ const Detail = () => {
   if (!instance) return null;
 
   // The label stays "Save" while saving: BottomBar keys its buttons by label, and a new key would drop the focus.
-  const saveAction = { label: 'Save', onClick: handleSave, disabled: saving || invalidOverrideMessage !== null };
+  const saveAction = { label: 'Save', onClick: handleSave, disabled: saving || invalidOverrideMessage !== null || stopDraftError !== null };
+  // A draft or stopped stack gets its expiry from the deploy, not from the save.
+  const restartWarning = expiryDirty && !stopDraftChanged && ttlDraft && DEPLOYED_STATUSES.has(instance.status)
+    ? `Saving restarts the expiry: the stack will stop ${formatDurationShort(ttlDraft)} from the save${countdown ? `, not in ${countdown.remaining}` : ''}.`
+    : undefined;
   const discardAction = { label: 'Discard', onClick: handleDiscard, disabled: saving };
   const canDeployNow = canDeploy || canRedeploy;
 
@@ -1224,24 +1209,13 @@ const Detail = () => {
         <Box sx={{ mt: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
             <TtlSelector
-              value={instance.ttl_minutes ?? 0}
-              onChange={handleTtlChange}
+              value={ttlDraft ?? instance.ttl_minutes ?? 0}
+              onChange={setTtlDraft}
               stopTime={stopDraft}
               onStopTimeChange={setStopDraft}
               acceptStopTime={savedStopTime}
               disabled={saving || !canModify}
             />
-            {stopDraftChanged && canModify && (
-              <Button
-                variant="contained"
-                size="small"
-                onClick={handleStopTimeSave}
-                disabled={saving || !stopDraft || stopDraftError !== null}
-                sx={{ mt: 0.5 }}
-              >
-                Save stop time
-              </Button>
-            )}
           </Box>
         </Box>
       </Paper>
@@ -1360,7 +1334,7 @@ const Detail = () => {
         <BottomBar
           label="Page actions"
           summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
-          warning={saveError ?? undefined}
+          warning={stopDraftError ?? saveError ?? restartWarning}
           actions={canDeployNow ? [discardAction, saveAction] : [discardAction]}
           mainAction={canDeployNow
             ? { label: 'Save and deploy', onClick: handleSaveAndDeploy, disabled: saving || deploying || rollingBack }

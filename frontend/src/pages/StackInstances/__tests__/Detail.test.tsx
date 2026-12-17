@@ -59,12 +59,24 @@ vi.mock('../../../hooks/useCountdown', () => ({
 }));
 
 vi.mock('../../../components/TtlSelector', () => ({
-  default: ({ value, onChange }: { value: number; onChange: (v: number) => void }) => (
-    <div data-testid="ttl-selector">
-      <span data-testid="ttl-value">{value}</span>
-      <button data-testid="ttl-change" onClick={() => onChange(240)}>Change TTL</button>
-    </div>
-  ),
+  // Like the real selector: a preset clears the stop time first.
+  default: ({ value, onChange, stopTime, onStopTimeChange }: {
+    value: number; onChange: (v: number) => void;
+    stopTime?: string | null; onStopTimeChange?: (v: string | null | undefined) => void;
+  }) => {
+    const preset = (minutes: number) => { onStopTimeChange?.(undefined); onChange(minutes); };
+    return (
+      <div data-testid="ttl-selector">
+        <span data-testid="ttl-value">{value}</span>
+        <span data-testid="ttl-stop">{stopTime ?? ''}</span>
+        <button data-testid="ttl-change" onClick={() => preset(240)}>Change TTL</button>
+        <button data-testid="ttl-60" onClick={() => preset(60)}>TTL 60</button>
+        <button data-testid="ttl-none" onClick={() => preset(0)}>No expiry</button>
+        <button data-testid="ttl-stop-valid" onClick={() => onStopTimeChange?.(new Date(Date.now() + 3 * 3600_000).toISOString())}>Later time</button>
+        <button data-testid="ttl-stop-past" onClick={() => onStopTimeChange?.('2020-01-01T00:00:00.000Z')}>Past time</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('../../../api/client', () => ({
@@ -1452,7 +1464,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByTestId('ttl-value')).toHaveTextContent('240');
   });
 
-  it('sets the TTL through update when TTL is changed', async () => {
+  it('sets the TTL through update when TTL is changed and saved', async () => {
     const user = userEvent.setup();
     (useCountdown as unknown as MockFn).mockReturnValue(null);
     const inst = setupMocks({ status: 'draft', ttl_minutes: 0 }, { deployLogReject: true });
@@ -1465,6 +1477,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByTestId('ttl-change'));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.update).toHaveBeenCalledWith('123', { ttl_minutes: 240 });
@@ -1853,9 +1866,10 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByTestId('ttl-change'));
+    await user.click(barSave());
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to update TTL')).toBeInTheDocument();
+      expect(screen.getByText('Failed to save changes')).toBeInTheDocument();
     });
   });
 
@@ -2377,10 +2391,11 @@ describe('StackInstances Detail', () => {
       {
         name: 'TTL',
         status: 'draft',
-        fallback: 'Failed to update TTL',
+        fallback: 'Failed to save changes',
         mock: () => instanceService.update as MockFn,
         act: async (user) => {
           await user.click(screen.getByTestId('ttl-change'));
+          await user.click(barSave());
         },
       },
     ];
@@ -3905,5 +3920,90 @@ describe('save bar (#755)', () => {
     await user.click(within(screen.getByTestId('deploy-preview-dialog')).getByRole('button', { name: 'Deploy' }));
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
     expect(within(bar()!).getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
+  });
+
+  describe('TTL and stop time (#755)', () => {
+    beforeEach(() => {
+      (useCountdown as unknown as MockFn).mockReturnValue({ remaining: '5h 12m', isWarning: false, isCritical: false, isExpired: false });
+    });
+    const save = () => within(bar()!).getByRole('button', { name: 'Save' });
+
+    it('does not call update for a TTL change until Save', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(instanceService.update).not.toHaveBeenCalled();
+      expect(bar()).toHaveTextContent('Unsaved changes: TTL');
+      expect(screen.getByTestId('ttl-value')).toHaveTextContent('240');
+    });
+
+    it('sends the branch and ttl_minutes in one update', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'feature/new-branch', ttl_minutes: 240 });
+      await user.click(screen.getAllByText('change-branch')[0]);
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Unsaved changes: branch, TTL');
+      await user.click(save());
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(instanceService.update).toHaveBeenCalledTimes(1);
+      expect(instanceService.update).toHaveBeenCalledWith('123', { branch: 'feature/new-branch', ttl_minutes: 240 });
+    });
+
+    it('sends expires_at, not ttl_minutes, for a stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      (instanceService.update as MockFn).mockImplementation(async (_id: string, body: { expires_at?: string }) => ({ ...mockInstance, ttl_minutes: 0, expires_at: body.expires_at }));
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).toHaveTextContent('Unsaved changes: stop time');
+      await user.click(save());
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      const body = (instanceService.update as MockFn).mock.calls[0][1];
+      expect(Object.keys(body)).toEqual(['expires_at']);
+      expect(screen.queryByRole('button', { name: 'Save stop time' })).not.toBeInTheDocument();
+    });
+
+    it('warns that a TTL preset restarts the expiry, not for No expiry or a stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Saving restarts the expiry: the stack will stop 4h 0m from the save, not in 5h 12m.');
+      await user.click(screen.getByTestId('ttl-none'));
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+    });
+
+    it('does not warn about a restart for a draft stack', async () => {
+      const user = await openPage({ status: 'draft', ttl_minutes: 60 });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Unsaved changes: TTL');
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+    });
+
+    it('Discard restores the saved TTL and stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+      expect(bar()).not.toBeInTheDocument();
+      expect(screen.getByTestId('ttl-value')).toHaveTextContent('60');
+      expect(screen.getByTestId('ttl-stop')).toBeEmptyDOMElement();
+    });
+
+    it('refuses Save and deploy with an invalid stop time and names the reason', async () => {
+      const user = await openPage({ status: 'running', ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-stop-past'));
+      expect(save()).toBeDisabled();
+      await user.click(within(bar()!).getByRole('button', { name: 'Save and deploy' }));
+      expect(instanceService.update).not.toHaveBeenCalled();
+      expect(bar()).toHaveTextContent('Choose a time after');
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).not.toHaveTextContent('Choose a time after');
+      expect(save()).toBeEnabled();
+    });
+
+    it('does not count picking the current TTL again as a change', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      await user.click(screen.getByTestId('ttl-60'));
+      expect(bar()).not.toBeInTheDocument();
+    });
   });
 });

@@ -131,8 +131,11 @@ test.describe('TTL stop time', () => {
     await page.getByRole('option', { name: 'Custom stop time' }).click();
     const stop = daysFromNowAt1030(2);
     await page.getByLabel('Stop at').fill(toLocalInput(stop));
-    await page.getByRole('button', { name: 'Save stop time' }).click();
-    await expect(page.getByText(/^Stop time set: /)).toBeVisible({ timeout: 10_000 });
+    const bar = page.getByRole('region', { name: 'Page actions' });
+    await expect(bar).toContainText('Unsaved changes: stop time');
+    await expect(bar).not.toContainText('Saving restarts the expiry');
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 10_000 });
 
     const inst = await getInstance(page.request, token, id);
     expect(inst.ttl_minutes ?? 0).toBe(0);
