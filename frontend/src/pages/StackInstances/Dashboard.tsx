@@ -50,6 +50,9 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import StatusChip from '../../components/StatusChip';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
+import InstanceQuickActions from './InstanceQuickActions';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import DeployPreviewDialog from '../../components/DeployPreviewDialog';
 import DashboardWidgets from './widgets/DashboardWidgets';
 import { instanceService, clusterService, favoriteService, templateService, teamService } from '../../api/client';
 import type { InstanceListFilter } from '../../api/client';
@@ -216,9 +219,14 @@ interface InstanceCardProps {
   k8sHealth?: K8sHealthStatus;
   onToggleSelect: (id: string) => void;
   onFavoriteChange: (id: string, favorited: boolean) => void;
+  canModify: boolean;
+  busy: boolean;
+  onDeploy: (instance: StackInstance) => void;
+  onStop: (instance: StackInstance) => void;
+  onExtended: (id: string, expiresAt: string) => void;
 }
 
-const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onFavoriteChange }: InstanceCardProps) => (
+const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onFavoriteChange, canModify, busy, onDeploy, onStop, onExtended }: InstanceCardProps) => (
   <Card
     sx={{
       height: '100%',
@@ -304,6 +312,7 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Tooltip>
       )}
+      {canModify && <InstanceQuickActions instance={instance} busy={busy} onDeploy={onDeploy} onStop={onStop} onExtended={onExtended} />}
     </CardContent>
   </Card>
 );
@@ -1010,6 +1019,30 @@ const Dashboard = () => {
     }
   }, [bulkAction, bulkDeletePlan, selectedIds, showSuccess, showError, refreshInstances]);
 
+  // The target outlives the open flag, so a closing dialog keeps its text.
+  const [deployTarget, setDeployTarget] = useState<StackInstance | null>(null);
+  const [deployOpen, setDeployOpen] = useState(false);
+  const [stopTarget, setStopTarget] = useState<StackInstance | null>(null);
+  const [stopOpen, setStopOpen] = useState(false);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const openDeploy = useCallback((inst: StackInstance) => { setDeployTarget(inst); setDeployOpen(true); }, []);
+  const openStop = useCallback((inst: StackInstance) => { setStopTarget(inst); setStopOpen(true); }, []);
+  const runQuickAction = useCallback(async (action: 'deploy' | 'stop', inst: StackInstance) => {
+    setBusyIds((prev) => new Set(prev).add(inst.id));
+    const done = () => setBusyIds((prev) => { const next = new Set(prev); next.delete(inst.id); return next; });
+    try {
+      await (action === 'deploy' ? instanceService.deploy(inst.id) : instanceService.stop(inst.id));
+      showSuccess(action === 'deploy' ? `Deployment started for ${inst.name}` : `Stop started for ${inst.name}`);
+    } catch (err) {
+      showError(await describeApiError(err, action === 'deploy' ? `Failed to start deployment of ${inst.name}` : `Failed to stop ${inst.name}`));
+      done();
+      return;
+    }
+    // Stay busy until the list shows the new status.
+    await refreshInstances();
+    done();
+  }, [showSuccess, showError, refreshInstances]);
+
   const handleBulkResultClose = useCallback(() => {
     setBulkResultOpen(false);
     setBulkResult(null);
@@ -1298,12 +1331,33 @@ const Dashboard = () => {
                   k8sHealth={instanceHealth[instance.id]}
                   onToggleSelect={toggleSelect}
                   onFavoriteChange={handleFavoriteChange}
+                  canModify={canModifyInstance(user, instance)}
+                  busy={busyIds.has(instance.id)}
+                  onDeploy={openDeploy}
+                  onStop={openStop}
+                  onExtended={handleExtended}
                 />
               </Grid>
             ))}
           </Grid>
         </Box>
       )}
+
+      <DeployPreviewDialog
+        open={deployOpen}
+        instanceId={deployTarget?.id ?? ''}
+        instanceName={deployTarget?.name ?? ''}
+        onConfirm={() => { if (deployTarget) void runQuickAction('deploy', deployTarget); setDeployOpen(false); }}
+        onClose={() => setDeployOpen(false)}
+      />
+      <ConfirmDialog
+        open={stopOpen}
+        title={`Stop ${stopTarget?.name ?? ''}?`}
+        message="This uninstalls all Helm releases of the instance. The namespace stays. You can deploy the instance again later."
+        onConfirm={() => { if (stopTarget) void runQuickAction('stop', stopTarget); setStopOpen(false); }}
+        onCancel={() => setStopOpen(false)}
+        confirmText="Stop"
+      />
 
       {/* Bulk Confirm Dialog */}
       <Dialog open={bulkConfirmOpen} onClose={handleBulkConfirmCancel} maxWidth="sm" fullWidth>
