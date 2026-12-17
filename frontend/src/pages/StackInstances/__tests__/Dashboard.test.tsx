@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within, act } from '@testing-library/react';
+import { render, screen, waitFor, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import Dashboard from '../Dashboard';
@@ -1045,84 +1045,138 @@ describe('Dashboard', () => {
     });
   });
 
-  describe('Dashboard Widgets', () => {
-    it('renders cluster health widget from dashboard API', async () => {
+  describe('Dashboard summary row (#754)', () => {
+    type Overview = { clusters?: unknown[]; recent_deployments?: unknown[] };
+    const overview = async (o: Overview = {}) => {
       const { dashboardService } = await import('../../../api/client');
       (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [
-          { id: 'c1', name: 'prod', health_status: 'healthy' },
-          { id: 'c2', name: 'staging', health_status: 'degraded' },
-          { id: 'c3', name: 'dev', health_status: 'unreachable' },
-        ],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
+        clusters: [], recent_deployments: [], expiring_soon: [], failing_instances: [], ...o,
       });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance(),
-      ]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Cluster Health')).toBeInTheDocument();
-      });
-      expect(screen.getByText('prod')).toBeInTheDocument();
-      expect(screen.getByText('staging')).toBeInTheDocument();
-      expect(screen.getByText('dev')).toBeInTheDocument();
+      return dashboardService;
+    };
+    const renderPage = () => render(
+      <MemoryRouter>
+        <NotificationProvider>
+          <Dashboard />
+        </NotificationProvider>
+      </MemoryRouter>
+    );
+    const pill = (name: RegExp) => screen.findByRole('button', { name });
+    const soon = () => new Date(Date.now() + 30 * 60_000).toISOString();
+
+    it('counts unreachable clusters and shows all clusters in the panel', async () => {
+      const user = userEvent.setup();
+      await overview({ clusters: [
+        { id: 'c1', name: 'prod', health_status: 'healthy' },
+        { id: 'c2', name: 'staging', health_status: 'degraded' },
+        { id: 'c3', name: 'dev', health_status: 'unreachable' },
+      ] });
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      await user.click(await pill(/^1 cluster down/));
+      const panel = screen.getByRole('region', { name: 'Cluster Health' });
+      for (const name of ['prod', 'staging', 'dev']) expect(within(panel).getByText(name)).toBeInTheDocument();
     });
 
-    it('renders empty state when no clusters', async () => {
-      const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance(),
-      ]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Cluster Health')).toBeInTheDocument();
-      });
-      await waitFor(() => {
-        expect(screen.getByText('No clusters registered.')).toBeInTheDocument();
-      });
+    it('shows the empty cluster state', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      await user.click(await pill(/^0 clusters down/));
+      expect(screen.getByText('No clusters registered.')).toBeInTheDocument();
     });
 
     it('formats cluster capacity in cores and binary units', async () => {
-      const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [{
-          id: 'c1', name: 'prod', health_status: 'healthy', node_count: 3, ready_node_count: 3,
-          allocatable_cpu: '191000m', total_cpu: '192000m', allocatable_memory: '740.8Gi', total_memory: '741.1Gi',
-        }],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
+      const user = userEvent.setup();
+      await overview({ clusters: [{
+        id: 'c1', name: 'prod', health_status: 'healthy', node_count: 3, ready_node_count: 3,
+        allocatable_cpu: '191000m', total_cpu: '192000m', allocatable_memory: '740.8Gi', total_memory: '741.1Gi',
+      }] });
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      expect(await screen.findByText('CPU: 191 allocatable / 192 cores')).toBeInTheDocument();
+      renderPage();
+      await user.click(await pill(/clusters? down/));
+      expect(screen.getByText('CPU: 191 allocatable / 192 cores')).toBeInTheDocument();
       expect(screen.getByText('Memory: 741 GiB allocatable / 741 GiB')).toBeInTheDocument();
+    });
+
+    it('hides the cluster pill for role user', async () => {
+      authState.user = { id: '2', username: 'alice', role: 'user', display_name: 'Alice' };
+      await overview({ clusters: [{ id: 'c1', name: 'prod', health_status: '' }] });
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      expect(await pill(/^0 recent deploys/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /clusters? down/ })).not.toBeInTheDocument();
+      expect(screen.queryByText('unknown')).not.toBeInTheDocument();
+    });
+
+    it('hides the failing and expiring pills at 0', async () => {
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      expect(await pill(/^0 recent deploys/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /failing/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /expiring/ })).not.toBeInTheDocument();
+    });
+
+    it('opens one panel at a time', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error', error_message: 'boom' }),
+        mockInstance({ id: 'e1', name: 'Short', expires_at: soon() }),
+      ]);
+      renderPage();
+      const failing = await pill(/^1 failing/);
+      const expiring = screen.getByRole('button', { name: /^1 expiring within 1 h/ });
+      expect(failing).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(failing);
+      expect(failing).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('region', { name: 'Failing Instances' })).toBeInTheDocument();
+
+      await user.click(expiring);
+      expect(failing).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Expiring Soon' })).toBeInTheDocument();
+
+      await user.click(expiring);
+      expect(screen.queryByRole('region', { name: 'Expiring Soon' })).not.toBeInTheDocument();
+    });
+
+    it('keeps a panel closed when its pill comes back', async () => {
+      const user = userEvent.setup();
+      await overview();
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error', error_message: 'boom' }),
+      ]);
+      renderPage();
+      await user.click(await pill(/^1 failing/));
+      act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'f1', status: 'running' } }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: /failing/ })).not.toBeInTheDocument());
+      act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'f1', status: 'error', error_message: 'again' } }));
+      expect(await pill(/^1 failing/)).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+    });
+
+    it('names only recent deploys in the error caption for role user', async () => {
+      authState.user = { id: '2', username: 'alice', role: 'user', display_name: 'Alice' };
+      const { dashboardService } = await import('../../../api/client');
+      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
+      renderPage();
+      expect(await screen.findByText('Recent deploys did not load.')).toBeInTheDocument();
+    });
+
+    it('keeps the failing pill when the dashboard API fails', async () => {
+      const { dashboardService } = await import('../../../api/client');
+      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'f1', name: 'Broken', status: 'error' }),
+      ]);
+      renderPage();
+      expect(await pill(/^1 failing/)).toBeInTheDocument();
+      expect(await screen.findByText(/Cluster health and recent deploys did not load/)).toBeInTheDocument();
     });
 
     describe('failing and expiring follow the scope (#754)', () => {
@@ -1134,6 +1188,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       const region = (name: string) => screen.getByRole('region', { name });
+      const openPill = async (name: RegExp) => fireEvent.click(await screen.findByRole('button', { name }));
       const serverLists = async () => {
         const { dashboardService } = await import('../../../api/client');
         (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -1150,7 +1205,8 @@ describe('Dashboard', () => {
           ? [mockInstance({ id: 'm1', name: 'My Broken', status: 'error', error_message: 'my error' })]
           : []));
         renderMine();
-        await waitFor(() => expect(within(region('Failing Instances')).getByText(/my error/)).toBeInTheDocument());
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/my error/)).toBeInTheDocument();
         expect(screen.queryByText(/their error/)).not.toBeInTheDocument();
       });
 
@@ -1160,7 +1216,8 @@ describe('Dashboard', () => {
         renderMine();
         await screen.findAllByText('My Stack');
         act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error', error_message: 'pull failed' } }));
-        await waitFor(() => expect(within(region('Failing Instances')).getByText(/pull failed/)).toBeInTheDocument());
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/pull failed/)).toBeInTheDocument();
       });
 
       it('a live failure shows the new time and drops the old error text', async () => {
@@ -1171,7 +1228,8 @@ describe('Dashboard', () => {
         renderMine();
         await screen.findAllByText('My Stack');
         act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error' } }));
-        await waitFor(() => expect(within(region('Failing Instances')).getByText(/Unknown error — just now/)).toBeInTheDocument());
+        await openPill(/^1 failing/);
+        expect(within(region('Failing Instances')).getByText(/Unknown error — just now/)).toBeInTheDocument();
         expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
       });
 
@@ -1185,38 +1243,16 @@ describe('Dashboard', () => {
         ]);
         (instanceService.extend as ReturnType<typeof vi.fn>).mockResolvedValue(mockInstance({ id: 'm1', name: 'Short Stack', expires_at: later }));
         renderMine();
-        const expiring = await waitFor(() => {
-          const r = region('Expiring Soon');
-          expect(within(r).getByText('Short Stack')).toBeInTheDocument();
-          return r;
-        });
+        await openPill(/^1 expiring within 1 h/);
+        const expiring = region('Expiring Soon');
+        expect(within(expiring).getByText('Short Stack')).toBeInTheDocument();
         await user.click(within(expiring).getByRole('button', { name: /Extend TTL/ }));
         await user.click(await screen.findByRole('menuitem', { name: '+4 h' }));
-        await waitFor(() => expect(within(region('Expiring Soon')).queryByText('Short Stack')).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByRole('region', { name: 'Expiring Soon' })).not.toBeInTheDocument());
+        expect(screen.queryByRole('button', { name: /expiring/ })).not.toBeInTheDocument();
       });
     });
 
-    it('hides the cluster health widget for role user', async () => {
-      authState.user = { id: '2', username: 'alice', role: 'user', display_name: 'Alice' };
-      const { dashboardService } = await import('../../../api/client');
-      (dashboardService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({
-        clusters: [{ id: 'c1', name: 'prod', health_status: '' }],
-        recent_deployments: [],
-        expiring_soon: [],
-        failing_instances: [],
-      });
-      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([mockInstance()]);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <Dashboard />
-          </NotificationProvider>
-        </MemoryRouter>
-      );
-      expect(await screen.findByText('Recent Deployments')).toBeInTheDocument();
-      expect(screen.queryByText('Cluster Health')).not.toBeInTheDocument();
-      expect(screen.queryByText('unknown')).not.toBeInTheDocument();
-    });
   });
 
   describe('Filtering and Search', () => {
