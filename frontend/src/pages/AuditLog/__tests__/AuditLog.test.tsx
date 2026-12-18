@@ -12,9 +12,10 @@ vi.mock('../../../api/client', () => ({
   },
 }));
 
+const authState = { role: 'admin' };
 vi.mock('../../../context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: '1', username: 'admin', role: 'admin', display_name: 'Admin' },
+    user: { id: '1', username: 'admin', role: authState.role, display_name: 'Admin' },
     isAuthenticated: true,
     isLoading: false,
     login: vi.fn(),
@@ -38,6 +39,22 @@ describe('Audit Log Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.useRealTimers();
+    authState.role = 'admin';
+  });
+
+  it('shows the page header with its purpose', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    render(<MemoryRouter><AuditLog /></MemoryRouter>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Audit log' })).toBeInTheDocument();
+    expect(screen.getByText('Every change made through the UI, the API and stackctl.')).toBeInTheDocument();
+  });
+
+  it('shows no export buttons to a devops user', async () => {
+    authState.role = 'devops';
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    render(<MemoryRouter><AuditLog /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /export/i })).not.toBeInTheDocument();
   });
 
   it('shows loading spinner initially', () => {
@@ -149,6 +166,9 @@ describe('Audit Log Page', () => {
 
     // Pagination should be rendered
     expect(screen.getByRole('combobox', { name: /rows per page/i })).toBeInTheDocument();
+    expect(screen.getByText('1 to 25 of 50')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
   it('applies quick date chip filter', async () => {
@@ -220,8 +240,7 @@ describe('Audit Log Page', () => {
 
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
-    await user.click(screen.getByRole('button', { name: /export/i }));
-    await user.click(screen.getByText('Export as CSV'));
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() => {
       expect(auditService.export).toHaveBeenCalledWith(
@@ -249,8 +268,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /export/i }));
-    await user.click(screen.getByText('Export as CSV'));
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Failed to export audit logs (HTTP 400: Invalid start_date format (use YYYY-MM-DD or RFC3339))',
@@ -270,10 +288,11 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByRole('button', { name: /export/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export JSON' })).toBeInTheDocument();
   });
 
-  it('exports as JSON when clicking export menu item', async () => {
+  it('exports as JSON with the Export JSON button', async () => {
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
     (auditService.export as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
     const user = userEvent.setup();
@@ -288,8 +307,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /export/i }));
-    await user.click(screen.getByText('Export as JSON'));
+    await user.click(screen.getByRole('button', { name: 'Export JSON' }));
 
     await waitFor(() => {
       expect(auditService.export).toHaveBeenCalledWith(expect.any(Object), 'json');
@@ -386,8 +404,7 @@ describe('Audit Log Page', () => {
     });
 
     await user.type(screen.getByLabelText('Entity ID'), 'inst-1');
-    await user.click(screen.getByRole('button', { name: /export/i }));
-    await user.click(screen.getByText('Export as CSV'));
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() => {
       expect(auditService.export).toHaveBeenCalledWith(

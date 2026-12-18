@@ -18,7 +18,7 @@ test.describe('Audit Log', () => {
 
   test('audit log page loads with heading and table', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
     // Table headers should be visible
@@ -35,7 +35,7 @@ test.describe('Audit Log', () => {
 
     // Navigate to audit log
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -53,7 +53,7 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -76,7 +76,7 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -93,7 +93,7 @@ test.describe('Audit Log', () => {
 
   test('filter audit log by username', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForLoadState('domcontentloaded');
@@ -112,7 +112,7 @@ test.describe('Audit Log', () => {
 
   test('audit log pagination works', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -125,7 +125,7 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -150,7 +150,7 @@ test.describe('Audit Log', () => {
   test('a sign-in shows as a login entry, filtered by username (#784)', async ({ page }) => {
     const devops = await loginAsDevops(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
     await page.getByLabel('Username').fill(devops);
     await page.getByLabel('Action').click();
@@ -186,7 +186,7 @@ test.describe('Audit Log', () => {
   test('a row expands to its request context (#785)', async ({ page }) => {
     await loginAsDevops(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login', exact: true }).click();
     await page.getByRole('button', { name: 'Filter' }).click();

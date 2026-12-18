@@ -213,7 +213,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   test('sticky header: the audit log does not cover a focused row link', async ({ page }) => {
     await checkPage(page, 'light', {
       path: '/audit-log',
-      heading: 'Audit Log',
+      heading: 'Audit log',
       before: (p) => p.route(/\/api\/v1\/audit-logs(\?.*)?$/, (route) => route.fulfill({
         json: {
           data: Array.from({ length: 40 }, (_, i): AuditLog => ({

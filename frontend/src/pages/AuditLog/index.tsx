@@ -14,16 +14,15 @@ import {
   MenuItem,
   Button,
   TablePagination,
-  Menu,
-  ListItemText,
   Chip,
 } from '@mui/material';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import { auditService } from '../../api/client';
 import type { AuditLog as AuditLogType } from '../../types';
 import AuditEntryRow from '../../components/AuditHistory/AuditEntryRow';
 import { useAuth } from '../../context/AuthContext';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
+import PagerActions from '../../components/PagerActions';
 import { scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
 import { describeApiError } from '../../utils/apiError';
 import { localDateString, localDayBoundary, localDaysAgo } from '../../utils/localDates';
@@ -66,7 +65,6 @@ const AuditLog = () => {
   const [entityID, setEntityID] = useState('');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
-  const [exportAnchor, setExportAnchor] = useState<null | HTMLElement>(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -105,7 +103,6 @@ const AuditLog = () => {
   };
 
   const handleExport = async (format: 'csv' | 'json') => {
-    setExportAnchor(null);
     try {
       const filters: Record<string, string> = {};
       if (entityType !== 'All') filters.entity_type = entityType;
@@ -122,9 +119,16 @@ const AuditLog = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Audit Log
-      </Typography>
+      <PageHeader
+        title="Audit log"
+        description="Every change made through the UI, the API and stackctl."
+        actions={user?.role === 'admin' && (
+          <>
+            <Button variant="outlined" onClick={() => handleExport('csv')}>Export CSV</Button>
+            <Button variant="outlined" onClick={() => handleExport('json')}>Export JSON</Button>
+          </>
+        )}
+      />
 
       <Paper sx={{ p: 2, mb: 3 }}>
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -187,29 +191,6 @@ const AuditLog = () => {
           <Button variant="outlined" onClick={handleFilter}>
             Filter
           </Button>
-          {user?.role === 'admin' && (
-            <>
-              <Button
-                variant="outlined"
-                startIcon={<FileDownloadIcon />}
-                onClick={(e) => setExportAnchor(e.currentTarget)}
-              >
-                Export
-              </Button>
-              <Menu
-                anchorEl={exportAnchor}
-                open={Boolean(exportAnchor)}
-                onClose={() => setExportAnchor(null)}
-              >
-                <MenuItem onClick={() => handleExport('json')}>
-                  <ListItemText>Export as JSON</ListItemText>
-                </MenuItem>
-                <MenuItem onClick={() => handleExport('csv')}>
-                  <ListItemText>Export as CSV</ListItemText>
-                </MenuItem>
-              </Menu>
-            </>
-          )}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary">Quick:</Typography>
@@ -294,6 +275,10 @@ const AuditLog = () => {
               setRowsPerPage(Number.parseInt(e.target.value, 10));
               setPage(0);
             }}
+            labelDisplayedRows={({ from, to, count }) => `${from} to ${to} of ${count}`}
+            ActionsComponent={PagerActions}
+            // The toolbar wraps, so the root needs no scroll that clips the focus ring of Next.
+            sx={{ overflow: 'visible', '& .MuiTablePagination-toolbar': { flexWrap: 'wrap' } }}
           />
         </Paper>
       )}

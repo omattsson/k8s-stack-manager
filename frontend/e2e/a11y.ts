@@ -1021,7 +1021,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     },
   },
   { name: 'compare, empty', spec: { path: '/stack-instances/compare', heading: 'Compare stacks' } },
-  { name: 'audit log', spec: { path: '/audit-log', heading: 'Audit Log' } },
+  { name: 'audit log', spec: { path: '/audit-log', heading: 'Audit log' } },
   { name: 'users', spec: { path: '/admin/users', heading: 'User Management' } },
   { name: 'teams', spec: { path: '/admin/teams', heading: 'Teams' } },
   {
