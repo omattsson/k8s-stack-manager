@@ -28,8 +28,9 @@ import TeamBadge from '../../components/TeamBadge';
 import { countChangedLines } from '../../utils/countChangedLines';
 
 const getTabLabel = (chart: CompareChartDiff): string => {
-  if (!chart.left_values && chart.right_values) return `${chart.chart_name} (right only)`;
-  if (chart.left_values && !chart.right_values) return `${chart.chart_name} (left only)`;
+  // null means the chart is not on that side; an empty string is a chart with no values.
+  if (chart.left_values == null) return `${chart.chart_name} (right only)`;
+  if (chart.right_values == null) return `${chart.chart_name} (left only)`;
   if (!chart.has_differences) return `${chart.chart_name} (no changes)`;
   const n = countChangedLines(chart.left_values ?? '', chart.right_values ?? '');
   return `${chart.chart_name} (${n} ${n === 1 ? 'change' : 'changes'})`;
@@ -54,6 +55,17 @@ const Picker = ({ label, instances, value, onChange }: PickerProps) => (
       value={value}
       onChange={(_e, v) => onChange(v?.id ?? null)}
       renderInput={(params) => <TextField {...params} label={label} size="small" />}
+      // Names are unique only with UNIQUE_INSTANCE_NAMES: key by id and show the namespace.
+      renderOption={({ key: _key, ...props }, option) => (
+        <Box component="li" key={option.id} {...props}>
+          <Box>
+            <Typography variant="body2">{optionLabel(option)}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {option.branch} · {option.namespace}
+            </Typography>
+          </Box>
+        </Box>
+      )}
       isOptionEqualToValue={(option, v) => option.id === v.id}
     />
     {value && (
@@ -151,8 +163,8 @@ const Compare = () => {
       />
 
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 3, alignItems: { xs: 'stretch', sm: 'flex-start' } }}>
-        <Picker label="Left" instances={instances} value={leftInstance} onChange={setLeftId} />
-        <Picker label="Right" instances={instances} value={rightInstance} onChange={setRightId} />
+        <Picker label="Left" instances={instances} value={leftInstance} onChange={(id) => { setLeftId(id); setResult(null); }} />
+        <Picker label="Right" instances={instances} value={rightInstance} onChange={(id) => { setRightId(id); setResult(null); }} />
         <Button
           variant="contained"
           startIcon={<CompareArrowsIcon />}
@@ -181,7 +193,7 @@ const Compare = () => {
 
       {result && charts.length === 0 && <Alert severity="info">No charts found for comparison.</Alert>}
 
-      {activeChart && (
+      {result && activeChart && (
         <Box>
           <Tabs
             value={activeTab}
@@ -220,8 +232,8 @@ const Compare = () => {
                 oldValue={activeChart.left_values ?? ''}
                 newValue={activeChart.right_values ?? ''}
                 splitView={false}
-                leftTitle={result?.left.name}
-                rightTitle={result?.right.name}
+                // One column draws only leftTitle.
+                leftTitle={`Left: ${result.left.name} · Right: ${result.right.name}`}
                 showDiffOnly={!showUnchanged}
                 extraLinesSurroundingDiff={0}
               />

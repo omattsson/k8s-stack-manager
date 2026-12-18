@@ -141,6 +141,18 @@ describe('Compare', () => {
     expect(screen.getByRole('button', { name: 'Compare' })).toBeInTheDocument();
   });
 
+  it('tells apart two stacks with the same name and owner', async () => {
+    const user = userEvent.setup({ delay: null });
+    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+      mockInstances[0],
+      { ...mockInstances[0], id: 'inst-9', branch: 'feature', namespace: 'stack-alpha-2' },
+    ]);
+    renderCompare();
+    await user.click(await screen.findByLabelText('Left'));
+    expect(await screen.findByRole('option', { name: /stack-alpha-2/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: /Instance Alpha \(admin\)/ })).toHaveLength(2);
+  });
+
   it('names each option with the stack and its owner', async () => {
     const user = userEvent.setup({ delay: null });
     renderCompare();
@@ -232,6 +244,30 @@ describe('Compare', () => {
       });
       open();
       expect(await screen.findByRole('tab', { name: 'one (1 change)' })).toBeInTheDocument();
+    });
+
+    it('counts a chart with empty values on one side as on both sides', async () => {
+      (instanceService.compareInstances as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockCompareResponse,
+        charts: [{ chart_name: 'blank', left_values: '', right_values: 'a: 1\n', has_differences: true }],
+      });
+      open();
+      expect(await screen.findByRole('tab', { name: 'blank (1 change)' })).toBeInTheDocument();
+    });
+
+    it('names both stacks above the one-column diff', async () => {
+      open();
+      expect(await screen.findByText('Left: Instance Alpha · Right: Instance Beta')).toBeInTheDocument();
+    });
+
+    it('drops the old result when a picker changes', async () => {
+      const user = userEvent.setup({ delay: null });
+      open();
+      await screen.findByTestId('diff-viewer');
+      await user.click(screen.getByLabelText('Left'));
+      await user.click(await screen.findByRole('option', { name: /Instance Beta/ }));
+      expect(screen.queryByTestId('diff-viewer')).not.toBeInTheDocument();
+      expect(screen.getByText('Pick two stacks to compare')).toBeInTheDocument();
     });
 
     it('selects the chart in the URL', async () => {
