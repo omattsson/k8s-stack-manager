@@ -21,7 +21,6 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import FileUploadIcon from '@mui/icons-material/FileUpload';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
-import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
 import SearchIcon from '@mui/icons-material/Search';
 import { definitionService, templateService, favoriteService } from '../../api/client';
 import FavoriteButton from '../../components/FavoriteButton';
@@ -225,16 +224,16 @@ const List = () => {
                         {new Date(def.created_at).toLocaleDateString()}
                       </TableCell>
                       <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                        <Tooltip title="Create instance from this definition">
-                          <IconButton
-                            size="small"
-                            color="primary"
-                            onClick={() => navigate(`/stack-instances/new?definition=${def.id}`)}
-                            aria-label={`Deploy ${def.name}`}
-                          >
-                            <RocketLaunchIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<AddIcon />}
+                          onClick={() => navigate(`/stack-instances/new?definition=${def.id}`)}
+                          aria-label={`Create stack from ${def.name}`}
+                          sx={{ whiteSpace: 'nowrap' }}
+                        >
+                          Create stack
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}

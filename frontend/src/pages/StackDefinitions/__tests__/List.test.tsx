@@ -204,7 +204,7 @@ describe('Stack Definitions List', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new');
   });
 
-  it('shows deploy button for each definition', async () => {
+  it('shows a labelled Create stack button for each definition', async () => {
     render(
       <MemoryRouter>
         <List />
@@ -213,8 +213,10 @@ describe('Stack Definitions List', () => {
     await waitFor(() => {
       expect(screen.getByText('My Stack')).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /deploy my stack/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /deploy api stack/i })).toBeInTheDocument();
+    // The visible text is part of the accessible name (WCAG 2.5.3).
+    const button = screen.getByRole('button', { name: 'Create stack from My Stack' });
+    expect(button).toHaveTextContent('Create stack');
+    expect(screen.getByRole('button', { name: 'Create stack from API Stack' })).toBeInTheDocument();
   });
 
   it('navigates to edit on row click', async () => {
@@ -231,7 +233,7 @@ describe('Stack Definitions List', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/1/edit');
   });
 
-  it('navigates to new instance from deploy button', async () => {
+  it('opens the create form from the Create stack button', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -241,7 +243,7 @@ describe('Stack Definitions List', () => {
     await waitFor(() => {
       expect(screen.getByText('My Stack')).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('button', { name: /deploy my stack/i }));
+    await user.click(screen.getByRole('button', { name: 'Create stack from My Stack' }));
     expect(mockNavigate).toHaveBeenCalledWith('/stack-instances/new?definition=1');
   });
 
