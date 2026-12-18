@@ -30,6 +30,16 @@ export function timeAgo(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString();
 }
 
+/** Splits rows into "Today" (the local day of `now`) and "Earlier", in the given order; drops empty groups. */
+export function groupByDay<T extends { created_at: string }>(rows: T[], now = new Date()): { label: 'Today' | 'Earlier'; rows: T[] }[] {
+  const today = now.toDateString();
+  const groups = [
+    { label: 'Today' as const, rows: rows.filter((r) => new Date(r.created_at).toDateString() === today) },
+    { label: 'Earlier' as const, rows: rows.filter((r) => new Date(r.created_at).toDateString() !== today) },
+  ];
+  return groups.filter((g) => g.rows.length > 0);
+}
+
 /**
  * Returns an MUI icon element appropriate for the notification type.
  */
