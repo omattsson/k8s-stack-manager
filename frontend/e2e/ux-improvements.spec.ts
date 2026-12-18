@@ -742,20 +742,19 @@ test.describe('Definitions Inline Deploy Button', () => {
     await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeVisible({ timeout: 10_000 });
   });
 
-  test('each definition row has a deploy (rocket) icon button', async ({ page }) => {
+  test('each definition row has a Create stack button', async ({ page }) => {
     await page.goto('/stack-definitions');
     await expect(page.getByText('My App')).toBeVisible({ timeout: 10_000 });
 
-    // Both definitions should have deploy buttons
-    await expect(page.getByRole('button', { name: /Deploy My App/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Deploy Backend Service/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create stack from My App', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create stack from Backend Service', exact: true })).toBeVisible();
   });
 
-  test('clicking deploy button opens the new instance form with the definition selected', async ({ page }) => {
+  test('clicking Create stack opens the new instance form with the definition selected', async ({ page }) => {
     await page.goto('/stack-definitions');
     await expect(page.getByText('My App')).toBeVisible({ timeout: 10_000 });
 
-    await page.getByRole('button', { name: /Deploy My App/ }).click();
+    await page.getByRole('button', { name: 'Create stack from My App', exact: true }).click();
 
     // Should navigate to new instance with definition query param
     await page.waitForURL(/\/stack-instances\/new\?definition=def-001/, { timeout: 10_000 });

@@ -157,7 +157,7 @@ func NewDefinitionHandlerWithVersions(
 // ListDefinitions godoc
 // @Summary     List stack definitions
 // @Description List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.
-// @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).
+// @Description owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists), chart_count (the number of charts; omitted when the count fails) and instance_count (the number of stack instances, including those being deleted; omitted when the count fails).
 // @Description The list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.
 // @Tags        stack-definitions
 // @Produce     json
@@ -201,7 +201,7 @@ func (h *DefinitionHandler) ListDefinitions(c *gin.Context) {
 	}
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, ptrs...)
 	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, ptrs...)
-	h.setDefinitionChartCounts(c.Request.Context(), defs)
+	h.setDefinitionCounts(c.Request.Context(), defs)
 
 	c.JSON(http.StatusOK, gin.H{
 		"data":     defs,
@@ -211,24 +211,36 @@ func (h *DefinitionHandler) ListDefinitions(c *gin.Context) {
 	})
 }
 
-// setDefinitionChartCounts sets ChartCount on each definition with one batch
-// query. On an error it logs and leaves the field out; the list still returns.
-func (h *DefinitionHandler) setDefinitionChartCounts(ctx context.Context, defs []models.StackDefinition) {
-	if len(defs) == 0 || h.chartRepo == nil {
+// setDefinitionCounts sets ChartCount and InstanceCount on each definition,
+// with one batch query each. On an error it logs and leaves that field out;
+// the list still returns.
+func (h *DefinitionHandler) setDefinitionCounts(ctx context.Context, defs []models.StackDefinition) {
+	if len(defs) == 0 {
 		return
 	}
 	ids := make([]string, len(defs))
 	for i := range defs {
 		ids[i] = defs[i].ID
 	}
-	counts, err := h.chartRepo.CountByDefinitionIDs(ctx, ids)
-	if err != nil {
-		logLookupError(ctx, "Failed to count charts for definition list", err)
-		return
+	if h.chartRepo != nil {
+		if counts, err := h.chartRepo.CountByDefinitionIDs(ctx, ids); err != nil {
+			logLookupError(ctx, "Failed to count charts for definition list", err)
+		} else {
+			for i := range defs {
+				n := counts[defs[i].ID]
+				defs[i].ChartCount = &n
+			}
+		}
 	}
-	for i := range defs {
-		n := counts[defs[i].ID]
-		defs[i].ChartCount = &n
+	if h.instanceRepo != nil {
+		if counts, err := h.instanceRepo.CountByDefinitionIDs(ctx, ids); err != nil {
+			logLookupError(ctx, "Failed to count instances for definition list", err)
+		} else {
+			for i := range defs {
+				n := counts[defs[i].ID]
+				defs[i].InstanceCount = &n
+			}
+		}
 	}
 }
 

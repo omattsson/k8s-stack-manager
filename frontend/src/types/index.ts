@@ -154,6 +154,8 @@ export interface StackDefinition {
   charts?: ChartConfig[];
   /** Number of charts; set by the paged list, which does not load the charts. */
   chart_count?: number;
+  /** Number of stack instances, including those being deleted; set by the paged list. */
+  instance_count?: number;
 }
 
 export interface ChartConfig {

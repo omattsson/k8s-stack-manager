@@ -3974,7 +3974,7 @@
         },
         "/api/v1/stack-definitions": {
             "get": {
-                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
+                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists), chart_count (the number of charts; omitted when the count fails) and instance_count (the number of stack instances, including those being deleted; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
                 "produces": [
                     "application/json"
                 ],
@@ -12336,6 +12336,11 @@
                 "id": {
                     "type": "string"
                 },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "type": "integer",
+                    "readOnly": true
+                },
                 "name": {
                     "type": "string"
                 },
@@ -13494,6 +13499,11 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "type": "integer",
+                    "readOnly": true
                 },
                 "name": {
                     "type": "string"
@@ -15379,6 +15389,11 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "type": "integer",
+                    "readOnly": true
                 },
                 "name": {
                     "type": "string"
