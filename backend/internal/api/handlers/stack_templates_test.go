@@ -657,6 +657,52 @@ func TestInstantiateTemplate(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
+	// Two charts, "db" required by the template (#829).
+	setupExclude := func(t *testing.T) (http.Handler, *MockStackDefinitionRepository) {
+		tmplRepo := NewMockStackTemplateRepository()
+		chartRepo := NewMockTemplateChartConfigRepository()
+		defRepo := NewMockStackDefinitionRepository()
+		seedTemplate(t, tmplRepo, "t1", "My Template", "owner-1", true)
+		require.NoError(t, chartRepo.Create(context.Background(), &models.TemplateChartConfig{
+			ID: "c1", StackTemplateID: "t1", ChartName: "my-service", DeployOrder: 1,
+		}))
+		require.NoError(t, chartRepo.Create(context.Background(), &models.TemplateChartConfig{
+			ID: "c2", StackTemplateID: "t1", ChartName: "db", DeployOrder: 2, Required: true,
+		}))
+		return setupTemplateRouter(tmplRepo, chartRepo, defRepo, NewMockChartConfigRepository(), "uid-1", "user"), defRepo
+	}
+	instantiate := func(router http.Handler, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodPost, "/api/v1/templates/t1/instantiate", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("excluded_charts leaves those charts out", func(t *testing.T) {
+		t.Parallel()
+		router, _ := setupExclude(t)
+		w := instantiate(router, `{"name":"my-def","excluded_charts":["my-service","not-in-release"]}`)
+
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var resp DefinitionWithChartsResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Len(t, resp.Charts, 1)
+		assert.Equal(t, "db", resp.Charts[0].ChartName)
+	})
+
+	t.Run("excluding a required chart returns 400 and creates nothing", func(t *testing.T) {
+		t.Parallel()
+		router, defRepo := setupExclude(t)
+		w := instantiate(router, `{"name":"my-def","excluded_charts":["db"]}`)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), `Chart \"db\" is required by the template`)
+		defs, err := defRepo.List(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, defs)
+	})
+
 	t.Run("missing name returns 400", func(t *testing.T) {
 		t.Parallel()
 		tmplRepo := NewMockStackTemplateRepository()

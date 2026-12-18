@@ -210,22 +210,36 @@ test.describe('Template Management', () => {
 
     // Navigate to Use Template
     await page.goto(`/templates/${templateId}/use`);
-    await expect(page.getByRole('heading', { level: 1, name: /Use Template/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /^Use / })).toBeVisible({
       timeout: 10_000,
     });
 
     const defName = uniqueName('def-from-tpl');
-    const nameField = page.getByLabel('Definition Name');
+    const nameField = page.getByLabel('Definition name');
     await nameField.clear();
     await nameField.fill(defName);
 
-    await page.getByRole('button', { name: 'Create Stack Definition' }).click();
+    await page.getByRole('button', { name: 'Create definition', exact: true }).click();
     // Redirects to definition edit
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
       timeout: 10_000,
     });
+  });
+
+  test('Use template: Create and add a stack opens New stack with the definition (#829)', async ({ page }) => {
+    const templateId = await createAndPublishTemplate(page, uniqueName('tpl-add-stack'));
+    await page.goto(`/templates/${templateId}/use`);
+    await expect(page.getByRole('heading', { level: 1, name: /^Use / })).toBeVisible({ timeout: 10_000 });
+    const defName = uniqueName('def-add-stack');
+    await page.getByLabel('Definition name').fill(defName);
+    const bar = page.getByRole('region', { name: 'Page actions' });
+    await expect(bar).toContainText(`Create definition “${defName}” with 1 chart`);
+
+    await bar.getByRole('button', { name: 'Create and add a stack' }).click();
+    await page.waitForURL(/\/stack-instances\/new\?definition=[^&]+$/, { timeout: 10_000 });
+    await expect(page.getByRole('combobox', { name: /Stack Definition/ })).toContainText(defName, { timeout: 10_000 });
   });
 
   test('gallery card shows the chart count and the card actions (#826)', async ({ page }) => {
@@ -426,7 +440,7 @@ test.describe('Template chart values validation (#756)', () => {
     expect(res.ok(), `publish failed: ${res.status()}`).toBe(true);
     if (seedSql) await runE2eSql(seedSql(templateId));
     await page.goto(`/templates/${templateId}/use`);
-    await expect(page.getByRole('button', { name: 'Create Stack Definition' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Create definition', exact: true })).toBeVisible({ timeout: 10_000 });
     definitionNames.push(`${name} - My Stack`);
   }
 
@@ -465,15 +479,15 @@ test.describe('Template chart values validation (#756)', () => {
 
   test('Use Template: an unquoted template blocks the save until it is quoted', async ({ page }) => {
     await openInstantiate(page, uniqueName('tpl-use-block'));
-    const save = page.getByRole('button', { name: 'Create Stack Definition' });
+    const save = page.getByRole('button', { name: 'Create definition', exact: true });
 
     await setYamlEditorText(page, 'Values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveText('Fix the YAML errors before you save.');
+    await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
 
     await setYamlEditorText(page, 'Values (YAML)', 'tag: "{{.Branch}}"');
     await expect(save).toBeEnabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
   });
 
   // The release is a stored snapshot, so the row is seeded in the e2e database.
@@ -482,13 +496,13 @@ test.describe('Template chart values validation (#756)', () => {
     await openInstantiate(page, uniqueName('tpl-use-stored'), (templateId) =>
       `UPDATE template_versions SET snapshot=REPLACE(snapshot,'replicaCount: 1\\\\n','tag: {{.Branch}}') WHERE template_id='${templateId}'`,
     );
-    const save = page.getByRole('button', { name: 'Create Stack Definition' });
+    const save = page.getByRole('button', { name: 'Create definition', exact: true });
     await expect(save).toBeEnabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
 
     await setYamlEditorText(page, 'Values (YAML)', 'tag: {{.Commit}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toBeVisible();
+    await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
 
     await setYamlEditorText(page, 'Values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeEnabled({ timeout: 10_000 });
@@ -498,11 +512,11 @@ test.describe('Template chart values validation (#756)', () => {
 
   test('Use Template: a duplicate key does not block the save and the API 400 shows on the form', async ({ page }) => {
     await openInstantiate(page, uniqueName('tpl-use-dup'));
-    const save = page.getByRole('button', { name: 'Create Stack Definition' });
+    const save = page.getByRole('button', { name: 'Create definition', exact: true });
 
     await setYamlEditorText(page, 'Values (YAML)', 'a: 1\na: 2');
     await expect(page.getByTestId('yaml-hint')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
     await expect(save).toBeEnabled();
 
     await save.click();

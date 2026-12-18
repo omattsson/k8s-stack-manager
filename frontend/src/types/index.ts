@@ -463,6 +463,8 @@ export interface InstantiateTemplateRequest {
   description: string;
   default_branch?: string;
   chart_overrides?: Record<string, string>;
+  /** Chart names to leave out. A required chart gives 400 (#829). */
+  excluded_charts?: string[];
   /** Omitted: the team of the template. '': no team. */
   team_id?: string;
 }

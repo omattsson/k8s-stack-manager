@@ -10088,7 +10088,7 @@ const docTemplate = `{
         },
         "/api/v1/templates/{id}/instantiate": {
             "post": {
-                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
+                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.\nexcluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10108,7 +10108,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Definition name, description and optional chart_overrides (default values per chart) and optional team_id",
+                        "description": "Definition name, description, optional chart_overrides (default values per chart), optional excluded_charts and optional team_id",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -13594,6 +13594,13 @@ const docTemplate = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "excluded_charts": {
+                    "description": "ExcludedCharts are chart names to leave out of the definition (#829).\nA required chart gives 400; names not in the release are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "name": {
                     "type": "string"

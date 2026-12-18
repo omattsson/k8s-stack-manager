@@ -1527,6 +1527,13 @@ definitions:
         type: object
       description:
         type: string
+      excluded_charts:
+        description: |-
+          ExcludedCharts are chart names to leave out of the definition (#829).
+          A required chart gives 400; names not in the release are ignored.
+        items:
+          type: string
+        type: array
       name:
         type: string
       team_id:
@@ -10226,14 +10233,15 @@ paths:
         Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
         A template that is not published, or has no snapshot, gives 409 "Template has no published version".
         chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
+        excluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.
       parameters:
       - description: Template ID
         in: path
         name: id
         required: true
         type: string
-      - description: Definition name, description and optional chart_overrides (default
-          values per chart) and optional team_id
+      - description: Definition name, description, optional chart_overrides (default
+          values per chart), optional excluded_charts and optional team_id
         in: body
         name: body
         required: true

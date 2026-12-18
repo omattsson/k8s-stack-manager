@@ -4,13 +4,10 @@ import {
   Box,
   Typography,
   TextField,
-  Button,
   Paper,
   Alert,
-  Chip,
   Switch,
   FormControlLabel,
-  Divider,
 } from '@mui/material';
 import { templateService } from '../../api/client';
 import { useTeams } from '../../hooks/useTeams';
@@ -18,6 +15,8 @@ import type { StackTemplate, TemplateChartConfig } from '../../types';
 import TeamSelect from '../../components/TeamSelect';
 import { defaultTeamId } from '../../utils/teamDefault';
 import YamlEditor from '../../components/YamlEditor';
+import PageHeader from '../../components/PageHeader';
+import BottomBar from '../../components/BottomBar';
 import { useEditorErrors, EDITOR_ERROR_HINT } from '../../hooks/useEditorErrors';
 import { describeApiError } from '../../utils/apiError';
 import LoadingState from '../../components/LoadingState';
@@ -112,7 +111,8 @@ const Instantiate = () => {
     );
   };
 
-  const handleInstantiate = async () => {
+  /** Create the definition, then open its edit page or, with `addStack`, New stack. */
+  const handleInstantiate = async (addStack = false) => {
     if (!id) return;
     setError(null);
     setSaving(true);
@@ -128,17 +128,19 @@ const Instantiate = () => {
           }
         });
 
+      const excluded = chartOverrides.filter((co) => !co.enabled).map((co) => co.chart.chart_name);
       const definition = await templateService.instantiate(id, {
         name: defName,
         description: defDescription,
         chart_overrides: Object.keys(overridesMap).length > 0 ? overridesMap : undefined,
+        ...(excluded.length > 0 ? { excluded_charts: excluded } : {}),
         ...(showTeam ? { team_id: teamValue } : {}),
       });
       // Track in recently used templates
       if (template) {
         trackRecentTemplate({ id: template.id, name: template.name });
       }
-      navigate(`/stack-definitions/${definition.id}/edit`);
+      navigate(addStack ? `/stack-instances/new?definition=${definition.id}` : `/stack-definitions/${definition.id}/edit`);
     } catch (err) {
       setError(isNoPublishedVersionError(err) ? NO_PUBLISHED_VERSION_MESSAGE : await describeApiError(err, 'Failed to instantiate template'));
     } finally {
@@ -160,11 +162,18 @@ const Instantiate = () => {
     return <Alert severity="error">{error}</Alert>;
   }
 
+  const name = template?.name ?? '';
+  const included = chartOverrides.filter((co) => co.enabled).length;
+  const quoted = defName.trim() ? ` “${defName.trim()}”` : '';
+  const createBlocked = saving || !defName.trim() || noRelease || hasEditorError;
+
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Use Template: {template?.name}
-      </Typography>
+      <PageHeader
+        title={`Use ${name}`}
+        description={`This creates a stack definition from ${template?.published_version ? `template v${template.published_version}` : 'the template'}. You then create stacks from the definition.`}
+        breadcrumbs={[{ label: 'Templates', to: '/templates' }, { label: name, to: `/templates/${id}` }, { label: `Use ${name}` }]}
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -175,22 +184,16 @@ const Instantiate = () => {
             : NO_PUBLISHED_VERSION_MESSAGE}
         </Alert>
       )}
-      {template?.published_version && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Creates a definition from version {template.published_version}.
-        </Typography>
-      )}
 
-      <Paper sx={{ p: 3, mb: 3 }}>
-        <Typography variant="h6" component="h2" gutterBottom>Stack Definition Details</Typography>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Paper component="section" aria-labelledby="definition-title" sx={{ p: 3, mb: 3 }}>
+        <Typography id="definition-title" variant="h6" component="h2" sx={{ mb: 2 }}>Definition</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
           <TextField
-            label="Definition Name"
+            label="Definition name"
             value={defName}
             onChange={(e) => setDefName(e.target.value)}
             onBlur={() => setTouched((prev) => ({ ...prev, defName: true }))}
             required
-            fullWidth
             error={touched.defName === true && !defName.trim()}
             helperText={touched.defName === true && !defName.trim() ? 'Definition name is required' : undefined}
           />
@@ -198,76 +201,75 @@ const Instantiate = () => {
             label="Description"
             value={defDescription}
             onChange={(e) => setDefDescription(e.target.value)}
-            fullWidth
             multiline
-            rows={2}
-            helperText={`${defDescription.length}/200`}
-            error={defDescription.length > 200}
-            slotProps={{ htmlInput: { maxLength: 200 } }}
+            maxRows={4}
           />
           {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
         </Box>
       </Paper>
 
-      <Typography variant="h5" component="h2" gutterBottom>
-        Charts
-      </Typography>
-
-      {chartOverrides.map((co, index) => (
-        <Paper key={co.chart.id || co.chart.chart_name} sx={{ p: 3, mb: 2, opacity: co.enabled ? 1 : 0.5 }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="h6" component="h3">{co.chart.chart_name}</Typography>
-              {co.chart.required && <Chip label="Required" color="primary" size="small" />}
-            </Box>
-            {!co.chart.required && (
+      {chartOverrides.map((co, index) => {
+        const titleId = `chart-${index}-title`;
+        const reasonId = `chart-${index}-required`;
+        return (
+          <Paper key={co.chart.id || co.chart.chart_name} component="section" aria-labelledby={titleId} sx={{ p: 3, mb: 2 }}>
+            <Typography id={titleId} variant="h6" component="h2" sx={{ mb: 1 }}>{index + 1}. {co.chart.chart_name}</Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: co.enabled ? 2 : 0 }}>
               <FormControlLabel
-                control={<Switch checked={co.enabled} onChange={() => toggleChart(index)} />}
+                control={(
+                  <Switch
+                    checked={co.enabled}
+                    disabled={co.chart.required}
+                    onChange={() => toggleChart(index)}
+                    slotProps={{ input: co.chart.required ? { 'aria-describedby': reasonId } : {} }}
+                  />
+                )}
                 label="Include"
               />
-            )}
-          </Box>
-
-          {co.enabled && (
-            <>
-              <YamlEditor
-                label="Values (YAML)"
-                value={co.values}
-                onChange={(val) => updateOverride(index, val)}
-                onValidationChange={(message) => reportEditor(`${index}:values`, message)}
-                height="250px"
-              />
-
-              {co.chart.locked_values && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <YamlEditor
-                    label="Locked Values"
-                    value={co.chart.locked_values}
-                    onChange={() => {}}
-                    readOnly
-                    height="150px"
-                  />
-                </>
+              {co.chart.required && (
+                <Typography id={reasonId} variant="body2" color="text.secondary">Required by the template</Typography>
               )}
-            </>
-          )}
-        </Paper>
-      ))}
+            </Box>
 
-      <Box sx={{ display: 'flex', gap: 2, mt: 2, justifyContent: 'flex-end' }}>
-        {hasEditorError && (
-          <Typography variant="body2" color="error" role="alert" data-testid="yaml-error-hint" sx={{ alignSelf: 'center' }}>
-            {EDITOR_ERROR_HINT}
-          </Typography>
-        )}
-        <Button variant="outlined" onClick={() => navigate(`/templates/${id}`)}>
-          Cancel
-        </Button>
-        <Button variant="contained" onClick={handleInstantiate} disabled={saving || !defName.trim() || noRelease || hasEditorError}>
-          {saving ? 'Creating...' : 'Create Stack Definition'}
-        </Button>
-      </Box>
+            {co.enabled && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: co.chart.locked_values ? 'repeat(2, minmax(0, 1fr))' : '1fr' }, gap: 2 }}>
+                <YamlEditor
+                  label="Values (YAML)"
+                  value={co.values}
+                  onChange={(val) => updateOverride(index, val)}
+                  onValidationChange={(message) => reportEditor(`${index}:values`, message)}
+                  height="250px"
+                />
+                {co.chart.locked_values && (
+                  <Box>
+                    <YamlEditor
+                      label="Locked values"
+                      value={co.chart.locked_values}
+                      onChange={() => {}}
+                      readOnly
+                      height="250px"
+                    />
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                      Set by the template. Stacks cannot change these.
+                    </Typography>
+                  </Box>
+                )}
+              </Box>
+            )}
+          </Paper>
+        );
+      })}
+
+      <BottomBar
+        label="Page actions"
+        summary={`Create definition${quoted} with ${included} ${included === 1 ? 'chart' : 'charts'}`}
+        warning={hasEditorError ? EDITOR_ERROR_HINT : undefined}
+        actions={[
+          { label: 'Cancel', onClick: () => navigate(`/templates/${id}`) },
+          { label: 'Create definition', onClick: () => handleInstantiate(), disabled: createBlocked },
+        ]}
+        mainAction={{ label: 'Create and add a stack', onClick: () => handleInstantiate(true), disabled: createBlocked }}
+      />
     </Box>
   );
 };
