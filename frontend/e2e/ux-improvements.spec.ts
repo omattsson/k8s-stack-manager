@@ -126,7 +126,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('three tabs are visible: Published, My Templates, All Drafts', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -194,13 +194,13 @@ test.describe('Template Gallery Tabs', () => {
       await checkbox.click();
 
       // Toolbar visible
-      await expect(page.getByRole('toolbar', { name: 'Bulk actions' })).toBeVisible({ timeout: 5_000 });
+      await expect(page.getByRole('region', { name: 'Bulk actions' })).toBeVisible({ timeout: 5_000 });
 
       // Switch tab
       await page.getByRole('tab', { name: 'Published' }).click();
 
       // Toolbar no longer visible
-      await expect(page.getByRole('toolbar', { name: 'Bulk actions' })).not.toBeVisible({ timeout: 5_000 });
+      await expect(page.getByRole('region', { name: 'Bulk actions' })).not.toBeVisible({ timeout: 5_000 });
     });
   });
 
@@ -211,7 +211,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('no tabs visible for regular user', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -224,7 +224,7 @@ test.describe('Template Gallery Tabs', () => {
       // We can't easily create a published template as a regular user,
       // so we just verify that no draft chip appears
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -302,7 +302,7 @@ test.describe('Bulk Template Operations', () => {
     await page.getByRole('checkbox', { name: 'Select all templates' }).click();
 
     // Bulk toolbar should appear
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
     await expect(toolbar.getByText('selected')).toBeVisible();
   });
@@ -316,7 +316,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
     await expect(toolbar.getByText('1 selected')).toBeVisible();
   });
@@ -330,7 +330,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -351,7 +351,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Publish/ }).click();
@@ -374,7 +374,7 @@ test.describe('Bulk Template Operations', () => {
     });
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Unpublish/ }).click();
@@ -393,7 +393,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -416,7 +416,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -439,7 +439,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: 'Clear Selection' }).click();
@@ -578,7 +578,7 @@ test.describe('Recently Used Section', () => {
 
   test('does NOT show "Recently Used" section when localStorage is empty', async ({ page }) => {
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
 

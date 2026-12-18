@@ -88,6 +88,8 @@ export interface StackTemplate {
   updated_at: string;
   charts?: TemplateChartConfig[];
   definition_count?: number;
+  /** Charts in the working copy. Set on list items only. */
+  chart_count?: number;
   owner_username?: string;
   /** ID of the team. Omitted when the entity has no team. */
   team_id?: string;

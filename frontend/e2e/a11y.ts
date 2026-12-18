@@ -994,7 +994,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
     },
   },
-  { name: 'templates', spec: { path: '/templates', heading: 'Template Gallery' } },
+  { name: 'templates', spec: { path: '/templates', heading: 'Templates' } },
   { name: 'template builder', spec: { path: '/templates/new', heading: 'Create Template' } },
   { name: 'template preview, draft', spec: { path: `/templates/${seed.templateId}`, heading: seed.templateName } },
   { name: 'template preview, published', spec: { path: `/templates/${seed.publishedTemplateId}`, heading: seed.publishedTemplateName } },

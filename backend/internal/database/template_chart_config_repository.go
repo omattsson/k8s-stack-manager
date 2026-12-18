@@ -59,6 +59,30 @@ func (r *GORMTemplateChartConfigRepository) ListByTemplate(ctx context.Context, 
 	return configs, nil
 }
 
+// CountByTemplateIDs returns the number of chart configs per template in one
+// grouped query. Templates without charts are not in the map.
+func (r *GORMTemplateChartConfigRepository) CountByTemplateIDs(ctx context.Context, templateIDs []string) (map[string]int, error) {
+	result := make(map[string]int, len(templateIDs))
+	if len(templateIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		StackTemplateID string
+		Count           int
+	}
+	if err := r.DB.WithContext(ctx).Model(&models.TemplateChartConfig{}).
+		Select("stack_template_id, COUNT(*) as count").
+		Where("stack_template_id IN ?", templateIDs).
+		Group("stack_template_id").
+		Find(&rows).Error; err != nil {
+		return nil, dberrors.NewDatabaseError("count_by_template_ids", err)
+	}
+	for _, row := range rows {
+		result[row.StackTemplateID] = row.Count
+	}
+	return result, nil
+}
+
 // FindByID returns a template chart config by its ID.
 func (r *GORMTemplateChartConfigRepository) FindByID(ctx context.Context, id string) (*models.TemplateChartConfig, error) {
 	return r.BaseRepository.FindByID(ctx, id)

@@ -460,23 +460,23 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'gallery: quick deploy',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.locator('.MuiCard-root').filter({ hasText: seed.publishedTemplateName }).getByRole('button', { name: 'Quick Deploy' }).click();
     },
   },
   {
     name: 'gallery: bulk delete',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
     },
   },
   {
     name: 'gallery: bulk result',
-    setup: () => adminPage('/templates', 'Template Gallery', {
+    setup: () => adminPage('/templates', 'Templates', {
       before: (p) => p.route(/\/api\/v1\/templates\/bulk\/delete$/, (route) => route.fulfill({
         json: { total: 2, succeeded: 1, failed: 1, results: [
           { template_id: seed.templateId, template_name: 'Worked', status: 'success' },
@@ -487,7 +487,7 @@ export const DIALOGS: DialogState[] = [
     open: async (page, dialog) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
       await dialog.getByRole('button', { name: /^(Confirm|Delete)/ }).click();
       await expect(dialog.getByText('Forced error')).toBeVisible();
     },

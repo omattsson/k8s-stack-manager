@@ -29,4 +29,5 @@ type TemplateChartConfigRepository interface {
 	Update(ctx context.Context, config *TemplateChartConfig) error
 	Delete(ctx context.Context, id string) error
 	ListByTemplate(ctx context.Context, templateID string) ([]TemplateChartConfig, error)
+	CountByTemplateIDs(ctx context.Context, templateIDs []string) (map[string]int, error)
 }
