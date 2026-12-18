@@ -241,6 +241,8 @@ describe('Templates Preview', () => {
     expect(within(second).queryByText('port: 80')).not.toBeInTheDocument();
     const toggle = within(second).getByRole('button', { name: 'Show values' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // No reference to an element that is not rendered.
+    expect(toggle).not.toHaveAttribute('aria-controls');
     await user.click(toggle);
     expect(within(second).getByRole('region', { name: 'Default values of backend' })).toHaveTextContent('port: 80');
     const hide = within(second).getByRole('button', { name: 'Hide values' });
@@ -506,6 +508,8 @@ describe('Templates Preview', () => {
     });
     expect(within(dialog).getByText('v1.0.0')).toBeInTheDocument();
     expect(within(dialog).getByText('Working copy')).toBeInTheDocument();
+    // The page already holds the versions.
+    expect(templateService.listVersions).toHaveBeenCalledTimes(1);
   });
 
   it('uses published_version_id for the diff without listing versions', async () => {

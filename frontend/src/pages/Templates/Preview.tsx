@@ -76,7 +76,7 @@ const ChartCard = ({ chart, position }: { chart: TemplateChartConfig; position: 
           {title}
         </Typography>
         {position > 1 && (
-          <Button size="small" aria-expanded={open} aria-controls={`${id}-values`} onClick={() => setOpen((o) => !o)}>
+          <Button size="small" aria-expanded={open} aria-controls={open ? `${id}-values` : undefined} onClick={() => setOpen((o) => !o)}>
             {open ? 'Hide values' : 'Show values'}
           </Button>
         )}
@@ -205,8 +205,8 @@ const Preview = () => {
     try {
       let releaseId = template.published_version_id ?? undefined;
       if (!releaseId) {
-        const versions = await templateService.listVersions(id);
-        releaseId = (versions.find((v) => v.version === template.published_version) ?? versions[0])?.id;
+        const list = versions ?? await templateService.listVersions(id);
+        releaseId = (list.find((v) => v.version === template.published_version) ?? list[0])?.id;
       }
       if (!releaseId) {
         setChangesError('No release found to compare with.');
