@@ -20,7 +20,9 @@ export const PageBreadcrumbs = ({ items }: { items: Crumb[] }) => (
   <Breadcrumbs aria-label="Breadcrumb" sx={{ mb: 1 }}>
     {items.map((c, i) =>
       c.to ? (
-        <MuiLink key={`${i}-${c.label}`} component={Link} to={c.to} underline="hover" color="inherit">{c.label}</MuiLink>
+        <MuiLink key={`${i}-${c.label}`} component={Link} to={c.to} underline="hover" color="inherit"
+          // 44 px targets below md (#824).
+          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, md: 'auto' }, minWidth: { xs: 44, md: 'auto' } }}>{c.label}</MuiLink>
       ) : (
         <Typography key={`${i}-${c.label}`} color="text.primary" aria-current="page">{c.label}</Typography>
       ),
