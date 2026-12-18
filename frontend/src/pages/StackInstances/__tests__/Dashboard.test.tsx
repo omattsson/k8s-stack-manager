@@ -1729,6 +1729,68 @@ describe('Dashboard', () => {
       expect(screen.queryByText('https://tools-db.example.com')).not.toBeInTheDocument();
     });
 
+    describe('status requests (#754)', () => {
+      const noUrl = { namespace: 'stack-r1', status: 'healthy', ingresses: [], charts: [], last_checked: '' };
+      const renderPair = () => {
+        (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+          mockInstance({ id: 'r1', name: 'No Url App', status: 'running', namespace: 'stack-r1' }),
+          mockInstance({ id: 's1', name: 'Other App', status: 'stopped', namespace: 'stack-s1' }),
+        ]);
+        render(
+          <MemoryRouter>
+            <NotificationProvider>
+              <Dashboard />
+            </NotificationProvider>
+          </MemoryRouter>,
+        );
+      };
+      const callsFor = (id: string) =>
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mock.calls.filter(([arg]) => arg === id).length;
+      // A status change of another stack changes the list without a reload.
+      const changeList = (status: string) =>
+        act(() => { broadcastWs({ type: 'deployment.status', payload: { instance_id: 's1', status } }); });
+
+      it('asks once for a running stack without a URL, also when the list changes', async () => {
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mockResolvedValue(noUrl);
+        renderPair();
+        await screen.findByRole('img', { name: 'Pod health: healthy' });
+        expect(callsFor('r1')).toBe(1);
+        changeList('stopping');
+        changeList('stopped');
+        await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+        expect(callsFor('r1')).toBe(1);
+      });
+
+      it('asks again after a failed request', async () => {
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+        renderPair();
+        await waitFor(() => expect(callsFor('r1')).toBe(1));
+        changeList('stopping');
+        await waitFor(() => expect(callsFor('r1')).toBe(2));
+      });
+
+      it('takes a late URL from the instance.status message', async () => {
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mockResolvedValue(noUrl);
+        renderPair();
+        await screen.findByRole('img', { name: 'Pod health: healthy' });
+        act(() => {
+          broadcastWs({
+            type: 'instance.status',
+            payload: { instance_id: 'r1', status: 'healthy', namespace_status: { ...noUrl, ingresses: [{ url: 'https://late.example.com' }] } },
+          });
+        });
+        expect(await screen.findByText('https://late.example.com')).toBeInTheDocument();
+      });
+
+      it('asks again when a deploy of the stack finishes', async () => {
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mockResolvedValue(noUrl);
+        renderPair();
+        await screen.findByRole('img', { name: 'Pod health: healthy' });
+        act(() => { broadcastWs({ type: 'deployment.status', payload: { instance_id: 'r1', status: 'running' } }); });
+        await waitFor(() => expect(callsFor('r1')).toBe(2));
+      });
+    });
+
     it('fetches the URL again and reloads the list when a deploy finishes', async () => {
       const listAll = instanceService.listAll as ReturnType<typeof vi.fn>;
       const getStatus = instanceService.getStatus as ReturnType<typeof vi.fn>;
