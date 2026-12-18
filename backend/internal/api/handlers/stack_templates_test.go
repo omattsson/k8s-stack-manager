@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -762,7 +763,7 @@ func TestCloneTemplate(t *testing.T) {
 
 // TestListTemplates_ChartCount checks chart_count on the template list (#826):
 // one batch count, 0 for a template without charts, and a failed count keeps
-// the list.
+// the list without chart_count (-1 below).
 func TestListTemplates_ChartCount(t *testing.T) {
 	t.Parallel()
 
@@ -772,7 +773,7 @@ func TestListTemplates_ChartCount(t *testing.T) {
 		want     map[string]int
 	}{
 		{name: "counts per template", want: map[string]int{"t1": 2, "t2": 0}},
-		{name: "failed count keeps the list", countErr: fmt.Errorf("db down"), want: map[string]int{"t1": 0, "t2": 0}},
+		{name: "failed count keeps the list", countErr: fmt.Errorf("db down"), want: map[string]int{"t1": -1, "t2": -1}},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -802,8 +803,12 @@ func TestListTemplates_ChartCount(t *testing.T) {
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 			got := map[string]int{}
 			for _, item := range resp.Data {
-				got[item.ID] = item.ChartCount
+				got[item.ID] = -1
+				if item.ChartCount != nil {
+					got[item.ID] = *item.ChartCount
+				}
 			}
+			assert.Equal(t, tt.countErr == nil, strings.Contains(w.Body.String(), `"chart_count"`))
 			assert.Equal(t, tt.want, got)
 		})
 	}

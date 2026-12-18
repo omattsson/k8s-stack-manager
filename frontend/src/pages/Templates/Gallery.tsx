@@ -190,6 +190,8 @@ const Gallery = () => {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The Filters button is gone on a wide screen: close its dialog, so it does not reopen later.
+  if (!phone && filtersOpen) setFiltersOpen(false);
 
   // Bulk operation state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -420,12 +422,12 @@ const Gallery = () => {
         />
         {phone ? (
           <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
-            Filters
+            {category === 'All' ? 'Filters' : `Filters: ${category}`}
           </Button>
         ) : categoryGroup()}
       </Box>
 
-      <Dialog open={phone && filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth aria-labelledby="template-filters-title">
+      <Dialog open={filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth aria-labelledby="template-filters-title">
         <DialogTitle id="template-filters-title">Filters</DialogTitle>
         <DialogContent>{categoryGroup(true)}</DialogContent>
         <DialogActions>

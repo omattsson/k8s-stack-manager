@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Gallery, { describeBulkDeleteError } from '../Gallery';
@@ -771,6 +771,37 @@ describe('Template Gallery', () => {
       expect(within(bar).getByRole('button', { name: 'Clear selection' })).toBeDisabled();
     });
 
+    it('closes the Filters dialog when the screen grows past the phone width', async () => {
+      const original = window.matchMedia;
+      let wide = false;
+      const listeners = new Set<() => void>();
+      window.matchMedia = ((query: string) => ({
+        get matches() { return query.includes('max-width') ? !wide : wide; },
+        media: query,
+        onchange: null,
+        addListener: (l: () => void) => listeners.add(l),
+        removeListener: (l: () => void) => listeners.delete(l),
+        addEventListener: (_e: string, l: () => void) => listeners.add(l),
+        removeEventListener: (_e: string, l: () => void) => listeners.delete(l),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+      const resize = (toWide: boolean) => act(() => { wide = toWide; listeners.forEach((l) => l()); });
+      try {
+        const user = userEvent.setup();
+        (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate]);
+        renderGallery();
+        await user.click(await screen.findByRole('button', { name: 'Filters' }));
+        expect(screen.getByRole('dialog', { name: 'Filters' })).toBeInTheDocument();
+        resize(true);
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filters' })).not.toBeInTheDocument());
+        resize(false);
+        expect(await screen.findByRole('button', { name: 'Filters' })).toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: 'Filters' })).not.toBeInTheDocument();
+      } finally {
+        window.matchMedia = original;
+      }
+    });
+
     it('folds the category into a Filters dialog on a phone', async () => {
       const original = window.matchMedia;
       window.matchMedia = ((query: string) => ({
@@ -796,6 +827,8 @@ describe('Template Gallery', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Done' }));
         await waitFor(() => expect(screen.queryByText('My Template')).not.toBeInTheDocument());
         expect(screen.getByText('API Service')).toBeInTheDocument();
+        // The active category shows on the button.
+        expect(await screen.findByRole('button', { name: 'Filters: API' })).toHaveAttribute('aria-haspopup', 'dialog');
       } finally {
         window.matchMedia = original;
       }

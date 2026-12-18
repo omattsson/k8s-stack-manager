@@ -87,7 +87,8 @@ func NewTemplateHandlerWithVersions(
 type TemplateListItem struct {
 	models.StackTemplate
 	DefinitionCount int `json:"definition_count"`
-	ChartCount      int `json:"chart_count"`
+	// Omitted when the chart count failed, so the gallery does not show "0 charts".
+	ChartCount *int `json:"chart_count,omitempty"`
 }
 
 // TemplateDetailResponse is a flat response for GET /templates/:id that embeds
@@ -190,7 +191,7 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		}
 	}
 
-	chartCountMap := make(map[string]int)
+	var chartCountMap map[string]int
 	if h.chartRepo != nil && len(templateIDs) > 0 {
 		counts, countErr := h.chartRepo.CountByTemplateIDs(c.Request.Context(), templateIDs)
 		if countErr != nil {
@@ -214,7 +215,10 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		items[i] = TemplateListItem{
 			StackTemplate:   t,
 			DefinitionCount: defCountMap[t.ID],
-			ChartCount:      chartCountMap[t.ID],
+		}
+		if chartCountMap != nil {
+			n := chartCountMap[t.ID]
+			items[i].ChartCount = &n
 		}
 	}
 
