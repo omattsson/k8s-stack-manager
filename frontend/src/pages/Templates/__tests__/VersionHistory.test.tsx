@@ -49,32 +49,15 @@ describe('VersionHistory', () => {
     vi.clearAllMocks();
   });
 
-  it('shows loading spinner while fetching', () => {
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
-    render(<VersionHistory templateId="t1" />);
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-  });
-
-  it('shows error alert when fetch fails', async () => {
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('fail'));
-    render(<VersionHistory templateId="t1" />);
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(screen.getByText('Failed to load version history')).toBeInTheDocument();
-    });
-  });
-
   it('shows empty state when no versions exist', async () => {
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={[]} />);
     await waitFor(() => {
       expect(screen.getByText(/no versions yet/i)).toBeInTheDocument();
     });
   });
 
   it('displays version list when loaded', async () => {
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue(mockVersions);
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={mockVersions} />);
     await waitFor(() => {
       expect(screen.getByText('v2.0')).toBeInTheDocument();
       expect(screen.getByText('v1.0')).toBeInTheDocument();
@@ -86,7 +69,6 @@ describe('VersionHistory', () => {
   it('expands version to show snapshot details', async () => {
     const user = userEvent.setup();
     const singleVersion = [mockVersions[0]];
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue(singleVersion);
     (templateService.getVersion as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...mockVersions[0],
       snapshot: {
@@ -105,7 +87,7 @@ describe('VersionHistory', () => {
       },
     });
 
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={singleVersion} />);
 
     await waitFor(() => {
       expect(screen.getByText('v2.0')).toBeInTheDocument();
@@ -121,7 +103,6 @@ describe('VersionHistory', () => {
 
   it('allows selecting two versions and comparing them', async () => {
     const user = userEvent.setup();
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue(mockVersions);
     (templateService.diffVersions as ReturnType<typeof vi.fn>).mockResolvedValue({
       left: { version: '1.0', snapshot: { template: {}, charts: [] } },
       right: { version: '2.0', snapshot: { template: {}, charts: [] }, created_by_username: 'bob' },
@@ -131,7 +112,7 @@ describe('VersionHistory', () => {
       ],
     });
 
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={mockVersions} />);
 
     await waitFor(() => {
       expect(screen.getByText('v2.0')).toBeInTheDocument();
@@ -166,8 +147,7 @@ describe('VersionHistory', () => {
   });
 
   it('shows the author username and falls back to the user ID', async () => {
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue(mockVersions);
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={mockVersions} />);
     await waitFor(() => {
       expect(screen.getByText(/by bob/)).toBeInTheDocument();
     });
@@ -177,9 +157,8 @@ describe('VersionHistory', () => {
 
   it('shows an error in the diff dialog when the diff fails', async () => {
     const user = userEvent.setup();
-    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue(mockVersions);
     (templateService.diffVersions as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
-    render(<VersionHistory templateId="t1" />);
+    render(<VersionHistory templateId="t1" versions={mockVersions} />);
     await waitFor(() => {
       expect(screen.getByText('v2.0')).toBeInTheDocument();
     });

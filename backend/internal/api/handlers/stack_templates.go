@@ -108,6 +108,9 @@ type TemplateDetailResponse struct {
 	// IDs at publish time; Use Template accepts them as chart_overrides keys.
 	// Null when the template has no snapshot.
 	PublishedCharts []models.TemplateChartConfig `json:"published_charts"`
+	// DefinitionCount is the number of definitions made from the template.
+	// Omitted when the count fails.
+	DefinitionCount *int `json:"definition_count,omitempty"`
 }
 
 // DefinitionWithChartsResponse is a flat response for endpoints that return a
@@ -435,6 +438,15 @@ func (h *TemplateHandler) GetTemplate(c *gin.Context) {
 		StackTemplate:         *tmpl,
 		Charts:                charts,
 		HasUnpublishedChanges: true,
+	}
+	if h.definitionRepo != nil {
+		counts, countErr := h.definitionRepo.CountByTemplateIDs(c.Request.Context(), []string{id})
+		if countErr != nil {
+			logLookupError(c.Request.Context(), "failed to fetch the definition count", countErr)
+		} else {
+			n := counts[id]
+			resp.DefinitionCount = &n
+		}
 	}
 	if h.versionRepo != nil {
 		release, relErr := latestTemplateRelease(c.Request.Context(), h.versionRepo, h.chartRepo, id)

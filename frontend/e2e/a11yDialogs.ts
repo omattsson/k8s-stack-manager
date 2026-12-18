@@ -133,6 +133,11 @@ export const openActions = async (page: Page, item: string | RegExp) => {
 
 const clickButton = (name: string | RegExp) => (page: Page) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
 
+const fromMore = (item: string) => async (page: Page) => {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item, exact: true }).click();
+};
+
 /** Paths of the admin pages, for the dialog table. */
 const adminPage = (path: string, heading: string, extra?: Partial<PageSetup>): PageSetup => ({ path, heading, ...extra });
 
@@ -430,14 +435,14 @@ export const DIALOGS: DialogState[] = [
     open: clickButton(/^Import/),
   },
   // Templates
-  { name: 'template: publish', setup: publishedPreview, open: clickButton('Publish') },
+  { name: 'template: publish', setup: publishedPreview, open: fromMore('Publish') },
   {
     name: 'template: publish, from the builder',
     setup: () => ({ path: `/templates/${seed.templateId}/edit`, heading: 'Edit Template' }),
     open: clickButton('Save and Publish'),
   },
-  { name: 'template: clone', setup: publishedPreview, open: clickButton('Clone as Template') },
-  { name: 'template: unpublish', setup: publishedPreview, open: clickButton('Unpublish') },
+  { name: 'template: clone', setup: publishedPreview, open: fromMore('Clone as template') },
+  { name: 'template: unpublish', setup: publishedPreview, open: fromMore('Unpublish') },
   {
     name: 'template: changes since the release',
     setup: () => ({
@@ -451,7 +456,7 @@ export const DIALOGS: DialogState[] = [
     name: 'template: version comparison',
     setup: () => ({ ...publishedPreview(), before: (p) => mockTemplateVersions(p) }),
     open: async (page) => {
-      await page.getByRole('tab', { name: 'Version History' }).click();
+      await page.getByRole('tab', { name: /^Versions/ }).click();
       await page.getByRole('checkbox', { name: /version 1\.0\.0/ }).check();
       await page.getByRole('checkbox', { name: /version 2\.0\.0/ }).check();
       await page.getByRole('button', { name: 'Compare Selected Versions' }).click();

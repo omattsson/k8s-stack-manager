@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -31,6 +31,8 @@ import type { TemplateVersion, VersionDiffResponse, VersionDiffSide } from '../.
 
 interface VersionHistoryProps {
   templateId: string;
+  /** Loaded by the page, which also counts them in the tab label. */
+  versions: TemplateVersion[];
 }
 
 const formatRelativeTime = (dateString: string): string => {
@@ -59,10 +61,7 @@ const diffSideLabel = (side: VersionDiffSide, fallbackAuthor?: string): string =
   return author ? `v${side.version} by ${author}` : `v${side.version}`;
 };
 
-const VersionHistory = ({ templateId }: VersionHistoryProps) => {
-  const [versions, setVersions] = useState<TemplateVersion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const VersionHistory = ({ templateId, versions }: VersionHistoryProps) => {
   const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
   const [expandedSnapshot, setExpandedSnapshot] = useState<TemplateVersion | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -71,20 +70,6 @@ const VersionHistory = ({ templateId }: VersionHistoryProps) => {
   const [diffData, setDiffData] = useState<VersionDiffResponse | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const fetchVersions = async () => {
-      try {
-        const data = await templateService.listVersions(templateId);
-        setVersions(data || []);
-      } catch {
-        setError('Failed to load version history');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchVersions();
-  }, [templateId]);
 
   const handleToggleExpand = useCallback(async (version: TemplateVersion) => {
     if (expandedVersion === version.id) {
@@ -156,18 +141,6 @@ const VersionHistory = ({ templateId }: VersionHistoryProps) => {
     setDiffData(null);
     setDiffError(null);
   };
-
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-        <CircularProgress role="progressbar" />
-      </Box>
-    );
-  }
-
-  if (error) {
-    return <Alert severity="error">{error}</Alert>;
-  }
 
   if (versions.length === 0) {
     return (
