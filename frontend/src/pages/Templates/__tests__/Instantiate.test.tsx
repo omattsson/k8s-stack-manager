@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -137,15 +137,13 @@ describe('Templates Instantiate', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText(/Use Template: Web Stack Template/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Use Web Stack Template' })).toBeInTheDocument();
     });
     // Pre-filled definition name
     expect(screen.getByDisplayValue('Web Stack Template - My Stack')).toBeInTheDocument();
-    // Chart names displayed
-    expect(screen.getByText('frontend')).toBeInTheDocument();
-    expect(screen.getByText('monitoring')).toBeInTheDocument();
-    // Required badge
-    expect(screen.getByText('Required')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '1. frontend' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '2. monitoring' })).toBeInTheDocument();
+    expect(screen.queryByText('Required')).not.toBeInTheDocument();
   });
 
   it('shows error alert when template fetch fails', async () => {
@@ -180,10 +178,10 @@ describe('Templates Instantiate', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Use Template/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Use Web Stack Template' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /create stack definition/i }));
+    await user.click(screen.getByRole('button', { name: 'Create definition' }));
 
     await waitFor(() => {
       expect(templateService.instantiate).toHaveBeenCalledWith('t1', expect.objectContaining({
@@ -209,9 +207,9 @@ describe('Templates Instantiate', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Use Template/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Use Web Stack Template' })).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('button', { name: /create stack definition/i }));
+    await user.click(screen.getByRole('button', { name: 'Create definition' }));
 
     expect(await screen.findByText(/has no published version\. ask the template owner to publish/i)).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -231,7 +229,7 @@ describe('Templates Instantiate', () => {
       </MemoryRouter>
     );
     expect(await screen.findByText(/has no published version/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /create stack definition/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create definition' })).toBeDisabled();
   });
 
   it('shows the published charts and keys overrides by chart name', async () => {
@@ -254,12 +252,12 @@ describe('Templates Instantiate', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText('released-chart')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: '1. released-chart' })).toBeInTheDocument();
     expect(screen.queryByText(workingChart.chart_name)).not.toBeInTheDocument();
     expect(screen.getByText('released: true')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /change-yaml/i }));
-    await user.click(screen.getByRole('button', { name: /create stack definition/i }));
+    await user.click(screen.getByRole('button', { name: 'Create definition' }));
 
     await waitFor(() => {
       expect(templateService.instantiate).toHaveBeenCalledWith('t1', expect.objectContaining({
@@ -283,10 +281,10 @@ describe('Templates Instantiate', () => {
       </MemoryRouter>
     );
     expect(await screen.findByText(/this template is unpublished/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /create stack definition/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create definition' })).toBeDisabled();
   });
 
-  it('shows the release version the definition is created from', async () => {
+  it('says it creates a definition from the release, with breadcrumbs', async () => {
     (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockTemplate, published_version: '1.2.0' });
     render(
       <MemoryRouter initialEntries={['/templates/t1/use']}>
@@ -295,7 +293,12 @@ describe('Templates Instantiate', () => {
         </Routes>
       </MemoryRouter>
     );
-    expect(await screen.findByText('Creates a definition from version 1.2.0.')).toBeInTheDocument();
+    expect(await screen.findByText('This creates a stack definition from template v1.2.0. You then create stacks from the definition.')).toBeInTheDocument();
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'Templates' })).toHaveAttribute('href', '/templates');
+    expect(within(crumbs).getByRole('link', { name: 'Web Stack Template' })).toHaveAttribute('href', '/templates/t1');
+    expect(within(crumbs).getByText('Use Web Stack Template')).toBeInTheDocument();
+    expect(screen.queryByText(/Creates a definition from version/)).not.toBeInTheDocument();
   });
 
   it('navigates back when Cancel is clicked', async () => {
@@ -311,7 +314,7 @@ describe('Templates Instantiate', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Use Template/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Use Web Stack Template' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /cancel/i }));
@@ -346,6 +349,94 @@ describe('Templates Instantiate', () => {
     expect(screen.getByDisplayValue('my-own-name')).toBeInTheDocument();
   });
 
+  /** The card of a chart, found by its heading. */
+  const section = (title: string) => screen.getByRole('region', { name: title });
+
+  describe('design A (#829)', () => {
+    const renderUse = async (tmpl: object = mockTemplate) => {
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(tmpl);
+      render(
+        <MemoryRouter initialEntries={['/templates/t1/use']}>
+          <Routes>
+            <Route path="/templates/:id/use" element={<Instantiate />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Use Web Stack Template' });
+    };
+    const bar = () => screen.getByRole('region', { name: 'Page actions' });
+
+    it('shows the switch of a required chart on and disabled, with the reason', async () => {
+      await renderUse();
+      const required = within(section('1. frontend')).getByRole('switch', { name: 'Include' });
+      expect(required).toBeChecked();
+      expect(required).toBeDisabled();
+      expect(within(section('1. frontend')).getByText('Required by the template')).toBeInTheDocument();
+      const optional = within(section('2. monitoring')).getByRole('switch', { name: 'Include' });
+      expect(optional).toBeChecked();
+      expect(optional).toBeEnabled();
+      expect(within(section('2. monitoring')).queryByText('Required by the template')).not.toBeInTheDocument();
+    });
+
+    it('shows the locked values read-only with the template note', async () => {
+      await renderUse();
+      const card = within(section('1. frontend'));
+      expect(card.getByText('Locked values')).toBeInTheDocument();
+      expect(card.getByText('read-only')).toBeInTheDocument();
+      expect(card.getByText('Set by the template. Stacks cannot change these.')).toBeInTheDocument();
+      expect(within(section('2. monitoring')).queryByText('Locked values')).not.toBeInTheDocument();
+    });
+
+    it('updates the bar summary with the name and the number of included charts', async () => {
+      const user = userEvent.setup();
+      await renderUse();
+      expect(bar()).toHaveTextContent('Create definition “Web Stack Template - My Stack” with 2 charts');
+      await user.click(within(section('2. monitoring')).getByRole('switch', { name: 'Include' }));
+      expect(bar()).toHaveTextContent('Create definition “Web Stack Template - My Stack” with 1 chart');
+      const name = screen.getByRole('textbox', { name: /^definition name/i });
+      await user.clear(name);
+      await user.type(name, 'Checkout web');
+      expect(bar()).toHaveTextContent('Create definition “Checkout web” with 1 chart');
+    });
+
+    it('Create and add a stack opens New stack with the new definition', async () => {
+      const user = userEvent.setup();
+      (templateService.instantiate as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'def-new', name: 'x' });
+      await renderUse();
+      await user.click(within(bar()).getByRole('button', { name: 'Create and add a stack' }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-instances/new?definition=def-new'));
+      expect(templateService.instantiate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['no release', { published_version: null, published_charts: null }],
+      ['unpublished', { is_published: false, published_version: '1.0.0', published_charts: mockTemplate.charts }],
+    ])('disables both create actions for a template with %s', async (_label, extra) => {
+      await renderUse({ ...mockTemplate, ...extra });
+      expect(within(bar()).getByRole('button', { name: 'Create definition' })).toBeDisabled();
+      expect(within(bar()).getByRole('button', { name: 'Create and add a stack' })).toBeDisabled();
+    });
+
+    it('disables both create actions while a YAML error blocks', async () => {
+      const user = userEvent.setup();
+      await renderUse();
+      await user.click(screen.getAllByRole('button', { name: /break values/i })[0]);
+      await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Create and add a stack' })).toBeDisabled());
+      expect(within(bar()).getByRole('button', { name: 'Create definition' })).toBeDisabled();
+    });
+
+    it('sends a long description in full and shows no character counter', async () => {
+      const user = userEvent.setup();
+      (templateService.instantiate as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'def-new', name: 'x' });
+      await renderUse({ ...mockTemplate, description: '' });
+      const long = 'x'.repeat(300);
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), long);
+      expect(screen.queryByText(/\/200$/)).not.toBeInTheDocument();
+      await user.click(within(bar()).getByRole('button', { name: 'Create definition' }));
+      await waitFor(() => expect(templateService.instantiate).toHaveBeenCalledWith('t1', expect.objectContaining({ description: long })));
+    });
+  });
+
   describe('chart values validation (#756)', () => {
     const renderUse = async () => {
       (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplate);
@@ -356,16 +447,16 @@ describe('Templates Instantiate', () => {
           </Routes>
         </MemoryRouter>
       );
-      await screen.findByText(/Use Template/);
+      await screen.findByRole('heading', { level: 1, name: 'Use Web Stack Template' });
     };
 
     it('disables create while an editor reports an error and enables it after the fix', async () => {
       const user = userEvent.setup();
       await renderUse();
-      const create = screen.getByRole('button', { name: /create stack definition/i });
+      const create = screen.getByRole('button', { name: 'Create definition' });
       await user.click(screen.getAllByRole('button', { name: /break values/i })[0]);
       await waitFor(() => expect(create).toBeDisabled());
-      expect(screen.getByTestId('yaml-error-hint')).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'Page actions' })).getByText('Fix the YAML errors before you save.')).toBeInTheDocument();
       await user.click(screen.getAllByRole('button', { name: /fix values/i })[0]);
       await waitFor(() => expect(create).toBeEnabled());
     });
@@ -374,16 +465,16 @@ describe('Templates Instantiate', () => {
       const user = userEvent.setup();
       await renderUse();
       await user.click(screen.getAllByRole('button', { name: /duplicate values/i })[0]);
-      expect(screen.getByRole('button', { name: /create stack definition/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Create definition' })).toBeEnabled();
     });
 
     it('ignores the error of a chart that is not included', async () => {
       const user = userEvent.setup();
       await renderUse();
-      const create = screen.getByRole('button', { name: /create stack definition/i });
+      const create = screen.getByRole('button', { name: 'Create definition' });
       await user.click(screen.getAllByRole('button', { name: /break values/i })[1]);
       await waitFor(() => expect(create).toBeDisabled());
-      await user.click(screen.getByRole('switch', { name: /include/i }));
+      await user.click(within(section('2. monitoring')).getByRole('switch', { name: 'Include' }));
       await waitFor(() => expect(create).toBeEnabled());
     });
 
@@ -401,10 +492,10 @@ describe('Templates Instantiate', () => {
           </Routes>
         </MemoryRouter>
       );
-      await screen.findByText(/Use Template/);
-      const create = screen.getByRole('button', { name: /create stack definition/i });
+      await screen.findByRole('heading', { level: 1, name: 'Use Web Stack Template' });
+      const create = screen.getByRole('button', { name: 'Create definition' });
       expect(create).toBeEnabled();
-      expect(screen.queryByTestId('yaml-error-hint')).not.toBeInTheDocument();
+      expect(screen.queryByText('Fix the YAML errors before you save.')).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /break values/i }));
       await waitFor(() => expect(create).toBeDisabled());
       await user.click(screen.getByRole('button', { name: /fix values/i }));
@@ -417,7 +508,7 @@ describe('Templates Instantiate', () => {
       (templateService.instantiate as ReturnType<typeof vi.fn>).mockRejectedValue({
         response: { status: 400, data: { error: 'Invalid YAML in chart "frontend" default_values: bad' } },
       });
-      await user.click(screen.getByRole('button', { name: /create stack definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Create definition' }));
       expect(await screen.findByText(/Invalid YAML in chart "frontend" default_values: bad/)).toBeInTheDocument();
     });
   });
@@ -446,7 +537,7 @@ describe('Templates Instantiate', () => {
     const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
 
     const submit = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(await screen.findByRole('button', { name: /create stack definition/i }));
+      await user.click(await screen.findByRole('button', { name: 'Create definition' }));
       await waitFor(() => expect(mockInstantiate).toHaveBeenCalledTimes(1));
       return mockInstantiate.mock.calls[0][1];
     };
@@ -497,7 +588,7 @@ describe('Templates Instantiate', () => {
     ])('hides the field and omits team_id when %s', async (_label, opts) => {
       const user = userEvent.setup();
       setup({ ...opts, teamId: 't-beta' });
-      await screen.findByRole('button', { name: /create stack definition/i });
+      await screen.findByRole('button', { name: 'Create definition' });
       await waitFor(() => expect(teamService.list).toHaveBeenCalled());
       await act(async () => {});
       expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
