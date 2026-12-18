@@ -800,8 +800,9 @@ const Dashboard = () => {
     }
     if (msg.type === 'ws.reconnected') {
       fetchedStatusIdsRef.current.clear();
-      // A new array runs the status effect again.
+      // A new array runs the status effect again, also when the reload fails.
       setInstances((prev) => [...prev]);
+      void refreshInstances();
       return;
     }
     if (msg.type === 'instance.status') {
@@ -821,7 +822,7 @@ const Dashboard = () => {
         setInstanceUrls((prev) => (prev[id] === url ? prev : { ...prev, [id]: url }));
       }
     }
-  }, [scheduleReload, scheduleFinishedReload]);
+  }, [scheduleReload, scheduleFinishedReload, refreshInstances]);
 
   useWebSocket(handleWsMessage);
 

@@ -1787,8 +1787,12 @@ describe('Dashboard', () => {
         renderPair();
         await screen.findByRole('img', { name: 'Pod health: healthy' });
         expect(callsFor('r1')).toBe(1);
+        const listCalls = (instanceService.listAll as ReturnType<typeof vi.fn>).mock.calls.length;
         act(() => { broadcastWs({ type: 'ws.reconnected', payload: {} }); });
         await waitFor(() => expect(callsFor('r1')).toBe(2));
+        // A deploy, create or delete in the gap was lost too. The mock calls each
+        // handler version it captured, so count "more", not an exact number.
+        await waitFor(() => expect((instanceService.listAll as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(listCalls));
       });
 
       it('asks again when a deploy of the stack finishes', async () => {
