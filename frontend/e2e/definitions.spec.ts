@@ -179,8 +179,8 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await loginAsDevops(page);
     await page.goto('/stack-definitions/new');
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-    await page.getByRole('button', { name: 'Add Chart' }).click();
-    await page.getByLabel('Chart Name').fill('vchart');
+    await page.getByRole('button', { name: 'Add chart' }).click();
+    await page.getByLabel('Chart name').fill('vchart');
     await page.getByLabel('Repository URL').fill('https://charts.example.com');
   }
 
@@ -188,11 +188,11 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await openForm(page, uniqueName('def-yaml-block'));
     const save = page.getByRole('button', { name: 'Save Definition' });
 
-    await setYamlEditorText(page, 'Default Values (YAML)', 'tag: {{.Branch}}');
+    await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveText('Fix the YAML errors before you save.');
 
-    await setYamlEditorText(page, 'Default Values (YAML)', 'tag: "{{.Branch}}"');
+    await setYamlEditorText(page, 'Default values (YAML)', 'tag: "{{.Branch}}"');
     await expect(save).toBeEnabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
   });
@@ -203,7 +203,7 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await openForm(page, name);
     const save = page.getByRole('button', { name: 'Save Definition' });
 
-    await setYamlEditorText(page, 'Default Values (YAML)', 'a: 1\na: 2');
+    await setYamlEditorText(page, 'Default values (YAML)', 'a: 1\na: 2');
     await expect(page.getByTestId('yaml-hint')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
     await expect(save).toBeEnabled();
@@ -217,17 +217,17 @@ test.describe('Definition form: chart values validation (#756)', () => {
     const name = uniqueName('def-yaml-retry');
     created.push(name);
     await openForm(page, name);
-    await setYamlEditorText(page, 'Default Values (YAML)', 'replicaCount: 1');
-    await page.getByRole('button', { name: 'Add Chart' }).click();
-    await page.getByLabel('Chart Name').nth(1).fill('wchart');
-    await page.getByLabel('Repository URL').nth(1).fill('https://charts.example.com');
-    await setYamlEditorText(page, 'Default Values (YAML)', 'a: 1\na: 2', 1);
+    await setYamlEditorText(page, 'Default values (YAML)', 'replicaCount: 1');
+    await page.getByRole('button', { name: 'Add chart' }).click();
+    await page.getByLabel('Chart name').fill('wchart');
+    await page.getByLabel('Repository URL').fill('https://charts.example.com');
+    await setYamlEditorText(page, 'Default values (YAML)', 'a: 1\na: 2');
 
     const save = page.getByRole('button', { name: 'Save Definition' });
     await save.click();
     await expect(page.getByRole('alert').filter({ hasText: /HTTP 400: Invalid YAML in/ })).toBeVisible({ timeout: 10_000 });
 
-    await setYamlEditorText(page, 'Default Values (YAML)', 'a: 1', 1);
+    await setYamlEditorText(page, 'Default values (YAML)', 'a: 1');
     await save.click();
     await page.waitForURL(/\/stack-definitions$/, { timeout: 10_000 });
 
@@ -262,10 +262,10 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await expect(save).toBeEnabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
 
-    await setYamlEditorText(page, 'Default Values (YAML)', 'tag: {{.Commit}}');
+    await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Commit}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toBeVisible();
-    await setYamlEditorText(page, 'Default Values (YAML)', 'tag: {{.Branch}}');
+    await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeEnabled({ timeout: 10_000 });
 
     await nameField.fill(renamed);
