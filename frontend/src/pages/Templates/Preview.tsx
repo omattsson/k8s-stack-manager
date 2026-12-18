@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box,
-  alpha,
+  Link,
   Typography,
   Paper,
   Chip,
   Button,
   Alert,
-  Divider,
   Tabs,
   Tab,
   Dialog,
@@ -25,7 +24,9 @@ import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { AuditHistorySection } from '../../components/AuditHistory';
 import { templateService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import type { PublishTemplateResult, StackTemplate, TemplateVersion, VersionDiffResponse } from '../../types';
+import type { PublishTemplateResult, StackTemplate, TemplateChartConfig, TemplateVersion, VersionDiffResponse } from '../../types';
+import { scrollBoxFocusSx } from '../../utils/visuallyHidden';
+import { FONT_FAMILY_MONO } from '../../theme/typography';
 import LoadingState from '../../components/LoadingState';
 import PageHeader from '../../components/PageHeader';
 import QuickDeployDialog from '../../components/QuickDeployDialog';
@@ -37,6 +38,75 @@ import PublishDialog from './PublishDialog';
 import CloneTemplateDialog from './CloneTemplateDialog';
 
 const metaValueSx = { color: 'text.primary', fontWeight: 600 };
+
+const ValuesBox = ({ label, name, values }: { label: string; name: string; values: string }) => (
+  <Box sx={{ minWidth: 0 }}>
+    <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>{label}</Typography>
+    {values ? (
+      <Box
+        component="pre"
+        // A long file scrolls: keyboard users need to reach the box.
+        tabIndex={0}
+        role="region"
+        aria-label={name}
+        sx={{
+          m: 0, p: 1.5, height: 150, overflow: 'auto', borderRadius: 1, border: 1, borderColor: 'divider',
+          bgcolor: (t) => t.palette.tokens.codeBg, fontFamily: FONT_FAMILY_MONO, fontSize: 13, ...scrollBoxFocusSx,
+        }}
+      >
+        {values}
+      </Box>
+    ) : (
+      <Typography variant="body2" color="text.secondary">None</Typography>
+    )}
+  </Box>
+);
+
+const ChartCard = ({ chart, position }: { chart: TemplateChartConfig; position: number }) => {
+  const id = useId();
+  // The first chart shows its values; the others open on request.
+  const [open, setOpen] = useState(position === 1);
+  const title = `${position}. ${chart.chart_name}`;
+  const ref = [chart.repository_url.replace(/\/+$/, ''), chart.chart_path].filter(Boolean).join('/');
+  const source = chart.source_repo_url;
+  return (
+    <Paper component="section" aria-labelledby={`${id}-title`} variant="outlined" sx={{ px: 3, py: 2, mb: 2, borderRadius: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 1.5 }}>
+        <Typography id={`${id}-title`} variant="subtitle1" component="h2" sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {title}
+        </Typography>
+        {position > 1 && (
+          <Button size="small" aria-expanded={open} aria-controls={`${id}-values`} onClick={() => setOpen((o) => !o)}>
+            {open ? 'Hide values' : 'Show values'}
+          </Button>
+        )}
+      </Box>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 0.5, m: 0, typography: 'body2' }}>
+        <Box component="dt" sx={{ color: 'text.secondary' }}>Chart</Box>
+        <Box component="dd" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {ref ? <Box component="code" sx={{ fontFamily: FONT_FAMILY_MONO }}>{ref}</Box> : 'Not set'}
+          {chart.chart_version && ` version ${chart.chart_version}`}
+        </Box>
+        {source && (
+          <>
+            <Box component="dt" sx={{ color: 'text.secondary' }}>Source repo</Box>
+            <Box component="dd" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {/^https?:\/\//i.test(source) ? <Link href={source} target="_blank" rel="noopener noreferrer">{source}</Link> : source}
+            </Box>
+          </>
+        )}
+        <Box component="dt" sx={{ color: 'text.secondary' }}>Required</Box>
+        <Box component="dd" sx={{ m: 0 }}>{chart.required ? 'Yes, definitions cannot remove it' : 'No'}</Box>
+      </Box>
+      {open && (
+        <Box id={`${id}-values`} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, mt: 2 }}>
+          <ValuesBox label="Default values" name={`Default values of ${chart.chart_name}`} values={chart.default_values} />
+          <ValuesBox label="Locked values (stacks cannot change these)" name={`Locked values of ${chart.chart_name}`} values={chart.locked_values} />
+        </Box>
+      )}
+    </Paper>
+  );
+};
 
 interface StatusMessage {
   severity: 'success' | 'info' | 'error';
@@ -306,51 +376,8 @@ const Preview = () => {
           {displayedCharts.length === 0 ? (
             <Typography color="text.secondary">No charts configured.</Typography>
           ) : (
-            displayedCharts.map((chart) => (
-              <Paper key={chart.id || chart.chart_name} sx={{ p: 3, mb: 2 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                  <Typography variant="h6" component="h2">{chart.chart_name}</Typography>
-                  <Box sx={{ display: 'flex', gap: 1 }}>
-                    {chart.required && <Chip label="Required" color="primary" size="small" />}
-                    <Chip label={`Order: ${chart.deploy_order}`} variant="outlined" size="small" />
-                  </Box>
-                </Box>
-                {chart.repository_url && (
-                  <Typography variant="body2" color="text.secondary">
-                    Repo: {chart.repository_url}
-                  </Typography>
-                )}
-                {chart.chart_path && (
-                  <Typography variant="body2" color="text.secondary">
-                    Path: {chart.chart_path} {chart.chart_version && `(v${chart.chart_version})`}
-                  </Typography>
-                )}
-                {chart.default_values && (
-                  <>
-                    <Divider sx={{ my: 2 }} />
-                    <Typography variant="subtitle2" component="h3" gutterBottom>Default Values</Typography>
-                    <Paper variant="outlined" sx={{ p: 2, bgcolor: 'action.hover' }}>
-                      <Typography variant="body2" component="pre" sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', m: 0 }}>
-                        {chart.default_values}
-                      </Typography>
-                    </Paper>
-                  </>
-                )}
-                {chart.locked_values && (
-                  <>
-                    <Divider sx={{ my: 2 }} />
-                    <Typography variant="subtitle2" component="h3" gutterBottom>
-                      Locked Values
-                      <Chip label="Read-only" size="small" color="warning" sx={{ ml: 1 }} />
-                    </Typography>
-                    <Paper variant="outlined" sx={{ p: 2, bgcolor: (t) => alpha(t.palette.warning.main, 0.08), borderColor: 'warning.main' }}>
-                      <Typography variant="body2" component="pre" sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', m: 0 }}>
-                        {chart.locked_values}
-                      </Typography>
-                    </Paper>
-                  </>
-                )}
-              </Paper>
+            displayedCharts.map((chart, i) => (
+              <ChartCard key={chart.id || chart.chart_name} chart={chart} position={i + 1} />
             ))
           )}
         </Box>

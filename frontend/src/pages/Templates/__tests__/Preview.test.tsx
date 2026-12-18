@@ -142,7 +142,7 @@ describe('Templates Preview', () => {
     expect(screen.getByText('Web')).toBeInTheDocument();
     expect(metaItem('Working copy v1.0 (draft)')).toBeInTheDocument();
     expect(screen.getByText('Charts (1)')).toBeInTheDocument();
-    expect(screen.getByText('frontend')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '1. frontend' })).toBeInTheDocument();
   });
 
   it('shows error alert when fetch fails', async () => {
@@ -197,15 +197,56 @@ describe('Templates Preview', () => {
         </Routes>
       </MemoryRouter>
     );
-    await waitFor(() => {
-      expect(screen.getByText('Default Values')).toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: '1. frontend' });
+    expect(within(card).getByRole('heading', { level: 2, name: '1. frontend' })).toBeInTheDocument();
+    expect(within(card).getByText('Default values')).toBeInTheDocument();
+    expect(within(card).getByText('Locked values (stacks cannot change these)')).toBeInTheDocument();
+    const defaults = within(card).getByRole('region', { name: 'Default values of frontend' });
+    expect(defaults).toHaveTextContent('replicaCount: 2');
+    expect(defaults).toHaveAttribute('tabindex', '0');
+    expect(within(card).getByRole('region', { name: 'Locked values of frontend' })).toHaveTextContent('image: nginx');
+    expect(screen.queryByText(/^Order/)).not.toBeInTheDocument();
+  });
+
+  it('lists the chart, source repo and required flag of each chart', async () => {
+    mockGet().mockResolvedValue({
+      ...mockTemplate,
+      charts: [
+        { ...mockTemplate.charts[0], source_repo_url: 'https://dev.azure.com/org/proj/_git/web' },
+        { ...mockTemplate.charts[0], id: 'tc2', chart_name: 'backend', deploy_order: 2, required: false, chart_version: '', source_repo_url: 'git@example.com:org/web.git' },
+      ],
     });
-    expect(screen.getByText('replicaCount: 2')).toBeInTheDocument();
-    expect(screen.getByText('Locked Values')).toBeInTheDocument();
-    expect(screen.getByText('image: nginx')).toBeInTheDocument();
-    // The tint comes from the palette: an unknown shade left the plain Paper background (#760).
-    const box = screen.getByText('image: nginx').closest('.MuiPaper-root') as HTMLElement;
-    expect(getComputedStyle(box).backgroundColor).toMatch(/^rgba\(\d+, \d+, \d+, 0\.08\)$/);
+    renderPreview();
+    const first = await screen.findByRole('region', { name: '1. frontend' });
+    expect(within(first).getByText('https://charts.example.com/charts/frontend')).toBeInTheDocument();
+    expect(within(first).getByText(/version 1\.0\.0/)).toBeInTheDocument();
+    expect(within(first).getByRole('link', { name: 'https://dev.azure.com/org/proj/_git/web' })).toHaveAttribute('href', 'https://dev.azure.com/org/proj/_git/web');
+    expect(within(first).getByText('Yes, definitions cannot remove it')).toBeInTheDocument();
+    const second = screen.getByRole('region', { name: '2. backend' });
+    expect(within(second).queryByText(/version/)).not.toBeInTheDocument();
+    // Only http(s) addresses become links.
+    expect(within(second).getByText('git@example.com:org/web.git')).toBeInTheDocument();
+    expect(within(second).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(second).getByText('No')).toBeInTheDocument();
+  });
+
+  it('collapses the values of the charts after the first', async () => {
+    const user = userEvent.setup();
+    mockGet().mockResolvedValue({
+      ...mockTemplate,
+      charts: [mockTemplate.charts[0], { ...mockTemplate.charts[0], id: 'tc2', chart_name: 'backend', default_values: 'port: 80' }],
+    });
+    renderPreview();
+    const second = await screen.findByRole('region', { name: '2. backend' });
+    expect(within(second).queryByText('port: 80')).not.toBeInTheDocument();
+    const toggle = within(second).getByRole('button', { name: 'Show values' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(within(second).getByRole('region', { name: 'Default values of backend' })).toHaveTextContent('port: 80');
+    const hide = within(second).getByRole('button', { name: 'Hide values' });
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(hide.getAttribute('aria-controls') as string)).not.toBeNull();
+    expect(within(screen.getByRole('region', { name: '1. frontend' })).queryByRole('button', { name: /values/ })).not.toBeInTheDocument();
   });
 
   it('clones template and navigates to edit', async () => {
@@ -682,9 +723,9 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue(withReleasedCharts);
     renderPreview();
 
-    expect(await screen.findByText('released-frontend')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: '1. released-frontend' })).toBeInTheDocument();
     expect(screen.getByText('Released (v1.0.0)')).toBeInTheDocument();
-    expect(screen.queryByText('frontend')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: '1. frontend' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /working copy/i })).not.toBeInTheDocument();
   });
 
@@ -693,13 +734,13 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue(withReleasedCharts);
     renderPreview();
 
-    expect(await screen.findByText('frontend')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: '1. frontend' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Working copy' })).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Released (v1.0.0)' }));
 
-    expect(await screen.findByText('released-frontend')).toBeInTheDocument();
-    expect(screen.queryByText('frontend')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: '1. released-frontend' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: '1. frontend' })).not.toBeInTheDocument();
   });
 
   it('shows only the released version chip to users who cannot manage the template', async () => {
@@ -713,7 +754,7 @@ describe('Templates Preview', () => {
     expect(screen.queryByText(/working copy/i)).not.toBeInTheDocument();
     expect(screen.queryByText('v1.1.0')).not.toBeInTheDocument();
     expect(screen.queryByText(/unpublished changes/i)).not.toBeInTheDocument();
-    expect(screen.getByText('released-frontend')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '1. released-frontend' })).toBeInTheDocument();
   });
 
   it('shows both labelled version chips to managers', async () => {
