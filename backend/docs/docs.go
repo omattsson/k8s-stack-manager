@@ -12339,7 +12339,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },
@@ -13507,7 +13507,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },
@@ -15404,7 +15404,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },

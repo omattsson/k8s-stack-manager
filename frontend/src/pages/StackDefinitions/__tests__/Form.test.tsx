@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, RouterProvider, createMemoryRouter } from 'react-router-dom';
 import Form from '../Form';
 import { NotificationProvider } from '../../../context/NotificationContext';
 
@@ -1033,6 +1033,90 @@ describe('StackDefinitions Form', () => {
     });
   });
 
+  describe('review fixes (#830)', () => {
+    const renderAt = (path = '/stack-definitions/123/edit') =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/stack-definitions/new" element={<Form />} />
+              <Route path="/stack-definitions/:id/edit" element={<Form />} />
+            </Routes>
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+
+    it('starts a fresh form when the route goes from new to edit', async () => {
+      const user = userEvent.setup();
+      const router = createMemoryRouter(
+        [
+          { path: '/stack-definitions/new', element: <NotificationProvider><Form /></NotificationProvider> },
+          { path: '/stack-definitions/:id/edit', element: <NotificationProvider><Form /></NotificationProvider> },
+        ],
+        { initialEntries: ['/stack-definitions/new'] },
+      );
+      let resolveGet: (value: unknown) => void = () => {};
+      (definitionService.get as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((resolve) => { resolveGet = resolve; }));
+      render(<RouterProvider router={router} />);
+      await user.type(screen.getByLabelText(/^name/i), 'Draft');
+      expect(screen.getByRole('region', { name: 'Page actions' })).toBeInTheDocument();
+      await act(async () => { await router.navigate('/stack-definitions/123/edit', { replace: true }); });
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue('Draft')).not.toBeInTheDocument();
+      await act(async () => resolveGet(mockDefinitionWithCharts));
+      expect(await screen.findByDisplayValue('Test Def')).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    });
+
+    it('takes required and locked values from the latest version, and the pin from the linked one', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockDefinitionWithCharts, source_template_id: 't1', source_template_version: '3',
+      });
+      (definitionService.checkUpgrade as ReturnType<typeof vi.fn>).mockResolvedValue({ upgrade_available: false });
+      (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'v4', template_id: 't1', version: '4' },
+        { id: 'v3', template_id: 't1', version: '3' },
+      ]);
+      const snap = (name: string, chart: object) => ({ snapshot: { template: { name }, charts: [{
+        chart_name: 'frontend', repo_url: '', default_values: '', locked_values: '', is_required: false, sort_order: 0, ...chart,
+      }] } });
+      (templateService.getVersion as ReturnType<typeof vi.fn>).mockImplementation((_t: string, v: string) => Promise.resolve(v === 'v4'
+        ? { id: 'v4', ...snap('Web App new', { is_required: true, locked_values: 'replicas: 5', chart_version: '9.9.9' }) }
+        : { id: 'v3', ...snap('Web App', { chart_version: '1.0.0' }) }));
+      renderAt();
+      expect(await screen.findByText('Required by template')).toBeInTheDocument();
+      expect(screen.getByText('replicas: 5')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Web App' })).toBeInTheDocument();
+      const version = screen.getByRole('textbox', { name: /chart version/i });
+      await user.clear(version);
+      await user.type(version, '1.1.0');
+      expect(screen.getByText('Template v3 pins 1.0.0')).toBeInTheDocument();
+    });
+
+    it('moves the focus to the new chart heading after Add chart', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      expect(screen.getByRole('heading', { level: 3, name: /^2\. New chart/ })).toHaveFocus();
+    });
+
+    it('Discard clears a save error', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      (definitionService.update as ReturnType<typeof vi.fn>).mockRejectedValue({ response: { status: 400, data: { error: 'Name is taken' } } });
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(/Name is taken/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.queryByText(/Name is taken/)).not.toBeInTheDocument());
+    });
+  });
+
   describe('save bar (#830)', () => {
     const renderAt = (path = '/stack-definitions/123/edit') =>
       render(
@@ -1342,8 +1426,8 @@ describe('StackDefinitions Form', () => {
     const mockLinked = (upgrade: object = { upgrade_available: false }) => {
       (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(linked);
       (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([
-        { id: 'v2', template_id: 't1', version: '2' },
         { id: 'v3', template_id: 't1', version: '3' },
+        { id: 'v2', template_id: 't1', version: '2' },
       ]);
       (templateService.getVersion as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 'v3', template_id: 't1', version: '3',

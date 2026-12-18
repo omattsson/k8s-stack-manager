@@ -445,7 +445,8 @@ func TestGetDefinition(t *testing.T) {
 		assert.Equal(t, "backend", resp.Charts[0].ChartName)
 	})
 
-	getOne := func(instRepo *MockStackInstanceRepository) *httptest.ResponseRecorder {
+	getOne := func(t *testing.T, instRepo *MockStackInstanceRepository) *httptest.ResponseRecorder {
+		t.Helper()
 		defRepo := NewMockStackDefinitionRepository()
 		seedDefinition(t, defRepo, "d1", "My Stack", "uid-1")
 		router := setupDefinitionRouter(defRepo, NewMockChartConfigRepository(), instRepo, "uid-1", "user")
@@ -462,7 +463,7 @@ func TestGetDefinition(t *testing.T) {
 			require.NoError(t, instRepo.Create(context.Background(), &models.StackInstance{ID: fmt.Sprintf("i%d", i), Name: fmt.Sprintf("inst-%d", i), StackDefinitionID: "d1", OwnerID: "uid-1"}))
 		}
 		require.NoError(t, instRepo.Create(context.Background(), &models.StackInstance{ID: "other", Name: "other", StackDefinitionID: "d2", OwnerID: "uid-1"}))
-		w := getOne(instRepo)
+		w := getOne(t, instRepo)
 
 		require.Equal(t, http.StatusOK, w.Code)
 		var resp map[string]any
@@ -472,7 +473,7 @@ func TestGetDefinition(t *testing.T) {
 
 	t.Run("returns instance_count 0 when no stack uses the definition", func(t *testing.T) {
 		t.Parallel()
-		w := getOne(NewMockStackInstanceRepository())
+		w := getOne(t, NewMockStackInstanceRepository())
 
 		require.Equal(t, http.StatusOK, w.Code)
 		var resp map[string]any
@@ -484,7 +485,7 @@ func TestGetDefinition(t *testing.T) {
 		t.Parallel()
 		instRepo := NewMockStackInstanceRepository()
 		instRepo.SetError(assert.AnError)
-		w := getOne(instRepo)
+		w := getOne(t, instRepo)
 
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.NotContains(t, w.Body.String(), "instance_count")

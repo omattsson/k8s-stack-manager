@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 
 /**
- * Blocking errors of the YAML editors of a form, keyed `${chart.key}:${field}` (#756).
+ * Blocking errors of the YAML editors of a form, keyed by chart and field (#756):
+ * `${chart.key}:${field}`, or `${index}:${field}` where charts never move or go away.
  * An editor that unmounts does not report: clear the errors of a removed chart.
  */
 export function useEditorErrors() {

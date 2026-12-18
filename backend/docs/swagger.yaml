@@ -541,7 +541,7 @@ definitions:
       instance_count:
         description: |-
           InstanceCount is the number of stack instances, including those being
-          deleted. It is computed, not stored; the paged list sets it.
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
         readOnly: true
         type: integer
       name:
@@ -1446,7 +1446,7 @@ definitions:
       instance_count:
         description: |-
           InstanceCount is the number of stack instances, including those being
-          deleted. It is computed, not stored; the paged list sets it.
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
         readOnly: true
         type: integer
       name:
@@ -2887,7 +2887,7 @@ definitions:
       instance_count:
         description: |-
           InstanceCount is the number of stack instances, including those being
-          deleted. It is computed, not stored; the paged list sets it.
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
         readOnly: true
         type: integer
       name:

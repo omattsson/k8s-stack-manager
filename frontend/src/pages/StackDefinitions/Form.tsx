@@ -84,12 +84,11 @@ const chartSummary = (chart: ChartFormData): string => {
 // 44 px targets below md, as the other text actions of the epic.
 const cardActionSx = { minHeight: { xs: 44, md: 'auto' }, minWidth: { xs: 44, md: 'auto' } };
 
-/** Template rules for one chart, from the snapshot of the linked version. */
+/** Template rules for one chart, from the latest template version. */
 interface TemplateChartRule {
   chart_name: string;
   required: boolean;
   locked_values: string;
-  chart_version?: string;
 }
 
 const joinNames = (names: string[]) =>
@@ -127,7 +126,7 @@ const sameText = (a: string, b: string) => {
 const editedLabel = (label: string, edited: boolean) => <>{label}{edited && <EditedTag />}</>;
 const fieldSx = (edited: boolean) => (edited ? editedFieldSx : undefined);
 
-const Form = () => {
+const DefinitionForm = () => {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
@@ -151,6 +150,8 @@ const Form = () => {
   /** IDs of saved charts the user removed; deleted on the server at save. */
   const [removedChartIds, setRemovedChartIds] = useState<string[]>([]);
   const [templateCharts, setTemplateCharts] = useState<TemplateChartRule[]>([]);
+  /** Chart versions of the linked template version, by chart name. */
+  const [pinnedVersions, setPinnedVersions] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -266,24 +267,37 @@ const Form = () => {
     };
   }, [id, reloadCount]);
 
-  // The rules come from the linked version, not the working copy of the template.
-  // Best effort: the page works without them.
+  // Required charts and locked values come from the latest version, as the API
+  // and the deploy apply them (releasedTemplateCharts); the name and the chart
+  // version pins come from the linked version. Best effort: the page works without them.
   useEffect(() => {
     setSourceTemplateName(undefined);
     setTemplateCharts([]);
+    setPinnedVersions({});
     setUpgrade(null);
     if (!id || !sourceTemplateId) return;
     let stale = false;
     (async () => {
       try {
-        const match = (await templateService.listVersions(sourceTemplateId)).find((v) => v.version === sourceTemplateVersion);
-        if (!match || stale) return;
-        const version = await templateService.getVersion(sourceTemplateId, match.id);
-        if (stale || !version.snapshot) return;
-        setSourceTemplateName(version.snapshot.template.name);
-        setTemplateCharts(version.snapshot.charts.map((c) => ({
-          chart_name: c.chart_name, required: c.is_required, locked_values: c.locked_values, chart_version: c.chart_version,
+        // Newest first, as the API lists them.
+        const versions = await templateService.listVersions(sourceTemplateId);
+        const latest = versions[0];
+        const linked = versions.find((v) => v.version === sourceTemplateVersion);
+        if (!latest || stale) return;
+        // shortcut: a snapshot before schema 1 has no chart rules (the API then reads the working copy); rare legacy data.
+        const [latestVersion, linkedVersion] = await Promise.all([
+          templateService.getVersion(sourceTemplateId, latest.id),
+          linked && linked.id !== latest.id ? templateService.getVersion(sourceTemplateId, linked.id) : undefined,
+        ]);
+        if (stale) return;
+        const linkedSnapshot = linked ? (linkedVersion ?? latestVersion).snapshot : undefined;
+        setSourceTemplateName((linkedSnapshot ?? latestVersion.snapshot)?.template.name);
+        setTemplateCharts((latestVersion.snapshot?.charts ?? []).map((c) => ({
+          chart_name: c.chart_name, required: c.is_required, locked_values: c.locked_values,
         })));
+        setPinnedVersions(Object.fromEntries((linkedSnapshot?.charts ?? [])
+          .filter((c) => c.chart_version)
+          .map((c) => [c.chart_name, c.chart_version as string])));
       } catch {
         // Best effort.
       }
@@ -320,6 +334,7 @@ const Form = () => {
 
   const addChart = () => {
     const chart = emptyChart();
+    focusTarget.current = chart.key;
     setCharts([...charts, chart]);
     setOpenKey(chart.key);
   };
@@ -414,6 +429,7 @@ const Form = () => {
       navigate(`/stack-definitions/${createdId.current}/edit`, { replace: true });
       return;
     }
+    setError(null);
     const d = initial.details;
     setName(d.name);
     setDescription(d.description);
@@ -588,9 +604,8 @@ const Form = () => {
           const rule = templateCharts.find((tc) => tc.chart_name === chart.chart_name);
           const isRequired = rule?.required === true;
           const lockedValues = rule?.locked_values || '';
-          const pinned = rule?.chart_version && rule.chart_version !== chart.chart_version
-            ? `Template v${sourceTemplateVersion} pins ${rule.chart_version}`
-            : undefined;
+          const pin = pinnedVersions[chart.chart_name];
+          const pinned = pin && pin !== chart.chart_version ? `Template v${sourceTemplateVersion} pins ${pin}` : undefined;
           const title = `${index + 1}. ${chart.chart_name || 'New chart'}`;
           const open = chart.key === openKey;
           const added = !initialCharts.has(chart.key);
@@ -703,6 +718,12 @@ const Form = () => {
       )}
     </Box>
   );
+};
+
+// /new and /:id/edit render this in one place: the key gives each definition a fresh form.
+const Form = () => {
+  const { id } = useParams<{ id: string }>();
+  return <DefinitionForm key={id ?? 'new'} />;
 };
 
 export default Form;
