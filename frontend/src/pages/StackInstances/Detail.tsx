@@ -70,35 +70,12 @@ import RollbackDialog from './RollbackDialog';
 import TeamBadge from '../../components/TeamBadge';
 import EntityLink from '../../components/EntityLink';
 import { PageBreadcrumbs } from '../../components/PageHeader';
+import EditedTag, { FieldEditedTag, editedFieldSx, editedRowSx } from '../../components/EditedTag';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
 
 const metaValueSx = { color: 'text.primary', fontWeight: 600 } as const;
-
-/** Marks a field with an unsaved change, next to the save bar summary (#755). */
-// The space keeps "<label> Edited" as the accessible name; a flex row drops it.
-const EditedTag = () => (<>{' '}
-  <Box
-    component="span"
-    sx={{
-      display: 'inline-block', ml: 0.5, px: 0.75, border: 1, borderRadius: 1,
-      borderColor: 'tokens.warnLine', color: 'tokens.warnInk',
-      fontSize: 11, fontWeight: 600, lineHeight: 1.6, verticalAlign: 'middle', textTransform: 'none',
-    }}
-  >
-    Edited
-  </Box>
-</>);
-// The tag beside a field, level with the input.
-const FieldEditedTag = () => <Box component="span" sx={{ mt: 1.25 }}><EditedTag /></Box>;
-const editedRowSx = { display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' } as const;
-// A changed outlined field: a 2 px warn border on a warn wash.
-const editedFieldSx = {
-  '& .MuiOutlinedInput-root': { bgcolor: 'tokens.warnWash' },
-  // Focus and error keep their own outline.
-  '& .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover:not(.Mui-focused):not(.Mui-error) .MuiOutlinedInput-notchedOutline': { borderColor: 'tokens.warnLine', borderWidth: 2 },
-} as const;
 
 const Detail = () => {
   const { id } = useParams<{ id: string }>();

@@ -23,6 +23,10 @@ import { SAVED_AS_DRAFT_MESSAGE } from '../../utils/templateVersion';
 import PublishDialog from './PublishDialog';
 import TeamSelect from '../../components/TeamSelect';
 import { useTeams } from '../../hooks/useTeams';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import PageHeader from '../../components/PageHeader';
+import BottomBar from '../../components/BottomBar';
+import EditedTag, { editedFieldSx } from '../../components/EditedTag';
 
 const CATEGORIES = ['Web', 'API', 'Data', 'Infrastructure', 'Other'];
 
@@ -63,6 +67,26 @@ const chartSummary = (chart: ChartFormData): string => {
   return [ref || 'No chart set', chart.chart_version && `version ${chart.chart_version}`].filter(Boolean).join(', ');
 };
 
+interface Details {
+  name: string;
+  description: string;
+  category: string;
+  version: string;
+  defaultBranch: string;
+}
+
+const DETAIL_LABELS: [keyof Details, string][] = [
+  ['name', 'name'], ['description', 'description'], ['category', 'category'], ['version', 'version'], ['defaultBranch', 'default branch'],
+];
+const CHART_FIELD_LABELS: [keyof Omit<ChartFormData, 'key' | 'id'>, string][] = [
+  ['chart_name', 'chart name'], ['repository_url', 'repository URL'], ['chart_version', 'chart version'],
+  ['chart_path', 'chart path'], ['source_repo_url', 'source repo URL'], ['required', 'required'],
+  ['default_values', 'default values'], ['locked_values', 'locked values'],
+];
+
+/** A label with the Edited tag while the field differs from the loaded value. */
+const editedLabel = (label: string, edited: boolean) => <>{label}{edited && <EditedTag />}</>;
+
 // 44 px targets below md, as the other text actions of the epic.
 const cardActionSx = { minHeight: { xs: 44, md: 'auto' }, minWidth: { xs: 44, md: 'auto' } };
 
@@ -89,6 +113,12 @@ const Builder = () => {
   const [removedChartIds, setRemovedChartIds] = useState<string[]>([]);
   const [charts, setCharts] = useState<ChartFormData[]>([]);
   const [loading, setLoading] = useState(isEdit);
+  /** Values when the page opened: the Edited markers and the bar compare with these. */
+  const [initial, setInitial] = useState<{ details: Details; charts: ChartFormData[] }>({
+    details: { name: '', description: '', category: '', version: '', defaultBranch: 'master' },
+    charts: [],
+  });
+  const detailsHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Key of the one chart card that is open. */
@@ -130,6 +160,11 @@ const Builder = () => {
         setIsPublished(data.is_published);
         setStoredTeamId(data.team_id ?? '');
         setPublishedVersion(data.published_version ?? null);
+        const details = {
+          name: data.name, description: data.description, category: data.category,
+          version: data.version, defaultBranch: data.default_branch,
+        };
+        let loadedCharts: ChartFormData[] = [];
         if (data.charts) {
           storedValues.current = Object.fromEntries(
             data.charts.map((c: TemplateChartConfig) => [c.id, { default_values: c.default_values, locked_values: c.locked_values }]),
@@ -147,9 +182,11 @@ const Builder = () => {
             locked_values: c.locked_values,
             required: c.required,
           }));
+          loadedCharts = loaded;
           setCharts(loaded);
           setOpenKey(loaded[0]?.key ?? null);
         }
+        setInitial({ details, charts: loadedCharts });
       } catch {
         if (!stale) setError('Failed to load template');
       } finally {
@@ -257,6 +294,44 @@ const Builder = () => {
   /** True when users already get a release of this template, so a save only changes the draft. */
   const hasRelease = isEdit && (isPublished || Boolean(publishedVersion));
 
+  const details: Details = { name, description, category: categoryVal, version, defaultBranch };
+  const initialCharts = new Map(initial.charts.map((c) => [c.key, c]));
+  const chartChanged = (chart: ChartFormData, field: keyof ChartFormData) => {
+    const before = initialCharts.get(chart.key);
+    return before !== undefined && before[field] !== chart[field];
+  };
+  const currentKeys = charts.map((c) => c.key);
+  const keptBefore = initial.charts.map((c) => c.key).filter((k) => currentKeys.includes(k));
+  const keptNow = currentKeys.filter((k) => initialCharts.has(k));
+  const dirtyParts = [
+    ...DETAIL_LABELS.filter(([field]) => details[field] !== initial.details[field]).map(([, label]) => label),
+    ...(teamChoice !== null && teamChoice !== storedTeamId ? ['team'] : []),
+    ...charts.flatMap((chart) => CHART_FIELD_LABELS
+      .filter(([field]) => chartChanged(chart, field))
+      .map(([, label]) => `${initialCharts.get(chart.key)?.chart_name || 'new chart'} ${label}`)),
+    ...(keptBefore.join() !== keptNow.join() ? ['chart order'] : []),
+    ...charts.filter((c) => !initialCharts.has(c.key)).map((c) => `added ${c.chart_name || 'new chart'}`),
+    ...initial.charts.filter((c) => !currentKeys.includes(c.key)).map((c) => `removed ${c.chart_name || 'new chart'}`),
+  ];
+  const isDirty = dirtyParts.length > 0;
+  useUnsavedChanges(isDirty && !saving);
+
+  const handleDiscard = () => {
+    const d = initial.details;
+    setName(d.name);
+    setDescription(d.description);
+    setCategoryVal(d.category);
+    setVersion(d.version);
+    setDefaultBranch(d.defaultBranch);
+    setTeamChoice(null);
+    setCharts(initial.charts);
+    setRemovedChartIds([]);
+    setOpenKey(initial.charts[0]?.key ?? null);
+    // Closed cards have no editor to clear their errors.
+    for (const key of Object.keys(editorErrors)) reportEditor(key, null);
+    detailsHeadingRef.current?.focus();
+  };
+
   const handleSave = async () => {
     const savedTemplate = await persist();
     if (!savedTemplate) return;
@@ -303,42 +378,53 @@ const Builder = () => {
     return <LoadingState label="Loading template..." />;
   }
 
+  const workingCopy = `Changes go into the working copy${version ? ` (v${version})` : ''}.`;
+  const headerLine = !isEdit
+    ? 'Save creates a draft. Publish to make it available to definitions.'
+    : hasRelease
+      ? `${workingCopy} Stacks keep using ${publishedVersion ? `v${publishedVersion}` : 'the released version'} until you publish.`
+      : `${workingCopy} Publish to make it available to definitions.`;
+  const publishNote = `Publishing makes ${version ? `v${version}` : 'the working copy'} the version new definitions get.${hasRelease ? ' Existing definitions are offered an upgrade.' : ''}`;
+  const saveBlocked = saving || !name || hasEditorError;
+  const fieldSx = (edited: boolean) => (edited ? editedFieldSx : undefined);
+
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        {isEdit ? 'Edit Template' : 'Create Template'}
-      </Typography>
+      <PageHeader
+        title={isEdit ? 'Edit template' : 'New template'}
+        description={headerLine}
+        breadcrumbs={isEdit
+          ? [{ label: 'Templates', to: '/templates' }, { label: initial.details.name || 'Template', to: `/templates/${id}` }, { label: 'Edit template' }]
+          : [{ label: 'Templates', to: '/templates' }, { label: 'New template' }]}
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      <Paper sx={{ p: 3, mb: 3 }}>
-        <Typography variant="h6" component="h2" gutterBottom>Template Details</Typography>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required fullWidth />
-          <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} fullWidth multiline rows={2} />
-          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2 }}>
-            <TextField
-              label="Category"
-              value={categoryVal}
-              onChange={(e) => setCategoryVal(e.target.value)}
-              select
-              sx={{ minWidth: { sm: 200 } }}
-            >
-              {CATEGORIES.map((c) => (
-                <MenuItem key={c} value={c}>{c}</MenuItem>
-              ))}
-            </TextField>
-            <TextField label="Version" value={version} onChange={(e) => setVersion(e.target.value)} sx={{ minWidth: { sm: 150 } }} />
-            <TextField label="Default Branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} sx={{ minWidth: { sm: 150 } }} />
-          </Box>
+      <Paper component="section" aria-labelledby="template-details-title" sx={{ p: 3, mb: 3 }}>
+        <Typography id="template-details-title" ref={detailsHeadingRef} tabIndex={-1} variant="h6" component="h2" sx={{ mb: 2 }}>Details</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+          <TextField label={editedLabel('Name', name !== initial.details.name)} sx={fieldSx(name !== initial.details.name)}
+            value={name} onChange={(e) => setName(e.target.value)} required />
+          <TextField
+            label={editedLabel('Category', categoryVal !== initial.details.category)}
+            sx={fieldSx(categoryVal !== initial.details.category)}
+            value={categoryVal}
+            onChange={(e) => setCategoryVal(e.target.value)}
+            select
+          >
+            {CATEGORIES.map((c) => (
+              <MenuItem key={c} value={c}>{c}</MenuItem>
+            ))}
+          </TextField>
+          <TextField label={editedLabel('Description', description !== initial.details.description)}
+            sx={{ gridColumn: { md: 'span 2' }, ...fieldSx(description !== initial.details.description) }}
+            value={description} onChange={(e) => setDescription(e.target.value)} multiline rows={2} />
+          <TextField label={editedLabel('Version', version !== initial.details.version)} sx={fieldSx(version !== initial.details.version)}
+            value={version} onChange={(e) => setVersion(e.target.value)} />
+          <TextField label={editedLabel('Default branch', defaultBranch !== initial.details.defaultBranch)}
+            sx={fieldSx(defaultBranch !== initial.details.defaultBranch)}
+            value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} />
           {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
-          {hasRelease && (
-            <Alert severity="info">
-              {publishedVersion
-                ? `Users get version ${publishedVersion}. Saving changes the draft only. Publish a new version to release the changes.`
-                : 'Saving changes the draft only. Publish a new version to release the changes.'}
-            </Alert>
-          )}
         </Box>
       </Paper>
 
@@ -352,6 +438,8 @@ const Builder = () => {
         {charts.map((chart, index) => {
           const title = `${index + 1}. ${chart.chart_name || 'New chart'}`;
           const open = chart.key === openKey;
+          const added = !initialCharts.has(chart.key);
+          const changed = CHART_FIELD_LABELS.some(([field]) => chartChanged(chart, field));
           return (
             <Box key={chart.key} sx={{ mb: 2, px: 2, py: open ? 2 : 1.5, border: 1, borderColor: 'divider', borderRadius: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: open ? 2 : 0 }}>
@@ -363,7 +451,7 @@ const Builder = () => {
                     ref={(el: HTMLElement | null) => { headingRefs.current[chart.key] = el; }}
                     sx={{ display: 'inline', fontWeight: 600, overflowWrap: 'anywhere' }}
                   >
-                    {title}
+                    {title}{(added || (!open && changed)) && <EditedTag />}
                   </Typography>
                   {!open && (
                     <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1, overflowWrap: 'anywhere' }}>
@@ -388,19 +476,20 @@ const Builder = () => {
               {open && (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
-                    <TextField label="Chart name" value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} required size="small" />
-                    <TextField label="Repository URL" value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} size="small" />
-                    <TextField label="Chart version" value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} size="small" />
-                    <TextField label="Chart path" value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} size="small" />
-                    <TextField label="Source repo URL" value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} size="small" />
+                    <TextField label={editedLabel('Chart name', chartChanged(chart, 'chart_name'))} sx={fieldSx(chartChanged(chart, 'chart_name'))} value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} required size="small" />
+                    <TextField label={editedLabel('Repository URL', chartChanged(chart, 'repository_url'))} sx={fieldSx(chartChanged(chart, 'repository_url'))} value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} size="small" />
+                    <TextField label={editedLabel('Chart version', chartChanged(chart, 'chart_version'))} sx={fieldSx(chartChanged(chart, 'chart_version'))} value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} size="small" />
+                    <TextField label={editedLabel('Chart path', chartChanged(chart, 'chart_path'))} sx={fieldSx(chartChanged(chart, 'chart_path'))} value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} size="small" />
+                    <TextField label={editedLabel('Source repo URL', chartChanged(chart, 'source_repo_url'))} sx={fieldSx(chartChanged(chart, 'source_repo_url'))} value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} size="small" />
                   </Box>
                   <FormControlLabel
                     control={<Checkbox checked={chart.required} onChange={(e) => updateChart(index, 'required', e.target.checked)} />}
-                    label="Required: definitions cannot remove this chart"
+                    label={editedLabel('Required: definitions cannot remove this chart', chartChanged(chart, 'required'))}
                   />
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
                     <YamlEditor
                       label="Default values (YAML)"
+                      labelEnd={chartChanged(chart, 'default_values') ? <EditedTag /> : undefined}
                       value={chart.default_values}
                       onChange={(val) => updateChart(index, 'default_values', val)}
                       onValidationChange={(message) => reportEditor(`${chart.key}:default_values`, message)}
@@ -408,6 +497,7 @@ const Builder = () => {
                     />
                     <YamlEditor
                       label="Locked values (YAML)"
+                      labelEnd={chartChanged(chart, 'locked_values') ? <EditedTag /> : undefined}
                       value={chart.locked_values}
                       onChange={(val) => updateChart(index, 'locked_values', val)}
                       onValidationChange={(message) => reportEditor(`${chart.key}:locked_values`, message)}
@@ -423,22 +513,18 @@ const Builder = () => {
         <Button variant="outlined" startIcon={<AddIcon />} onClick={addChart}>Add chart</Button>
       </Paper>
 
-      <Box sx={{ display: 'flex', gap: 2 }}>
-        <Button variant="contained" onClick={handleSave} disabled={saving || !name || hasEditorError}>
-          {saving ? 'Saving...' : 'Save Template'}
-        </Button>
-        <Button variant="outlined" onClick={handleSaveAndPublish} disabled={saving || !name || hasEditorError}>
-          Save and Publish
-        </Button>
-        {hasEditorError && (
-          <Typography variant="body2" color="error" role="alert" data-testid="yaml-error-hint" sx={{ alignSelf: 'center' }}>
-            {EDITOR_ERROR_HINT}
-          </Typography>
-        )}
-        <Button variant="outlined" onClick={() => navigate('/templates')}>
-          Cancel
-        </Button>
-      </Box>
+      {isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
+          warning={hasEditorError ? EDITOR_ERROR_HINT : publishNote}
+          actions={[
+            { label: 'Discard', onClick: handleDiscard, disabled: saving },
+            { label: 'Save draft', onClick: handleSave, disabled: saveBlocked },
+          ]}
+          mainAction={{ label: 'Save and publish', onClick: handleSaveAndPublish, disabled: saveBlocked }}
+        />
+      )}
 
       {publishTarget && (
         <PublishDialog
