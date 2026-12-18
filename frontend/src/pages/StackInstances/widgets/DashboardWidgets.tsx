@@ -19,11 +19,13 @@ interface Props {
   failing: StackInstance[];
   expiring: (StackInstance & { expires_at: string })[];
   onExtended: (id: string, newExpiresAt: string) => void;
+  /** Shown at the right end of the pill row. */
+  trailing?: ReactNode;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-const DashboardWidgets = ({ failing, expiring, onExtended }: Props) => {
+const DashboardWidgets = ({ failing, expiring, onExtended, trailing }: Props) => {
   const { user } = useAuth();
   // The API sends cluster health only to admin and devops (same rule as
   // GET /clusters). Role user does not see the pill instead of "unknown".
@@ -129,6 +131,7 @@ const DashboardWidgets = ({ failing, expiring, onExtended }: Props) => {
             {showClusterHealth ? 'Cluster health and recent deploys did not load.' : 'Recent deploys did not load.'}
           </Typography>
         )}
+        {trailing && <Box sx={{ ml: 'auto' }}>{trailing}</Box>}
       </Box>
       {openPill && (
         <Paper id={panelId} role="region" aria-label={openPill.region} variant="outlined" sx={{ mt: 1, p: 2 }}>

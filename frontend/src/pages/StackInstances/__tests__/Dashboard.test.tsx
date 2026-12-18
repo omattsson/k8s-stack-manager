@@ -41,6 +41,9 @@ vi.mock('../../../api/client', () => ({
     getStatus: vi.fn().mockRejectedValue(new Error('no status')),
     getPods: vi.fn().mockRejectedValue(new Error('no pods')),
     extend: vi.fn(),
+    deploy: vi.fn(),
+    stop: vi.fn(),
+    deployPreview: vi.fn().mockResolvedValue({ instance_id: '', instance_name: '', charts: [] }),
   },
   clusterService: {
     list: vi.fn().mockResolvedValue([]),
@@ -528,8 +531,9 @@ describe('Dashboard', () => {
       expect(screen.queryByRole('checkbox', { name: 'Select Instance A' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: 'Select Instance B' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: 'Select all instances' })).not.toBeInTheDocument();
-      // Details stay available for every instance.
-      expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(2);
+      // Each stack name stays a link to its page.
+      expect(screen.getByRole('link', { name: 'Instance A' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Instance B' })).toBeInTheDocument();
     });
 
     it('shows checkboxes on each instance card', async () => {
@@ -1465,6 +1469,168 @@ describe('Dashboard', () => {
     });
   });
 
+  describe('Cards and Table view (#754)', () => {
+    const renderTwo = () => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'a', name: 'Alpha', status: 'draft', namespace: 'stack-a' }),
+        mockInstance({ id: 'b', name: 'Beta', namespace: 'stack-b' }),
+      ]);
+      return render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+    };
+
+    it('shows cards by default and a table after the toggle, and keeps the choice', async () => {
+      const user = userEvent.setup();
+      renderTwo();
+      await screen.findByRole('heading', { level: 2, name: 'Alpha' });
+      const view = screen.getByRole('group', { name: 'View' });
+      expect(within(view).getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('region', { name: 'Stacks' })).not.toBeInTheDocument();
+
+      await user.click(within(view).getByRole('button', { name: 'Table' }));
+      const table = within(screen.getByRole('region', { name: 'Stacks' })).getByRole('table');
+      expect(within(table).getByRole('link', { name: 'Alpha' })).toBeInTheDocument();
+      expect(within(table).getByRole('button', { name: 'Deploy Alpha' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: 'Alpha' })).not.toBeInTheDocument();
+      expect(localStorage.getItem('stackListView')).toBe('table');
+    });
+
+    it('opens in the stored view', async () => {
+      localStorage.setItem('stackListView', 'table');
+      renderTwo();
+      expect(await screen.findByRole('region', { name: 'Stacks' })).toBeInTheDocument();
+    });
+
+    it('selects in the table with the same checkbox names', async () => {
+      const user = userEvent.setup();
+      localStorage.setItem('stackListView', 'table');
+      renderTwo();
+      const table = await screen.findByRole('region', { name: 'Stacks' });
+      await user.click(within(table).getByRole('checkbox', { name: 'Select Alpha' }));
+      expect(screen.getByText(/1 selected/i)).toBeInTheDocument();
+    });
+
+    it('falls back to cards when storage fails', async () => {
+      const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+      try {
+        renderTwo();
+        expect(await screen.findByRole('heading', { level: 2, name: 'Alpha' })).toBeInTheDocument();
+      } finally {
+        get.mockRestore();
+      }
+    });
+  });
+
+  describe('card quick actions (#754)', () => {
+    const later = () => new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+    const renderList = (list: ReturnType<typeof mockInstance>[]) => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(list);
+      return render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+    };
+
+    it('offers Deploy for draft and stopped, Stop for running, and nothing for error', async () => {
+      renderList([
+        mockInstance({ id: 'd1', name: 'Draft One', status: 'draft', namespace: 'stack-d1' }),
+        mockInstance({ id: 's1', name: 'Stopped One', status: 'stopped', namespace: 'stack-s1' }),
+        mockInstance({ id: 'r1', name: 'Running One', status: 'running', namespace: 'stack-r1' }),
+        mockInstance({ id: 'e1', name: 'Broken One', status: 'error', namespace: 'stack-e1' }),
+      ]);
+      expect(await screen.findByRole('button', { name: 'Deploy Draft One' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Deploy Stopped One' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Stop Running One' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Deploy Running One' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Broken One$/ })).not.toBeInTheDocument();
+    });
+
+    it('deploys after the preview is confirmed', async () => {
+      const user = userEvent.setup();
+      (instanceService.deploy as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderList([mockInstance({ id: 'd1', name: 'Draft One', status: 'draft', namespace: 'stack-d1' })]);
+      await user.click(await screen.findByRole('button', { name: 'Deploy Draft One' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(instanceService.deployPreview).toHaveBeenCalledWith('d1');
+      expect(instanceService.deploy).not.toHaveBeenCalled();
+      await user.click(await within(dialog).findByRole('button', { name: 'Deploy' }));
+      await waitFor(() => expect(instanceService.deploy).toHaveBeenCalledWith('d1'));
+      expect(await screen.findByText('Deployment started for Draft One')).toBeInTheDocument();
+    });
+
+    it('shows the API error when the deploy fails', async () => {
+      const user = userEvent.setup();
+      (instanceService.deploy as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('quota'));
+      renderList([mockInstance({ id: 'd1', name: 'Draft One', status: 'draft', namespace: 'stack-d1' })]);
+      await user.click(await screen.findByRole('button', { name: 'Deploy Draft One' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(await within(dialog).findByRole('button', { name: 'Deploy' }));
+      expect(await screen.findByText('Failed to start deployment of Draft One')).toBeInTheDocument();
+    });
+
+    it('disables Deploy while the deploy request runs', async () => {
+      const user = userEvent.setup();
+      let finish: (v: unknown) => void = () => {};
+      (instanceService.deploy as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((r) => { finish = r; }));
+      renderList([mockInstance({ id: 'd1', name: 'Draft One', status: 'draft', namespace: 'stack-d1' })]);
+      await user.click(await screen.findByRole('button', { name: 'Deploy Draft One' }));
+      await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Deploy' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Deploy Draft One' })).toBeDisabled());
+      await act(async () => { finish({}); });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Deploy Draft One' })).toBeEnabled());
+    });
+
+    it('keeps the stack name in the stop dialog while it closes', async () => {
+      const user = userEvent.setup();
+      renderList([mockInstance({ id: 'r1', name: 'Running One', status: 'running', namespace: 'stack-r1' })]);
+      await user.click(await screen.findByRole('button', { name: 'Stop Running One' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Stop Running One?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText('Stop ?')).not.toBeInTheDocument();
+    });
+
+    it('stops only after the confirmation', async () => {
+      const user = userEvent.setup();
+      (instanceService.stop as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderList([mockInstance({ id: 'r1', name: 'Running One', status: 'running', namespace: 'stack-r1' })]);
+      await user.click(await screen.findByRole('button', { name: 'Stop Running One' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Stop Running One?' });
+      expect(instanceService.stop).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(instanceService.stop).toHaveBeenCalledWith('r1'));
+      expect(await screen.findByText('Stop started for Running One')).toBeInTheDocument();
+    });
+
+    it('offers Extend on a running stack with an expiry', async () => {
+      renderList([
+        mockInstance({ id: 'r1', name: 'Running One', status: 'running', namespace: 'stack-r1', expires_at: later() }),
+        mockInstance({ id: 'r2', name: 'No Expiry', status: 'running', namespace: 'stack-r2' }),
+        mockInstance({ id: 's1', name: 'Stopped One', status: 'stopped', namespace: 'stack-s1', expires_at: later() }),
+      ]);
+      expect(await screen.findByRole('button', { name: 'Extend Running One' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Extend No Expiry' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Extend Stopped One' })).not.toBeInTheDocument();
+    });
+
+    it('shows actions only on the stacks a user with role user owns', async () => {
+      authState.user = { id: 'u1', username: 'alice', role: 'user', display_name: 'Alice' };
+      renderList([
+        mockInstance({ id: 'd1', name: 'Mine', status: 'draft', namespace: 'stack-d1', owner_id: 'u1' }),
+        mockInstance({ id: 'd2', name: 'Theirs', status: 'draft', namespace: 'stack-d2', owner_id: 'u2' }),
+      ]);
+      expect(await screen.findByRole('button', { name: 'Deploy Mine' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Deploy Theirs' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('Instance Card Details', () => {
     it('shows cluster name on instance card when cluster_id is set', async () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -1751,10 +1917,9 @@ describe('Dashboard', () => {
       });
     });
 
-    it('navigates to detail page when Details button is clicked', async () => {
-      // This test verifies the Details button renders on cards
+    it('links the stack name to the detail page (#754)', async () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
-        mockInstance({ id: 'inst-1', name: 'My Stack', namespace: 'stack-my' }),
+        mockInstance({ id: 'inst-1', name: 'My Stack', namespace: 'stack-my', owner_username: 'carol' }),
       ]);
       render(
         <MemoryRouter>
@@ -1766,7 +1931,28 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('My Stack')).toBeInTheDocument();
       });
-      expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument();
+      const link = screen.getByRole('link', { name: 'My Stack' });
+      expect(link).toHaveAttribute('href', '/stack-instances/inst-1');
+      expect(screen.getByRole('heading', { level: 2, name: 'My Stack' })).toContainElement(link);
+      expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+      expect(screen.getByText('Owner: carol')).toBeInTheDocument();
+    });
+
+    it('shows the error reason on a failed card only (#754)', async () => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'e1', name: 'Broken', namespace: 'stack-b', status: 'error', error_message: 'image pull failed' }),
+        mockInstance({ id: 'r1', name: 'Fine', namespace: 'stack-f', status: 'running', error_message: 'old failure' }),
+      ]);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      const reason = await screen.findByText('image pull failed');
+      expect(reason).toHaveAttribute('title', 'image pull failed');
+      expect(screen.queryByText('old failure')).not.toBeInTheDocument();
     });
   });
 

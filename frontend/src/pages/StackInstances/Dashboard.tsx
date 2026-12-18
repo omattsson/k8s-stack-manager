@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef, useId } from 'react';
 import { timeAgo } from '../../utils/timeAgo';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
@@ -12,7 +12,6 @@ import {
   Grid,
   Card,
   CardContent,
-  CardActions,
   Button,
   Alert,
   TextField,
@@ -31,16 +30,13 @@ import {
   CircularProgress,
   LinearProgress,
   Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
 } from '@mui/material';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
-import CancelIcon from '@mui/icons-material/Cancel';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -51,6 +47,11 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import StatusChip from '../../components/StatusChip';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
+import PodHealthIcon from './PodHealthIcon';
+import InstanceQuickActions from './InstanceQuickActions';
+import InstanceTable from './InstanceTable';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import DeployPreviewDialog from '../../components/DeployPreviewDialog';
 import DashboardWidgets from './widgets/DashboardWidgets';
 import { instanceService, clusterService, favoriteService, templateService, teamService } from '../../api/client';
 import type { InstanceListFilter } from '../../api/client';
@@ -126,6 +127,17 @@ const storeScope = (scope: Scope) => {
   }
 };
 
+type View = 'cards' | 'table';
+const VIEW_STORAGE_KEY = 'stackListView';
+
+const readStoredView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'cards';
+  } catch {
+    return 'cards';
+  }
+};
+
 type BulkAction = 'deploy' | 'stop' | 'clean' | 'delete';
 
 const BULK_ACTION_LABELS: Record<BulkAction, string> = {
@@ -179,33 +191,6 @@ const getPrimaryUrl = (status: NamespaceStatus): string | null => {
 
 type K8sHealthStatus = NamespaceStatus['status'];
 
-/**
- * A shape for each pod health, so that the state does not depend on colour:
- * warning and error are nearly the same lightness in light mode.
- */
-const POD_HEALTH_ICONS: Record<K8sHealthStatus, { Icon: typeof CheckCircleIcon; color: string }> = {
-  healthy: { Icon: CheckCircleIcon, color: 'success.main' },
-  progressing: { Icon: AutorenewIcon, color: 'info.main' },
-  degraded: { Icon: WarningAmberIcon, color: 'warning.main' },
-  error: { Icon: CancelIcon, color: 'error.main' },
-  not_found: { Icon: HelpOutlineIcon, color: 'text.secondary' },
-};
-
-const PodHealthIcon = ({ status }: { status?: K8sHealthStatus }) => {
-  if (!status) return null;
-  const { Icon, color } = POD_HEALTH_ICONS[status] ?? POD_HEALTH_ICONS.not_found;
-  return (
-    <Tooltip title={`Health: ${status}`} arrow>
-      <Icon
-        role="img"
-        aria-hidden={false}
-        aria-label={`Pod health: ${status}`}
-        sx={{ fontSize: 16, color, ml: 1, flexShrink: 0 }}
-      />
-    </Tooltip>
-  );
-};
-
 interface InstanceCardProps {
   instance: StackInstance;
   isSelected: boolean;
@@ -216,11 +201,15 @@ interface InstanceCardProps {
   url?: string;
   k8sHealth?: K8sHealthStatus;
   onToggleSelect: (id: string) => void;
-  onNavigate: (path: string) => void;
   onFavoriteChange: (id: string, favorited: boolean) => void;
+  canModify: boolean;
+  busy: boolean;
+  onDeploy: (instance: StackInstance) => void;
+  onStop: (instance: StackInstance) => void;
+  onExtended: (id: string, expiresAt: string) => void;
 }
 
-const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onNavigate, onFavoriteChange }: InstanceCardProps) => (
+const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onFavoriteChange, canModify, busy, onDeploy, onStop, onExtended }: InstanceCardProps) => (
   <Card
     sx={{
       height: '100%',
@@ -250,18 +239,32 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
             initialFavorited={isFavorite}
             onChange={(favorited) => onFavoriteChange(instance.id, favorited)}
           />
-          <Typography variant="h6" component="h2" noWrap>
-            {instance.name}
+          <Typography variant="h6" component="h2" sx={{ minWidth: 0 }}>
+            {/* The link clips itself: a clipping h2 would cut its focus ring. */}
+            <Link component={RouterLink} to={`/stack-instances/${instance.id}`} color="inherit" underline="hover" noWrap sx={{ display: 'block' }}>
+              {instance.name}
+            </Link>
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
           <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
-          {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing') && k8sHealth && (
-            <PodHealthIcon status={k8sHealth} />
-          )}
+          <PodHealthIcon status={k8sHealth} instanceStatus={instance.status} />
         </Box>
       </Box>
+      {instance.status === 'error' && instance.error_message && (
+        <Typography
+          variant="body2"
+          color="error"
+          title={instance.error_message}
+          sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', mb: 0.5 }}
+        >
+          {instance.error_message}
+        </Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Branch: {instance.branch}</Typography>
+      {instance.owner_username && (
+        <Typography variant="body2" color="text.secondary">Owner: {instance.owner_username}</Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Namespace: {instance.namespace}</Typography>
       {instance.definition_name && (
         <Typography variant="body2" color="text.secondary">Definition: {instance.definition_name}</Typography>
@@ -290,12 +293,8 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Tooltip>
       )}
+      <InstanceQuickActions instance={instance} canModify={canModify} sx={{ mt: 1 }} busy={busy} onDeploy={onDeploy} onStop={onStop} onExtended={onExtended} />
     </CardContent>
-    <CardActions>
-      <Button size="small" onClick={() => onNavigate(`/stack-instances/${instance.id}`)}>
-        Details
-      </Button>
-    </CardActions>
   </Card>
 );
 
@@ -323,6 +322,16 @@ const Dashboard = () => {
     return isScope(fromUrl) ? fromUrl : readStoredScope();
   });
   const [scope, setScope] = useState<Scope | null>(initialScope);
+  const [view, setView] = useState<View>(readStoredView);
+  const changeView = (next: View | null) => {
+    if (!next) return;
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // The choice then lasts only for this page.
+    }
+  };
   // My team shows only for a member of a team.
   const [hasTeam, setHasTeam] = useState(false);
   // The resolved scope; null until the first load ends. Never auto.
@@ -1001,6 +1010,30 @@ const Dashboard = () => {
     }
   }, [bulkAction, bulkDeletePlan, selectedIds, showSuccess, showError, refreshInstances]);
 
+  // The target outlives the open flag, so a closing dialog keeps its text.
+  const [deployTarget, setDeployTarget] = useState<StackInstance | null>(null);
+  const [deployOpen, setDeployOpen] = useState(false);
+  const [stopTarget, setStopTarget] = useState<StackInstance | null>(null);
+  const [stopOpen, setStopOpen] = useState(false);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const openDeploy = useCallback((inst: StackInstance) => { setDeployTarget(inst); setDeployOpen(true); }, []);
+  const openStop = useCallback((inst: StackInstance) => { setStopTarget(inst); setStopOpen(true); }, []);
+  const runQuickAction = useCallback(async (action: 'deploy' | 'stop', inst: StackInstance) => {
+    setBusyIds((prev) => new Set(prev).add(inst.id));
+    const done = () => setBusyIds((prev) => { const next = new Set(prev); next.delete(inst.id); return next; });
+    try {
+      await (action === 'deploy' ? instanceService.deploy(inst.id) : instanceService.stop(inst.id));
+      showSuccess(action === 'deploy' ? `Deployment started for ${inst.name}` : `Stop started for ${inst.name}`);
+    } catch (err) {
+      showError(await describeApiError(err, action === 'deploy' ? `Failed to start deployment of ${inst.name}` : `Failed to stop ${inst.name}`));
+      done();
+      return;
+    }
+    // Stay busy until the list shows the new status.
+    await refreshInstances();
+    done();
+  }, [showSuccess, showError, refreshInstances]);
+
   const handleBulkResultClose = useCallback(() => {
     setBulkResultOpen(false);
     setBulkResult(null);
@@ -1136,7 +1169,17 @@ const Dashboard = () => {
         ))}
       </Box>
 
-      <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
+      <DashboardWidgets
+        failing={failing}
+        expiring={expiring}
+        onExtended={handleExtended}
+        trailing={(
+          <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, next: View | null) => changeView(next)} aria-label="View">
+            <ToggleButton value="cards">Cards</ToggleButton>
+            <ToggleButton value="table">Table</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+      />
 
       {/* Bulk Action Toolbar */}
       {selectedIds.size > 0 && (
@@ -1276,26 +1319,65 @@ const Dashboard = () => {
               </Typography>
             </Box>
           )}
-          <Grid container spacing={3}>
-            {filtered.map((instance) => (
-              <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
-                <InstanceCard
-                  instance={instance}
-                  isSelected={selectedIds.has(instance.id)}
-                  selectable={selectableIds.has(instance.id)}
-                  isFavorite={favoriteInstanceIds.has(instance.id)}
-                  clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
-                  url={instanceUrls[instance.id]}
-                  k8sHealth={instanceHealth[instance.id]}
-                  onToggleSelect={toggleSelect}
-                  onNavigate={navigate}
-                  onFavoriteChange={handleFavoriteChange}
-                />
-              </Grid>
-            ))}
-          </Grid>
+          {view === 'table' ? (
+            <InstanceTable
+              instances={filtered}
+              selectedIds={selectedIds}
+              selectableIds={selectableIds}
+              clusterNames={clusterNameMap}
+              urls={instanceUrls}
+              canModify={(inst) => canModifyInstance(user, inst)}
+              busyIds={busyIds}
+              favoriteIds={favoriteInstanceIds}
+              health={instanceHealth}
+              onFavoriteChange={handleFavoriteChange}
+              onToggleSelect={toggleSelect}
+              onDeploy={openDeploy}
+              onStop={openStop}
+              onExtended={handleExtended}
+            />
+          ) : (
+            <Grid container spacing={3}>
+              {filtered.map((instance) => (
+                <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
+                  <InstanceCard
+                    instance={instance}
+                    isSelected={selectedIds.has(instance.id)}
+                    selectable={selectableIds.has(instance.id)}
+                    isFavorite={favoriteInstanceIds.has(instance.id)}
+                    clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
+                    url={instanceUrls[instance.id]}
+                    k8sHealth={instanceHealth[instance.id]}
+                    onToggleSelect={toggleSelect}
+                    onFavoriteChange={handleFavoriteChange}
+                    canModify={canModifyInstance(user, instance)}
+                    busy={busyIds.has(instance.id)}
+                    onDeploy={openDeploy}
+                    onStop={openStop}
+                    onExtended={handleExtended}
+                  />
+                </Grid>
+              ))}
+            </Grid>
+          )}
         </Box>
       )}
+
+      <DeployPreviewDialog
+        open={deployOpen}
+        instanceId={deployTarget?.id ?? ''}
+        instanceName={deployTarget?.name ?? ''}
+        onConfirm={() => { if (deployTarget) void runQuickAction('deploy', deployTarget); setDeployOpen(false); }}
+        onClose={() => setDeployOpen(false)}
+      />
+      <ConfirmDialog
+        open={stopOpen}
+        title={`Stop ${stopTarget?.name ?? ''}?`}
+        message="This uninstalls all Helm releases of the instance. The namespace stays. You can deploy the instance again later."
+        onConfirm={() => { if (stopTarget) void runQuickAction('stop', stopTarget); setStopOpen(false); }}
+        onCancel={() => setStopOpen(false)}
+        confirmText="Stop"
+      />
 
       {/* Bulk Confirm Dialog */}
       <Dialog open={bulkConfirmOpen} onClose={handleBulkConfirmCancel} maxWidth="sm" fullWidth>

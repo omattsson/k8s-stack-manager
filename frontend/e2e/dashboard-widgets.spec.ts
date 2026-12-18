@@ -516,12 +516,15 @@ test.describe('Stack list fold', () => {
     updated_at: '2026-01-01T00:00:00Z',
   }));
 
-  for (const { name, viewport, maxY } of [
-    { name: 'desktop', viewport: { width: 1440, height: 900 }, maxY: 900 },
-    { name: 'phone', viewport: { width: 390, height: 844 }, maxY: 844 },
+  for (const { name, viewport, maxY, view, lastInFold } of [
+    { name: 'desktop', viewport: { width: 1440, height: 900 }, maxY: 900, view: 'cards' },
+    { name: 'phone', viewport: { width: 390, height: 844 }, maxY: 844, view: 'cards' },
+    // The table must show at least 10 stacks above the fold (#754).
+    { name: 'desktop, table', viewport: { width: 1440, height: 900 }, maxY: 900, view: 'table', lastInFold: 9 },
   ]) {
     test(`first stack starts within ${maxY} px on ${name}`, async ({ page }) => {
       await page.setViewportSize(viewport);
+      await page.addInitScript((v) => localStorage.setItem('stackListView', v), view);
       await loginAsDevops(page);
       await mockListAPI(page, '/api/v1/stack-instances', stacks);
       await page.route(/\/api\/v1\/dashboard$/, (route) =>
@@ -540,6 +543,10 @@ test.describe('Stack list fold', () => {
         await expect(page.getByRole('combobox', { name: label })).toBeVisible();
       }
       expect((await first.boundingBox())!.y).toBeLessThan(maxY);
+      if (lastInFold !== undefined) {
+        const box = (await page.getByText(`fold-stack-${lastInFold}`, { exact: true }).boundingBox())!;
+        expect(box.y + box.height).toBeLessThan(maxY);
+      }
     });
   }
 });

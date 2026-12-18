@@ -278,9 +278,9 @@ test.describe('Stack Instance Management', () => {
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
-    // Click Details button on the card
+    // Open the stack from its name link
     const card = page.locator('.MuiCard-root', { hasText: instName });
-    await card.getByRole('button', { name: 'Details' }).click();
+    await card.getByRole('link', { name: instName, exact: true }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({

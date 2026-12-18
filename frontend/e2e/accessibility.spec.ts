@@ -349,6 +349,19 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     });
 
+    test(`STATE table view on the dashboard (${mode})`, async ({ page }) => {
+      await checkPage(page, mode, {
+        path: '/',
+        heading: 'Stack Instances',
+        allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
+        ready: async (p, runAxe) => {
+          await p.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table' }).click();
+          await expect(p.getByRole('region', { name: 'Stacks' }).getByRole('table'), 'the table view did not open').toBeVisible();
+          await runAxe();
+        },
+      });
+    });
+
     // The tab decides the action: Unpublish on My Templates, Publish on All Drafts.
     for (const [tab, action] of [['My Templates', 'Unpublish'], ['All Drafts', 'Publish']]) {
       test(`STATE selection toolbar in the template gallery, ${tab} (${mode})`, async ({ page }) => {
