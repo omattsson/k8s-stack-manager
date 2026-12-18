@@ -813,3 +813,51 @@ func TestListTemplates_ChartCount(t *testing.T) {
 		})
 	}
 }
+
+// TestGetTemplate_DefinitionCount checks definition_count on the template page
+// (#827): the count of definitions made from the template, and no count when
+// the count fails.
+func TestGetTemplate_DefinitionCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		id       string
+		countErr error
+		want     int // -1: no definition_count in the response
+	}{
+		{name: "counts the definitions", id: "t1", want: 2},
+		{name: "0 without definitions", id: "t2", want: 0},
+		{name: "failed count leaves it out", id: "t1", countErr: fmt.Errorf("db down"), want: -1},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := NewMockStackTemplateRepository()
+			seedTemplate(t, repo, "t1", "Used", "owner-1", true)
+			seedTemplate(t, repo, "t2", "Unused", "owner-1", true)
+			defs := NewMockStackDefinitionRepository()
+			for _, id := range []string{"d1", "d2"} {
+				require.NoError(t, defs.Create(context.Background(), &models.StackDefinition{ID: id, Name: id, OwnerID: "owner-1", SourceTemplateID: "t1"}))
+			}
+			if tt.countErr != nil {
+				defs.SetError(tt.countErr)
+			}
+			router := setupTemplateRouter(repo, NewMockTemplateChartConfigRepository(), defs, NewMockChartConfigRepository(), "uid-1", "user")
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/api/v1/templates/"+tt.id, nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp TemplateDetailResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := -1
+			if resp.DefinitionCount != nil {
+				got = *resp.DefinitionCount
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

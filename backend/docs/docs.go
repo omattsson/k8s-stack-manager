@@ -12726,6 +12726,10 @@ const docTemplate = `{
                 "default_branch": {
                     "type": "string"
                 },
+                "definition_count": {
+                    "description": "DefinitionCount is the number of definitions made from the template.\nOmitted when the count fails.",
+                    "type": "integer"
+                },
                 "description": {
                     "type": "string"
                 },

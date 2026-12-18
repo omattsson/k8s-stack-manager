@@ -836,6 +836,11 @@ definitions:
         type: string
       default_branch:
         type: string
+      definition_count:
+        description: |-
+          DefinitionCount is the number of definitions made from the template.
+          Omitted when the count fails.
+        type: integer
       description:
         type: string
       has_unpublished_changes:
