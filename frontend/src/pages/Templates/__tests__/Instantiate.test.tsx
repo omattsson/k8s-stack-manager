@@ -378,6 +378,26 @@ describe('Templates Instantiate', () => {
       expect(within(section('2. monitoring')).queryByText('Required by the template')).not.toBeInTheDocument();
     });
 
+    it('sends the charts that are switched off as excluded_charts, and omits the field when all are included', async () => {
+      const user = userEvent.setup();
+      (templateService.instantiate as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'def-new', name: 'x' });
+      await renderUse();
+      await user.click(within(bar()).getByRole('button', { name: 'Create definition' }));
+      await waitFor(() => expect(templateService.instantiate).toHaveBeenCalledTimes(1));
+      expect((templateService.instantiate as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toHaveProperty('excluded_charts');
+
+      await user.click(within(section('2. monitoring')).getByRole('switch', { name: 'Include' }));
+      await user.click(within(bar()).getByRole('button', { name: 'Create definition' }));
+      await waitFor(() => expect(templateService.instantiate).toHaveBeenCalledTimes(2));
+      expect((templateService.instantiate as ReturnType<typeof vi.fn>).mock.calls[1][1]).toMatchObject({ excluded_charts: ['monitoring'] });
+    });
+
+    it('describes the disabled switch of a required chart with its reason', async () => {
+      await renderUse();
+      expect(within(section('1. frontend')).getByRole('switch', { name: 'Include' })).toHaveAccessibleDescription('Required by the template');
+      expect(within(section('2. monitoring')).getByRole('switch', { name: 'Include' })).not.toHaveAccessibleDescription();
+    });
+
     it('shows the locked values read-only with the template note', async () => {
       await renderUse();
       const card = within(section('1. frontend'));

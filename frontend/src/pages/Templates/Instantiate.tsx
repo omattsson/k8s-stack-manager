@@ -128,10 +128,12 @@ const Instantiate = () => {
           }
         });
 
+      const excluded = chartOverrides.filter((co) => !co.enabled).map((co) => co.chart.chart_name);
       const definition = await templateService.instantiate(id, {
         name: defName,
         description: defDescription,
         chart_overrides: Object.keys(overridesMap).length > 0 ? overridesMap : undefined,
+        ...(excluded.length > 0 ? { excluded_charts: excluded } : {}),
         ...(showTeam ? { team_id: teamValue } : {}),
       });
       // Track in recently used templates
@@ -208,16 +210,24 @@ const Instantiate = () => {
 
       {chartOverrides.map((co, index) => {
         const titleId = `chart-${index}-title`;
+        const reasonId = `chart-${index}-required`;
         return (
           <Paper key={co.chart.id || co.chart.chart_name} component="section" aria-labelledby={titleId} sx={{ p: 3, mb: 2 }}>
             <Typography id={titleId} variant="h6" component="h2" sx={{ mb: 1 }}>{index + 1}. {co.chart.chart_name}</Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: co.enabled ? 2 : 0 }}>
               <FormControlLabel
-                control={<Switch checked={co.enabled} disabled={co.chart.required} onChange={() => toggleChart(index)} />}
+                control={(
+                  <Switch
+                    checked={co.enabled}
+                    disabled={co.chart.required}
+                    onChange={() => toggleChart(index)}
+                    slotProps={{ input: co.chart.required ? { 'aria-describedby': reasonId } : {} }}
+                  />
+                )}
                 label="Include"
               />
               {co.chart.required && (
-                <Typography variant="body2" color="text.secondary">Required by the template</Typography>
+                <Typography id={reasonId} variant="body2" color="text.secondary">Required by the template</Typography>
               )}
             </Box>
 

@@ -961,6 +961,9 @@ type instantiateTemplateRequest struct {
 	// (mapped by chart name) or a chart name. Keys for charts that are not in
 	// the published snapshot are ignored.
 	ChartOverrides map[string]string `json:"chart_overrides"`
+	// ExcludedCharts are chart names to leave out of the definition (#829).
+	// A required chart gives 400; names not in the release are ignored.
+	ExcludedCharts []string `json:"excluded_charts"`
 	// TeamID of the new definition (#120). Omitted or null: the team of the
 	// template. "": no team.
 	TeamID *string `json:"team_id"`
@@ -971,11 +974,12 @@ type instantiateTemplateRequest struct {
 // @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
 // @Description A template that is not published, or has no snapshot, gives 409 "Template has no published version".
 // @Description chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
+// @Description excluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.
 // @Tags        templates
 // @Accept      json
 // @Produce     json
 // @Param       id   path     string                true "Template ID"
-// @Param       body body     instantiateTemplateRequest true "Definition name, description and optional chart_overrides (default values per chart) and optional team_id"
+// @Param       body body     instantiateTemplateRequest true "Definition name, description, optional chart_overrides (default values per chart), optional excluded_charts and optional team_id"
 // @Success     201  {object} DefinitionWithChartsResponse
 // @Failure     400  {object} map[string]string
 // @Failure     401  {object} map[string]string
@@ -1041,12 +1045,23 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 			}
 		}
 	}
-	releaseCharts := make([]models.TemplateChartConfig, len(release.Charts))
-	copy(releaseCharts, release.Charts)
-	for i := range releaseCharts {
-		if values, ok := overrides[releaseCharts[i].ChartName]; ok {
-			releaseCharts[i].DefaultValues = values
+	excluded := make(map[string]bool, len(input.ExcludedCharts))
+	for _, name := range input.ExcludedCharts {
+		excluded[name] = true
+	}
+	releaseCharts := make([]models.TemplateChartConfig, 0, len(release.Charts))
+	for _, rc := range release.Charts {
+		if excluded[rc.ChartName] {
+			if rc.Required {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Chart %q is required by the template", rc.ChartName)})
+				return
+			}
+			continue
 		}
+		if values, ok := overrides[rc.ChartName]; ok {
+			rc.DefaultValues = values
+		}
+		releaseCharts = append(releaseCharts, rc)
 	}
 
 	now := time.Now().UTC()
