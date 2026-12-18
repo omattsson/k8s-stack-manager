@@ -118,7 +118,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   const EDITOR_PAGES: [string, () => PageSetup, string?, string?][] = [
     ['new stack definition', () => setup('new stack definition'), 'Add Chart'],
     ['edit stack definition', () => setup('edit stack definition')],
-    ['template builder', () => setup('template builder'), 'Add Chart'],
+    ['template builder', () => setup('template builder'), 'Add chart'],
     ['template instantiate', () => setup('template instantiate')],
     // The first editor here is read-only, and a read-only editor does not keep Tab.
     ['stack instance', () => setup('stack instance'), undefined, 'Your Overrides'],

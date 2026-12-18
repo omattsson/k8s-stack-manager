@@ -189,7 +189,7 @@ describe('Templates Builder', () => {
     await user.click(screen.getByRole('button', { name: /add chart/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Chart #1')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: '1. New chart' })).toBeInTheDocument();
     });
   });
 
@@ -327,7 +327,7 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
     await user.click(screen.getByRole('button', { name: /save template/i }));
 
     await waitFor(() => {
@@ -353,7 +353,7 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
     await user.click(screen.getByRole('button', { name: /save and publish/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
@@ -377,7 +377,7 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
     await user.click(screen.getByRole('button', { name: /save template/i }));
 
     expect(await screen.findByText('Failed to save template')).toBeInTheDocument();
@@ -476,7 +476,7 @@ describe('Templates Builder', () => {
       await user.click(screen.getByRole('button', { name: /break locked values/i }));
       const save = screen.getByRole('button', { name: /save template/i });
       await waitFor(() => expect(save).toBeDisabled());
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. web' }));
       await waitFor(() => expect(save).toBeEnabled());
     });
 
@@ -569,11 +569,11 @@ describe('Templates Builder', () => {
         .mockResolvedValueOnce({ id: 'n2' });
       renderAt('/templates/t1/edit');
       await screen.findByText('Edit Template');
+      // Add chart opens the new card and closes the others.
       await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
-      const names = screen.getAllByLabelText(/chart name/i);
-      await user.type(names[0], 'a');
-      await user.type(names[1], 'b');
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
       await user.click(screen.getByRole('button', { name: /save template/i }));
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /save template/i }));
@@ -596,17 +596,17 @@ describe('Templates Builder', () => {
         .mockResolvedValueOnce({ id: 'n2' });
       renderAt('/templates/t1/edit');
       await screen.findByText('Edit Template');
+      // Add chart opens the new card and closes the others.
       await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
-      const names = screen.getAllByLabelText(/chart name/i);
-      await user.type(names[0], 'a');
-      await user.type(names[1], 'b');
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
       await user.click(screen.getByRole('button', { name: /save template/i }));
       await waitFor(() => expect(templateService.addChart).toHaveBeenCalledTimes(1));
-      expect(screen.getByRole('button', { name: /remove chart 1/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Remove 1. a' })).toBeDisabled();
       await act(async () => { resolveA({ id: 'n1' }); });
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
       await user.click(screen.getByRole('button', { name: /save template/i }));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/templates/t1'));
       expect(templateService.deleteChart).toHaveBeenCalledWith('t1', 'n1');
@@ -706,7 +706,7 @@ describe('Templates Builder', () => {
       await setupEdit('t-alpha', [chart]);
       (templateService.deleteChart as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('x'));
       await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
       await pick(user, 'Beta');
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
@@ -725,6 +725,131 @@ describe('Templates Builder', () => {
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
       expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1].team_id).toBe('');
+    });
+  });
+
+  describe('chart cards in deploy order (#828)', () => {
+    const chartRow = (id: string, name: string, order: number, extra: Record<string, unknown> = {}) => ({
+      id, stack_template_id: 't1', chart_name: name, repository_url: 'oci://registry/charts', source_repo_url: '',
+      chart_path: name, chart_version: '1.0.0', default_values: '', locked_values: '', deploy_order: order,
+      required: false, created_at: '', ...extra,
+    });
+    const tmpl = (charts: unknown[]) => ({
+      id: 't1', name: 'T', description: '', category: 'Web', version: '1.0.0', default_branch: 'main',
+      is_published: false, charts,
+    });
+    const renderEditWith = async (charts: unknown[]) => {
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(tmpl(charts));
+      (templateService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', name: 'T' });
+      (templateService.updateChart as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      render(
+        <MemoryRouter initialEntries={['/templates/t1/edit']}>
+          <Routes>
+            <Route path="/templates/:id/edit" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByDisplayValue('T');
+    };
+    const cardTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+
+    it('sorts the charts by deploy_order, ties by name, on load', async () => {
+      await renderEditWith([chartRow('c1', 'web', 2), chartRow('c2', 'db', 1), chartRow('c3', 'api', 2)]);
+      expect(cardTitles()).toEqual(['1. db', '2. api', '3. web']);
+    });
+
+    it('has no Deploy Order field', async () => {
+      await renderEditWith([chartRow('c1', 'web', 1)]);
+      expect(screen.queryByLabelText(/deploy order/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Charts, in deploy order' })).toBeInTheDocument();
+    });
+
+    it('opens only the first card; the others show a one-line summary', async () => {
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2, { chart_version: '2.0.0' })]);
+      expect(screen.getAllByLabelText(/chart name/i)).toHaveLength(1);
+      expect(screen.getByLabelText(/chart name/i)).toHaveValue('api');
+      expect(screen.getByText('oci://registry/charts/web, version 2.0.0')).toBeInTheDocument();
+    });
+
+    it('Edit opens a closed card and closes the open one', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      expect(screen.queryByRole('button', { name: 'Edit 1. api' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Edit 2. web' }));
+      expect(screen.getByLabelText(/chart name/i)).toHaveValue('web');
+      expect(screen.getByRole('button', { name: 'Edit 1. api' })).toBeInTheDocument();
+    });
+
+    it('Move up and Move down reorder the cards; the first has no Move up, the last no Move down', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2), chartRow('c3', 'db', 3)]);
+      expect(screen.queryByRole('button', { name: 'Move up 1. api' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Move down 3. db' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      expect(cardTitles()).toEqual(['1. web', '2. api', '3. db']);
+      // Focus follows the moved card: its button can be gone at the end of the list.
+      expect(screen.getByRole('heading', { level: 3, name: '2. api' })).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Move up 3. db' }));
+      expect(cardTitles()).toEqual(['1. web', '2. db', '3. api']);
+    });
+
+    it('saves deploy_order 1 to N in the order shown', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 5), chartRow('c2', 'web', 5)]);
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await waitFor(() => expect(templateService.updateChart).toHaveBeenCalledTimes(2));
+      expect(templateService.updateChart).toHaveBeenCalledWith('t1', 'c2', expect.objectContaining({ deploy_order: 1 }));
+      expect(templateService.updateChart).toHaveBeenCalledWith('t1', 'c1', expect.objectContaining({ deploy_order: 2 }));
+    });
+
+    it('creates a template with deploy_order 1 to N', async () => {
+      const user = userEvent.setup();
+      (templateService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'new-t', name: 'T' });
+      render(
+        <MemoryRouter initialEntries={['/templates/new']}>
+          <Routes>
+            <Route path="/templates/new" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('textbox', { name: /^name$/i }), 'T');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      expect(screen.getByRole('heading', { level: 3, name: '2. New chart' })).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
+      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await waitFor(() => expect(templateService.create).toHaveBeenCalledTimes(1));
+      expect((templateService.create as ReturnType<typeof vi.fn>).mock.calls[0][0].charts.map(
+        (c: { chart_name: string; deploy_order: number }) => [c.chart_name, c.deploy_order],
+      )).toEqual([['a', 1], ['b', 2]]);
+    });
+
+    it('keeps a YAML error with its chart after a move and shows it on the closed card', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      const save = screen.getByRole('button', { name: /save template/i });
+      await user.click(screen.getByRole('button', { name: /break default values/i }));
+      await waitFor(() => expect(save).toBeDisabled());
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      await user.click(screen.getByRole('button', { name: 'Edit 1. web' }));
+      // api is closed now: its summary names the error, and the save stays blocked.
+      expect(screen.getByText('YAML error')).toBeInTheDocument();
+      expect(save).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Remove 2. api' }));
+      await waitFor(() => expect(save).toBeEnabled());
+    });
+
+    it('labels the fields as the design does', async () => {
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      for (const label of ['Chart name', 'Repository URL', 'Chart version', 'Chart path', 'Source repo URL']) {
+        // A required field adds an asterisk to its label.
+        expect(screen.getByLabelText(new RegExp(`^${label}`))).toBeInTheDocument();
+      }
+      expect(screen.getByRole('checkbox', { name: 'Required: definitions cannot remove this chart' })).not.toBeChecked();
+      expect(screen.getByText('Default values (YAML)')).toBeInTheDocument();
+      expect(screen.getByText('Locked values (YAML)')).toBeInTheDocument();
     });
   });
 });

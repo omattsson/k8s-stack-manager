@@ -7,14 +7,11 @@ import {
   Button,
   Paper,
   MenuItem,
-  IconButton,
-  Switch,
+  Checkbox,
   FormControlLabel,
   Alert,
-  Divider,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { templateService } from '../../api/client';
 import { useNotification } from '../../context/NotificationContext';
 import type { PublishTemplateResult, StackTemplate, TemplateChartConfig } from '../../types';
@@ -40,9 +37,10 @@ interface ChartFormData {
   chart_version: string;
   default_values: string;
   locked_values: string;
-  deploy_order: number;
   required: boolean;
 }
+
+type ValuesField = 'default_values' | 'locked_values';
 
 let chartKeySeq = 0;
 const newChartKey = () => `chart-${++chartKeySeq}`;
@@ -56,9 +54,17 @@ const emptyChart = (): ChartFormData => ({
   chart_version: '',
   default_values: '',
   locked_values: '',
-  deploy_order: 0,
   required: false,
 });
+
+/** One-line summary of a closed chart card. */
+const chartSummary = (chart: ChartFormData): string => {
+  const ref = [chart.repository_url.replace(/\/+$/, ''), chart.chart_path].filter(Boolean).join('/');
+  return [ref || 'No chart set', chart.chart_version && `version ${chart.chart_version}`].filter(Boolean).join(', ');
+};
+
+// 44 px targets below md, as the other text actions of the epic.
+const cardActionSx = { minHeight: { xs: 44, md: 'auto' }, minWidth: { xs: 44, md: 'auto' } };
 
 const Builder = () => {
   const { id } = useParams<{ id: string }>();
@@ -85,16 +91,26 @@ const Builder = () => {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { errors: editorErrors, report: reportEditor, removeIndex: removeEditorErrors } = useEditorErrors();
+  /** Key of the one chart card that is open. */
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  // Errors are keyed `${chart.key}:${field}`, so they stay with a chart that moves.
+  const { errors: editorErrors, report: reportEditor } = useEditorErrors();
   // Values as stored on the server: the API checks only a changed value on update (#756).
   const storedValues = useRef<Record<string, { default_values: string; locked_values: string }>>({});
-  const hasEditorError = Object.keys(editorErrors).some((key) => {
-    const [index, field] = key.split(':');
-    const chart = charts[Number(index)];
-    if (!chart) return false;
+  const headingRefs = useRef<Record<string, HTMLElement | null>>({});
+  const focusAfterMove = useRef<string | null>(null);
+  const chartHasError = (chart: ChartFormData) => (['default_values', 'locked_values'] as ValuesField[]).some((field) => {
+    if (!editorErrors[`${chart.key}:${field}`]) return false;
     const stored = chart.id ? storedValues.current[chart.id] : undefined;
-    return !stored || stored[field as 'default_values' | 'locked_values'] !== chart[field as 'default_values' | 'locked_values'];
+    return !stored || stored[field] !== chart[field];
   });
+  const hasEditorError = charts.some(chartHasError);
+
+  useEffect(() => {
+    if (!focusAfterMove.current) return;
+    headingRefs.current[focusAfterMove.current]?.focus();
+    focusAfterMove.current = null;
+  }, [charts]);
 
   useEffect(() => {
     if (!id) return;
@@ -118,7 +134,8 @@ const Builder = () => {
           storedValues.current = Object.fromEntries(
             data.charts.map((c: TemplateChartConfig) => [c.id, { default_values: c.default_values, locked_values: c.locked_values }]),
           );
-          setCharts(data.charts.map((c: TemplateChartConfig) => ({
+          const sorted = [...data.charts].sort((a, b) => a.deploy_order - b.deploy_order || a.chart_name.localeCompare(b.chart_name));
+          const loaded = sorted.map((c: TemplateChartConfig) => ({
             key: newChartKey(),
             id: c.id,
             chart_name: c.chart_name,
@@ -128,9 +145,10 @@ const Builder = () => {
             chart_version: c.chart_version,
             default_values: c.default_values,
             locked_values: c.locked_values,
-            deploy_order: c.deploy_order,
             required: c.required,
-          })));
+          }));
+          setCharts(loaded);
+          setOpenKey(loaded[0]?.key ?? null);
         }
       } catch {
         if (!stale) setError('Failed to load template');
@@ -145,7 +163,9 @@ const Builder = () => {
   }, [id]);
 
   const addChart = () => {
-    setCharts([...charts, emptyChart()]);
+    const chart = emptyChart();
+    setCharts([...charts, chart]);
+    setOpenKey(chart.key);
   };
 
   const removeChart = (index: number) => {
@@ -155,10 +175,19 @@ const Builder = () => {
       setRemovedChartIds((prev) => (prev.includes(removedId) ? prev : [...prev, removedId]));
     }
     setCharts(charts.filter((_c, i) => i !== index));
-    removeEditorErrors(index);
+    // A closed card has no editor to clear its own error.
+    reportEditor(`${removed.key}:default_values`, null);
+    reportEditor(`${removed.key}:locked_values`, null);
   };
 
-  const updateChart = (index: number, field: keyof ChartFormData, value: string | number | boolean) => {
+  const moveChart = (index: number, by: -1 | 1) => {
+    const next = [...charts];
+    [next[index], next[index + by]] = [next[index + by], next[index]];
+    focusAfterMove.current = charts[index].key;
+    setCharts(next);
+  };
+
+  const updateChart = (index: number, field: keyof ChartFormData, value: string | boolean) => {
     setCharts(charts.map((c, i) => i === index ? { ...c, [field]: value } : c));
   };
 
@@ -177,7 +206,8 @@ const Builder = () => {
         ...(showTeam && teamChoice !== null ? { team_id: teamChoice } : {}),
       };
 
-      const chartPayload = (chart: ChartFormData) => ({
+      // The position on the page is the deploy order (#828).
+      const chartPayload = (chart: ChartFormData, index: number) => ({
         chart_name: chart.chart_name,
         repository_url: chart.repository_url,
         source_repo_url: chart.source_repo_url,
@@ -185,7 +215,7 @@ const Builder = () => {
         chart_version: chart.chart_version,
         default_values: chart.default_values,
         locked_values: chart.locked_values,
-        deploy_order: chart.deploy_order,
+        deploy_order: index + 1,
         required: chart.required,
       });
 
@@ -203,8 +233,8 @@ const Builder = () => {
       }
 
       // Keep the ID of an added chart at once: a retry after a failed chart updates it.
-      for (const chart of charts) {
-        const chartData = chartPayload(chart);
+      for (const [index, chart] of charts.entries()) {
+        const chartData = chartPayload(chart, index);
         let chartId = chart.id;
         if (chartId) {
           await templateService.updateChart(savedTemplate.id, chartId, chartData);
@@ -313,56 +343,84 @@ const Builder = () => {
       </Paper>
 
       <Paper sx={{ p: 3, mb: 3 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-          <Typography variant="h6" component="h2">Charts</Typography>
-          <Button startIcon={<AddIcon />} onClick={addChart}>Add Chart</Button>
-        </Box>
+        <Typography variant="h6" component="h2" sx={{ mb: 2 }}>Charts, in deploy order</Typography>
 
         {charts.length === 0 && (
-          <Typography color="text.secondary">No charts added yet. Click "Add Chart" to get started.</Typography>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>No charts added yet. Click "Add chart" to get started.</Typography>
         )}
 
-        {charts.map((chart, index) => (
-          <Box key={chart.key} sx={{ mb: 3, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-              <Typography variant="subtitle1" component="h3">Chart #{index + 1}</Typography>
-              <IconButton onClick={() => removeChart(index)} disabled={saving} size="small" color="error" aria-label={`Remove chart ${index + 1}`}>
-                <DeleteIcon />
-              </IconButton>
-            </Box>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Box sx={{ display: 'flex', gap: 2 }}>
-                <TextField label="Chart Name" value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} fullWidth required size="small" />
-                <TextField label="Deploy Order" type="number" value={chart.deploy_order} onChange={(e) => updateChart(index, 'deploy_order', Number.parseInt(e.target.value) || 0)} sx={{ width: 120 }} size="small" />
+        {charts.map((chart, index) => {
+          const title = `${index + 1}. ${chart.chart_name || 'New chart'}`;
+          const open = chart.key === openKey;
+          return (
+            <Box key={chart.key} sx={{ mb: 2, px: 2, py: open ? 2 : 1.5, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: open ? 2 : 0 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    variant="subtitle1"
+                    component="h3"
+                    tabIndex={-1}
+                    ref={(el: HTMLElement | null) => { headingRefs.current[chart.key] = el; }}
+                    sx={{ display: 'inline', fontWeight: 600, overflowWrap: 'anywhere' }}
+                  >
+                    {title}
+                  </Typography>
+                  {!open && (
+                    <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1, overflowWrap: 'anywhere' }}>
+                      {chartSummary(chart)}
+                      {chartHasError(chart) && <Box component="span" sx={{ color: 'error.main', ml: 1 }}>YAML error</Box>}
+                    </Typography>
+                  )}
+                </Box>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
+                  {!open && (
+                    <Button size="small" sx={cardActionSx} aria-label={`Edit ${title}`} onClick={() => setOpenKey(chart.key)}>Edit</Button>
+                  )}
+                  {index > 0 && (
+                    <Button size="small" sx={cardActionSx} disabled={saving} aria-label={`Move up ${title}`} onClick={() => moveChart(index, -1)}>Move up</Button>
+                  )}
+                  {index < charts.length - 1 && (
+                    <Button size="small" sx={cardActionSx} disabled={saving} aria-label={`Move down ${title}`} onClick={() => moveChart(index, 1)}>Move down</Button>
+                  )}
+                  <Button size="small" color="error" sx={cardActionSx} disabled={saving} aria-label={`Remove ${title}`} onClick={() => removeChart(index)}>Remove</Button>
+                </Box>
               </Box>
-              <TextField label="Repository URL" value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} fullWidth size="small" />
-              <TextField label="Source Repo URL" value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} fullWidth size="small" />
-              <Box sx={{ display: 'flex', gap: 2 }}>
-                <TextField label="Chart Path" value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} fullWidth size="small" />
-                <TextField label="Chart Version" value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} sx={{ width: 150 }} size="small" />
-              </Box>
-              <FormControlLabel
-                control={<Switch checked={chart.required} onChange={(e) => updateChart(index, 'required', e.target.checked)} />}
-                label="Required"
-              />
-              <Divider />
-              <YamlEditor
-                label="Default Values (YAML)"
-                value={chart.default_values}
-                onChange={(val) => updateChart(index, 'default_values', val)}
-                onValidationChange={(message) => reportEditor(`${index}:default_values`, message)}
-                height="200px"
-              />
-              <YamlEditor
-                label="Locked Values (YAML)"
-                value={chart.locked_values}
-                onChange={(val) => updateChart(index, 'locked_values', val)}
-                onValidationChange={(message) => reportEditor(`${index}:locked_values`, message)}
-                height="150px"
-              />
+              {open && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
+                    <TextField label="Chart name" value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} required size="small" />
+                    <TextField label="Repository URL" value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} size="small" />
+                    <TextField label="Chart version" value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} size="small" />
+                    <TextField label="Chart path" value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} size="small" />
+                    <TextField label="Source repo URL" value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} size="small" />
+                  </Box>
+                  <FormControlLabel
+                    control={<Checkbox checked={chart.required} onChange={(e) => updateChart(index, 'required', e.target.checked)} />}
+                    label="Required: definitions cannot remove this chart"
+                  />
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+                    <YamlEditor
+                      label="Default values (YAML)"
+                      value={chart.default_values}
+                      onChange={(val) => updateChart(index, 'default_values', val)}
+                      onValidationChange={(message) => reportEditor(`${chart.key}:default_values`, message)}
+                      height="200px"
+                    />
+                    <YamlEditor
+                      label="Locked values (YAML)"
+                      value={chart.locked_values}
+                      onChange={(val) => updateChart(index, 'locked_values', val)}
+                      onValidationChange={(message) => reportEditor(`${chart.key}:locked_values`, message)}
+                      height="200px"
+                    />
+                  </Box>
+                </Box>
+              )}
             </Box>
-          </Box>
-        ))}
+          );
+        })}
+
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={addChart}>Add chart</Button>
       </Paper>
 
       <Box sx={{ display: 'flex', gap: 2 }}>

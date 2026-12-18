@@ -76,7 +76,7 @@ test.describe('Template Management', () => {
 
     // Add a chart
     await page.getByRole('button', { name: 'Add Chart' }).click();
-    await expect(page.getByText('Chart #1')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: '1. New chart' })).toBeVisible();
     await page.getByLabel('Chart Name').fill('nginx');
     await page.getByLabel('Repository URL').fill('https://charts.bitnami.com/bitnami');
 
@@ -430,8 +430,8 @@ test.describe('Template chart values validation (#756)', () => {
   }
 
   for (const [label, buttons] of [
-    ['Default Values (YAML)', ['Save Template', 'Save and Publish']],
-    ['Locked Values (YAML)', ['Save Template', 'Save and Publish']],
+    ['Default values (YAML)', ['Save Template', 'Save and Publish']],
+    ['Locked values (YAML)', ['Save Template', 'Save and Publish']],
   ] as const) {
     test(`Builder: an unquoted template in ${label} blocks both saves until it is quoted`, async ({ page }) => {
       await openBuilder(page, uniqueName('tpl-yaml-block'));
@@ -451,7 +451,7 @@ test.describe('Template chart values validation (#756)', () => {
     templateNames.push(name);
     await openBuilder(page, name);
 
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1\na: 2');
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1\na: 2');
     const save = page.getByRole('button', { name: 'Save Template' });
     await expect(page.getByTestId('yaml-hint')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
@@ -514,15 +514,16 @@ test.describe('Template chart values validation (#756)', () => {
     templateNames.push(name);
     await openBuilder(page, name);
     await page.getByRole('button', { name: 'Add Chart' }).click();
-    await page.getByLabel('Chart Name').nth(1).fill('wchart');
-    await page.getByLabel('Repository URL').nth(1).fill('https://charts.example.com');
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1\na: 2', 1);
+    // Add chart closes the first card: only the new one is open.
+    await page.getByLabel('Chart Name').fill('wchart');
+    await page.getByLabel('Repository URL').fill('https://charts.example.com');
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1\na: 2');
 
     const save = page.getByRole('button', { name: 'Save Template' });
     await save.click();
     await expect(page.getByRole('alert').filter({ hasText: /HTTP 400: Invalid YAML in chart "wchart"/ })).toBeVisible({ timeout: 10_000 });
 
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1', 1);
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1');
     await save.click();
     await page.waitForURL(/\/templates\/[0-9a-f-]{36}$/, { timeout: 10_000 });
 
@@ -560,10 +561,10 @@ test.describe('Template chart values validation (#756)', () => {
     await expect(save).toBeEnabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
 
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'tag: {{.Commit}}');
+    await setYamlEditorText(page, 'Locked values (YAML)', 'tag: {{.Commit}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
     await expect(page.getByTestId('yaml-error-hint')).toBeVisible();
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'tag: {{.Branch}}');
+    await setYamlEditorText(page, 'Locked values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeEnabled({ timeout: 10_000 });
 
     await nameField.fill(renamed);
