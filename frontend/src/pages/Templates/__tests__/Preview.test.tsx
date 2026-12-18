@@ -25,6 +25,10 @@ vi.mock('../../../api/client', () => ({
   },
   teamService: {
     list: vi.fn().mockResolvedValue([]),
+    listMine: vi.fn().mockResolvedValue([]),
+  },
+  clusterService: {
+    list: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -87,6 +91,22 @@ const mockTemplate = {
   ],
 };
 
+/** A status line item, for example "Released v1.0.0": its label and value are separate elements. */
+const metaItem = (text: string) => screen.getByText((_c, el) => el?.tagName === 'SPAN' && el.textContent === text);
+const queryMetaItem = (text: string) => screen.queryByText((_c, el) => el?.tagName === 'SPAN' && el.textContent === text);
+
+const fromMore = async (user: ReturnType<typeof userEvent.setup>, name: RegExp | string) => {
+  await user.click(await screen.findByRole('button', { name: 'More' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+};
+
+const moreItems = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole('button', { name: 'More' }));
+  const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent);
+  await user.keyboard('{Escape}');
+  return items;
+};
+
 describe('Templates Preview', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -115,12 +135,12 @@ describe('Templates Preview', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Web Stack Template')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Web Stack Template' })).toBeInTheDocument();
     });
     expect(screen.getByText('A modern web stack')).toBeInTheDocument();
     expect(screen.getByText('Published')).toBeInTheDocument();
     expect(screen.getByText('Web')).toBeInTheDocument();
-    expect(screen.getByText('Working copy: v1.0')).toBeInTheDocument();
+    expect(metaItem('Working copy v1.0 (draft)')).toBeInTheDocument();
     expect(screen.getByText('Charts (1)')).toBeInTheDocument();
     expect(screen.getByText('frontend')).toBeInTheDocument();
   });
@@ -155,6 +175,7 @@ describe('Templates Preview', () => {
   });
 
   it('shows Edit and Clone buttons for admin users who own the template', async () => {
+    const user = userEvent.setup();
     (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplate);
     render(
       <MemoryRouter initialEntries={['/templates/t1']}>
@@ -163,10 +184,8 @@ describe('Templates Preview', () => {
         </Routes>
       </MemoryRouter>
     );
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /edit/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /clone as template/i })).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('button', { name: /edit/i })).toBeInTheDocument();
+    expect(await moreItems(user)).toContain('Clone as template');
   });
 
   it('displays chart default values and locked values', async () => {
@@ -203,10 +222,10 @@ describe('Templates Preview', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Web Stack Template')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Web Stack Template' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /clone as template/i }));
+    await fromMore(user, /clone as template/i);
 
     // The dialog asks for the name first; nothing is created yet
     const dialog = await screen.findByRole('dialog', { name: /clone as template/i });
@@ -237,10 +256,10 @@ describe('Templates Preview', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Web Stack Template')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Web Stack Template' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /clone as template/i }));
+    await fromMore(user, /clone as template/i);
     const dialog = await screen.findByRole('dialog', { name: /clone as template/i });
     const nameInput = within(dialog).getByRole('textbox', { name: /name/i });
     await user.clear(nameInput);
@@ -270,10 +289,10 @@ describe('Templates Preview', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Web Stack Template')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Web Stack Template' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /clone as template/i }));
+    await fromMore(user, /clone as template/i);
     const dialog = await screen.findByRole('dialog', { name: /clone as template/i });
     await user.click(within(dialog).getByRole('button', { name: /^clone$/i }));
 
@@ -281,10 +300,8 @@ describe('Templates Preview', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith(expect.stringMatching(/edit$/));
   });
 
-  it('navigates back to gallery', async () => {
-    const user = userEvent.setup();
+  it('links back to the gallery in the breadcrumb', async () => {
     (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplate);
-
     render(
       <MemoryRouter initialEntries={['/templates/t1']}>
         <Routes>
@@ -292,13 +309,11 @@ describe('Templates Preview', () => {
         </Routes>
       </MemoryRouter>
     );
-
-    await waitFor(() => {
-      expect(screen.getByText('Web Stack Template')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /back to gallery/i }));
-    expect(mockNavigate).toHaveBeenCalledWith('/templates');
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'Templates' })).toHaveAttribute('href', '/templates');
+    expect(within(crumbs).getByText('Web Stack Template')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Web Stack Template' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /back to gallery/i })).not.toBeInTheDocument();
   });
 
   const releasedTemplate = {
@@ -319,43 +334,110 @@ describe('Templates Preview', () => {
 
   const mockGet = () => templateService.get as ReturnType<typeof vi.fn>;
 
-  it('shows Publish and Unpublish for the owner', async () => {
+  it('shows Publish, Unpublish, Clone and Quick deploy in More for the owner', async () => {
+    const user = userEvent.setup();
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
-    expect(await screen.findByRole('button', { name: /^publish$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^unpublish$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Use template' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(await moreItems(user)).toEqual(['Publish', 'Unpublish', 'Clone as template', 'Quick deploy']);
   });
 
-  it('hides Publish, Unpublish and Edit for a non-devops user', async () => {
+  it('shows only Quick deploy in More for a non-devops user', async () => {
+    const user = userEvent.setup();
     authState.user = { id: '2', username: 'dev', role: 'user', display_name: 'Dev' };
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
-    await screen.findByText('Web Stack Template');
-    expect(screen.queryByRole('button', { name: /^publish$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^unpublish$/i })).not.toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
+    expect(await moreItems(user)).toEqual(['Quick deploy']);
   });
 
-  it('hides Publish for a devops user who does not own the template', async () => {
+  it('shows no More menu and no Use template to a non-devops user on a draft', async () => {
+    authState.user = { id: '2', username: 'dev', role: 'user', display_name: 'Dev' };
+    mockGet().mockResolvedValue({ ...releasedTemplate, is_published: false });
+    renderPreview();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use template' })).not.toBeInTheDocument();
+  });
+
+  it('shows Clone and Quick deploy, not Publish, to a devops user who does not own the template', async () => {
+    const user = userEvent.setup();
     authState.user = { id: '2', username: 'ops', role: 'devops', display_name: 'Ops' };
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
-    await screen.findByText('Web Stack Template');
-    expect(screen.queryByRole('button', { name: /^publish$/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /clone as template/i })).toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(await moreItems(user)).toEqual(['Clone as template', 'Quick deploy']);
+  });
+
+  it('opens the Quick deploy dialog from More', async () => {
+    const user = userEvent.setup();
+    mockGet().mockResolvedValue(releasedTemplate);
+    renderPreview();
+    await fromMore(user, 'Quick deploy');
+    expect(await screen.findByText('Quick Deploy: Web Stack Template')).toBeInTheDocument();
+  });
+
+  it('shows the status line with versions, category, branch and use count', async () => {
+    mockGet().mockResolvedValue({ ...releasedTemplate, definition_count: 2 });
+    renderPreview();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(screen.getByText('Published')).toBeInTheDocument();
+    expect(metaItem('Released v1.0.0')).toBeInTheDocument();
+    expect(metaItem('Working copy v1.1.0 (draft)')).toBeInTheDocument();
+    expect(metaItem('Category Web')).toBeInTheDocument();
+    expect(metaItem('Default branch main')).toBeInTheDocument();
+    expect(metaItem('Used by 2 definitions')).toBeInTheDocument();
+  });
+
+  it('leaves out the working copy without unpublished changes and the use count when unknown', async () => {
+    mockGet().mockResolvedValue({ ...releasedTemplate, has_unpublished_changes: false });
+    renderPreview();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(metaItem('Released v1.0.0')).toBeInTheDocument();
+    expect(queryMetaItem('Working copy v1.1.0 (draft)')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Used by/)).not.toBeInTheDocument();
+  });
+
+  it('counts the versions in the tab label with one request', async () => {
+    mockGet().mockResolvedValue(releasedTemplate);
+    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'v2', template_id: 't1', version: '1.0.0', change_summary: '', created_by: '1', created_at: '' },
+      { id: 'v1', template_id: 't1', version: '0.9.0', change_summary: '', created_by: '1', created_at: '' },
+    ]);
+    const user = userEvent.setup();
+    renderPreview();
+    expect(await screen.findByRole('tab', { name: 'Versions (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Charts (1)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Versions (2)' }));
+    expect(await screen.findByText('v0.9.0')).toBeInTheDocument();
+    expect(templateService.listVersions).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the tab Versions and shows an error when the version list fails', async () => {
+    mockGet().mockResolvedValue(releasedTemplate);
+    (templateService.listVersions as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('fail'));
+    const user = userEvent.setup();
+    renderPreview();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    await waitFor(() => expect(templateService.listVersions).toHaveBeenCalled());
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await screen.findByText('Failed to load version history')).toBeInTheDocument();
   });
 
   it('shows the released version chip and the unpublished changes banner', async () => {
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
-    expect(await screen.findByText('Released: v1.0.0')).toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(metaItem('Released v1.0.0')).toBeInTheDocument();
     expect(screen.getByText(/unpublished changes\. users get version 1\.0\.0/i)).toBeInTheDocument();
   });
 
   it('does not show the banner without unpublished changes', async () => {
     mockGet().mockResolvedValue({ ...releasedTemplate, has_unpublished_changes: false });
     renderPreview();
-    await screen.findByText('Released: v1.0.0');
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
     expect(screen.queryByText(/unpublished changes/i)).not.toBeInTheDocument();
   });
 
@@ -399,7 +481,8 @@ describe('Templates Preview', () => {
 
     expect(await screen.findByText(/no chart changes/i)).toBeInTheDocument();
     expect(templateService.diffVersions).toHaveBeenCalledWith('t1', 'ver-9');
-    expect(templateService.listVersions).not.toHaveBeenCalled();
+    // Only the page load lists the versions.
+    expect(templateService.listVersions).toHaveBeenCalledTimes(1);
   });
 
   it('shows changed template fields in the changes dialog (#499)', async () => {
@@ -445,7 +528,7 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
 
     await screen.findByRole('dialog');
     expect(screen.getByRole('textbox', { name: /^version/i })).toHaveValue('1.1.0');
@@ -456,7 +539,7 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue({ ...releasedTemplate, version: '1.0.0' });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
 
     await screen.findByRole('dialog');
     expect(screen.getByRole('textbox', { name: /^version/i })).toHaveValue('1.0.1');
@@ -467,7 +550,7 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue({ ...releasedTemplate, version: '1.0.0', has_unpublished_changes: false });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('textbox', { name: /^version/i })).toHaveValue('1.0.0');
@@ -483,7 +566,7 @@ describe('Templates Preview', () => {
     });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByRole('textbox', { name: /change summary/i }), 'More replicas');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
@@ -503,7 +586,7 @@ describe('Templates Preview', () => {
     });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
 
@@ -520,7 +603,7 @@ describe('Templates Preview', () => {
     });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
 
@@ -533,7 +616,7 @@ describe('Templates Preview', () => {
     (templateService.unpublish as ReturnType<typeof vi.fn>).mockResolvedValue({ ...releasedTemplate, is_published: false });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^unpublish$/i }));
+    await fromMore(user, /^unpublish$/i);
     // Confirmation is required: nothing happens before confirm.
     const confirm = await screen.findByRole('dialog');
     expect(within(confirm).getByText(/use template and quick deploy/i)).toBeInTheDocument();
@@ -552,7 +635,7 @@ describe('Templates Preview', () => {
     (templateService.unpublish as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^unpublish$/i }));
+    await fromMore(user, /^unpublish$/i);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^unpublish$/i }));
 
     expect(await screen.findByText('Failed to unpublish template')).toBeInTheDocument();
@@ -563,7 +646,7 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^unpublish$/i }));
+    await fromMore(user, /^unpublish$/i);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /cancel/i }));
 
     await waitFor(() => {
@@ -580,7 +663,7 @@ describe('Templates Preview', () => {
     });
     renderPreview();
 
-    await user.click(await screen.findByRole('button', { name: /^publish$/i }));
+    await fromMore(user, /^publish$/i);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
 
@@ -625,7 +708,8 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue({ ...withReleasedCharts, charts: withReleasedCharts.published_charts });
     renderPreview();
 
-    expect(await screen.findByText('Released: v1.0.0')).toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(metaItem('Released v1.0.0')).toBeInTheDocument();
     expect(screen.queryByText(/working copy/i)).not.toBeInTheDocument();
     expect(screen.queryByText('v1.1.0')).not.toBeInTheDocument();
     expect(screen.queryByText(/unpublished changes/i)).not.toBeInTheDocument();
@@ -636,7 +720,8 @@ describe('Templates Preview', () => {
     mockGet().mockResolvedValue(releasedTemplate);
     renderPreview();
 
-    expect(await screen.findByText('Working copy: v1.1.0')).toBeInTheDocument();
-    expect(screen.getByText('Released: v1.0.0')).toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'Web Stack Template' });
+    expect(metaItem('Working copy v1.1.0 (draft)')).toBeInTheDocument();
+    expect(metaItem('Released v1.0.0')).toBeInTheDocument();
   });
 });

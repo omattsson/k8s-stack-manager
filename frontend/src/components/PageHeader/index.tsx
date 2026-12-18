@@ -14,6 +14,8 @@ interface PageHeaderProps {
   description?: string;
   breadcrumbs?: Crumb[];
   actions?: ReactNode;
+  /** Shown under the description, for example a status line. */
+  children?: ReactNode;
 }
 
 export const PageBreadcrumbs = ({ items }: { items: Crumb[] }) => (
@@ -30,7 +32,7 @@ export const PageBreadcrumbs = ({ items }: { items: Crumb[] }) => (
   </Breadcrumbs>
 );
 
-const PageHeader = ({ title, description, breadcrumbs, actions }: PageHeaderProps) => (
+const PageHeader = ({ title, description, breadcrumbs, actions, children }: PageHeaderProps) => (
   <Box component="header" sx={{ mb: 3 }}>
     {breadcrumbs?.length ? <PageBreadcrumbs items={breadcrumbs} /> : null}
     <Box
@@ -43,6 +45,7 @@ const PageHeader = ({ title, description, breadcrumbs, actions }: PageHeaderProp
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
         {description && <Typography color="text.secondary" sx={{ mt: 0.5 }}>{description}</Typography>}
+        {children}
       </Box>
       {actions && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>{actions}</Box>}
     </Box>

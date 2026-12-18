@@ -16,20 +16,27 @@ import {
   DialogContent,
   DialogActions,
   CircularProgress,
+  Menu,
+  MenuItem,
   ToggleButton,
   ToggleButtonGroup,
 } from '@mui/material';
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { AuditHistorySection } from '../../components/AuditHistory';
 import { templateService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import type { PublishTemplateResult, StackTemplate, VersionDiffResponse } from '../../types';
+import type { PublishTemplateResult, StackTemplate, TemplateVersion, VersionDiffResponse } from '../../types';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
+import QuickDeployDialog from '../../components/QuickDeployDialog';
 import ChartDiffList from '../../components/ChartDiffList';
 import TemplateFieldDiffList, { diffSideTitle, templateFieldDiffs } from '../../components/TemplateFieldDiffList';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import VersionHistory from './VersionHistory';
 import PublishDialog from './PublishDialog';
 import CloneTemplateDialog from './CloneTemplateDialog';
+
+const metaValueSx = { color: 'text.primary', fontWeight: 600 };
 
 interface StatusMessage {
   severity: 'success' | 'info' | 'error';
@@ -48,7 +55,10 @@ const Preview = () => {
   const [publishOpen, setPublishOpen] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
-  const [historyKey, setHistoryKey] = useState(0);
+  const [versions, setVersions] = useState<TemplateVersion[] | null>(null);
+  const [versionsError, setVersionsError] = useState(false);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const [quickDeployOpen, setQuickDeployOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<string | null>(null);
@@ -74,9 +84,20 @@ const Preview = () => {
     }
   }, [id]);
 
+  const loadVersions = useCallback(async () => {
+    if (!id) return;
+    try {
+      setVersions((await templateService.listVersions(id)) || []);
+      setVersionsError(false);
+    } catch {
+      setVersionsError(true);
+    }
+  }, [id]);
+
   useEffect(() => {
     loadTemplate();
-  }, [loadTemplate]);
+    loadVersions();
+  }, [loadTemplate, loadVersions]);
 
 
   const handlePublished = async (result: PublishTemplateResult, requestedVersion: string) => {
@@ -87,8 +108,7 @@ const Preview = () => {
         ? { severity: 'success', text: `Published version ${releasedVersion}.` }
         : { severity: 'info', text: `No changes since version ${releasedVersion}. No new version was created.` },
     );
-    setHistoryKey((k) => k + 1);
-    await loadTemplate();
+    await Promise.all([loadTemplate(), loadVersions()]);
   };
 
   const handleUnpublish = async () => {
@@ -147,60 +167,91 @@ const Preview = () => {
   const displayedCharts = (chartsView === 'released' ? releasedCharts : template.charts) ?? [];
   const releasedLabel = `Released (v${template.published_version ?? '?'})`;
 
+  const fromMenu = (run: () => void) => () => {
+    setMoreAnchor(null);
+    run();
+  };
+  const moreItems = [
+    canManage && <MenuItem key="publish" onClick={fromMenu(() => setPublishOpen(true))}>Publish</MenuItem>,
+    canManage && template.is_published && (
+      <MenuItem key="unpublish" onClick={fromMenu(() => setConfirmUnpublishOpen(true))} disabled={unpublishing}>
+        {unpublishing ? 'Unpublishing...' : 'Unpublish'}
+      </MenuItem>
+    ),
+    isDevOps && <MenuItem key="clone" onClick={fromMenu(() => setCloneOpen(true))}>Clone as template</MenuItem>,
+    template.is_published && <MenuItem key="quick" onClick={fromMenu(() => setQuickDeployOpen(true))}>Quick deploy</MenuItem>,
+  ].filter(Boolean);
+  const showWorkingCopy = canManage && template.version && (template.has_unpublished_changes || !template.published_version);
+  const count = template.definition_count;
+
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
-        <Box>
-          <Typography variant="h4" component="h1">
-            {template.name}
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
-            <Chip label={template.is_published ? 'Published' : 'Draft'} color={template.is_published ? 'success' : 'default'} size="small" />
-            {template.category && <Chip label={template.category} variant="outlined" size="small" />}
-            {/* The working copy version is for managers only; other users get the release. */}
-            {canManage && template.version && (
-              <Chip label={`Working copy: v${template.version}`} variant="outlined" size="small" />
-            )}
-            {!canManage && !template.published_version && template.version && (
-              <Chip label={`v${template.version}`} variant="outlined" size="small" />
-            )}
-            {template.published_version && (
-              <Chip label={`Released: v${template.published_version}`} color="primary" variant="outlined" size="small" />
-            )}
-          </Box>
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {template.is_published && (
-            <Button variant="contained" onClick={() => navigate(`/templates/${id}/use`)}>
-              Use Template
-            </Button>
-          )}
-          {canManage && (
-            <>
-              <Button variant="outlined" onClick={() => setPublishOpen(true)}>
-                Publish
+      <PageHeader
+        title={template.name}
+        description={template.description || undefined}
+        breadcrumbs={[{ label: 'Templates', to: '/templates' }, { label: template.name }]}
+        actions={
+          <>
+            {template.is_published && (
+              <Button variant="contained" onClick={() => navigate(`/templates/${id}/use`)}>
+                Use template
               </Button>
-              {template.is_published && (
-                <Button variant="outlined" color="warning" onClick={() => setConfirmUnpublishOpen(true)} disabled={unpublishing}>
-                  {unpublishing ? 'Unpublishing...' : 'Unpublish'}
-                </Button>
-              )}
-            </>
-          )}
-          {isDevOps && (
-            <>
-              <Button variant="outlined" onClick={() => setCloneOpen(true)}>
-                Clone as Template
+            )}
+            {canManage && (
+              <Button variant="outlined" onClick={() => navigate(`/templates/${id}/edit`)}>
+                Edit
               </Button>
-              {canManage && (
-                <Button variant="outlined" onClick={() => navigate(`/templates/${id}/edit`)}>
-                  Edit
+            )}
+            {moreItems.length > 0 && (
+              <>
+                <Button
+                  id="template-more-button"
+                  variant="outlined"
+                  endIcon={<ArrowDropDownIcon />}
+                  aria-controls={moreAnchor ? 'template-more-menu' : undefined}
+                  aria-haspopup="menu"
+                  aria-expanded={moreAnchor ? 'true' : undefined}
+                  onClick={(e) => setMoreAnchor(e.currentTarget)}
+                >
+                  More
                 </Button>
-              )}
-            </>
+                <Menu
+                  id="template-more-menu"
+                  anchorEl={moreAnchor}
+                  open={Boolean(moreAnchor)}
+                  onClose={() => setMoreAnchor(null)}
+                  slotProps={{ list: { 'aria-labelledby': 'template-more-button' } }}
+                >
+                  {moreItems}
+                </Menu>
+              </>
+            )}
+          </>
+        }
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 1, flexWrap: 'wrap', color: 'text.secondary' }}>
+          <Chip label={template.is_published ? 'Published' : 'Draft'} color={template.is_published ? 'success' : 'default'} size="small" />
+          {template.published_version && (
+            <span>Released <Box component="strong" sx={metaValueSx}>v{template.published_version}</Box></span>
+          )}
+          {/* The working copy is for managers only; other users get the release. */}
+          {showWorkingCopy && (
+            <span>Working copy <Box component="strong" sx={metaValueSx}>v{template.version} (draft)</Box></span>
+          )}
+          {!canManage && !template.published_version && template.version && (
+            <span>Version <Box component="strong" sx={metaValueSx}>v{template.version}</Box></span>
+          )}
+          {template.category && (
+            <span>Category <Box component="strong" sx={metaValueSx}>{template.category}</Box></span>
+          )}
+          {template.default_branch && (
+            <span>Default branch <Box component="strong" sx={metaValueSx}>{template.default_branch}</Box></span>
+          )}
+          {count != null && (
+            <span>Used by <Box component="strong" sx={metaValueSx}>{count} {count === 1 ? 'definition' : 'definitions'}</Box></span>
           )}
         </Box>
-      </Box>
+      </PageHeader>
 
       {statusMessage && (
         <Alert severity={statusMessage.severity} sx={{ mb: 2 }} onClose={() => setStatusMessage(null)}>
@@ -222,23 +273,13 @@ const Preview = () => {
         </Alert>
       )}
 
-      {template.description && (
-        <Typography variant="body1" sx={{ mb: 3 }} color="text.secondary">
-          {template.description}
-        </Typography>
-      )}
-
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Default Branch: {template.default_branch}
-      </Typography>
-
       <Tabs
         value={activeTab}
         onChange={(_e, newValue: number) => setActiveTab(newValue)}
         sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
       >
         <Tab label={`Charts (${displayedCharts.length})`} />
-        <Tab label="Version History" />
+        <Tab label={versions ? `Versions (${versions.length})` : 'Versions'} />
       </Tabs>
 
       {activeTab === 0 && (
@@ -316,8 +357,12 @@ const Preview = () => {
       )}
 
       {activeTab === 1 && id && (
-        <VersionHistory key={historyKey} templateId={id} />
+        versionsError ? <Alert severity="error">Failed to load version history</Alert>
+          : versions ? <VersionHistory templateId={id} versions={versions} />
+            : <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>
       )}
+
+      <QuickDeployDialog open={quickDeployOpen} onClose={() => setQuickDeployOpen(false)} template={template} />
 
       {isDevOps && (
         <CloneTemplateDialog
@@ -386,10 +431,6 @@ const Preview = () => {
       </Dialog>
 
       {id && <AuditHistorySection entityId={id} />}
-
-      <Button variant="outlined" onClick={() => navigate('/templates')} sx={{ mt: 2 }}>
-        Back to Gallery
-      </Button>
     </Box>
   );
 };

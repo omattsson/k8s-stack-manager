@@ -14,6 +14,12 @@ import {
   E2E_DB_SKIP_REASON,
 } from './helpers';
 
+/** Runs an action from the More menu of the template page. */
+const openMore = async (page: Page, item: string) => {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item, exact: true }).click();
+};
+
 test.describe('Template Management', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsDevops(page);
@@ -94,13 +100,13 @@ test.describe('Template Management', () => {
 
     // Publish from the detail page
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 10_000 });
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await openMore(page, 'Publish');
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('textbox', { name: /^Version/ })).toBeVisible();
     await dialog.getByRole('textbox', { name: /^Version/ }).fill('1.0.0');
     await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByText('Published version 1.0.0.')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Released: v1.0.0')).toBeVisible();
+    await expect(page.getByText('Released v1.0.0')).toBeVisible();
     await expect(page.getByText('Published', { exact: true })).toBeVisible();
     // Wait until the dialog has closed: during the close animation the next
     // checks would still find the old dialog.
@@ -108,14 +114,14 @@ test.describe('Template Management', () => {
 
     // Publishing the same version again without changes creates no new version
     // (a new version string counts as a change and would create a snapshot)
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await openMore(page, 'Publish');
     await expect(dialog.getByRole('textbox', { name: /^Version/ })).toHaveValue('1.0.0');
     await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByText(/No changes since version 1\.0\.0\. No new version was created/)).toBeVisible({ timeout: 10_000 });
     await expect(dialog).toBeHidden();
 
     // Unpublish (asks for confirmation)
-    await page.getByRole('button', { name: 'Unpublish', exact: true }).click();
+    await openMore(page, 'Unpublish');
     await page.getByRole('dialog').getByRole('button', { name: 'Unpublish', exact: true }).click();
     await expect(page.getByText('Draft', { exact: true })).toBeVisible({ timeout: 10_000 });
   });
@@ -130,7 +136,7 @@ test.describe('Template Management', () => {
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     // Clone from preview page: the dialog asks for the name of the copy
-    await page.getByRole('button', { name: 'Clone as Template' }).click();
+    await openMore(page, 'Clone as template');
     const dialog = page.getByRole('dialog', { name: 'Clone as Template' });
     await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue(`${name} (Copy)`);
     await dialog.getByRole('button', { name: 'Clone' }).click();

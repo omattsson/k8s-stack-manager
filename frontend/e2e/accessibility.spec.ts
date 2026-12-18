@@ -438,22 +438,6 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     }
 
-    // Button tints are translucent: on the page background (no Paper) a light
-    // mode outlined button gets its darkest hover colour.
-    test(`STATE outlined warning button on the page background, on hover (${mode})`, async ({ page }) => {
-      await checkPage(page, mode, {
-        path: `/templates/${seed.publishedTemplateId}`,
-        heading: seed.publishedTemplateName,
-        ready: async (p, runAxe) => {
-          const button = p.getByRole('button', { name: 'Unpublish', exact: true });
-          await expect(button, 'the Unpublish button is not visible').toBeVisible();
-          const onPage = await button.evaluate((el) => el.closest('.MuiPaper-root') === null);
-          expect(onPage, 'the button must sit directly on the page background').toBe(true);
-          await hoverAndCheck(p, button, 'main', runAxe);
-        },
-      });
-    });
-
     // The boxes of the preview page have their own background.
     test(`STATE default and locked values of a template chart (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
