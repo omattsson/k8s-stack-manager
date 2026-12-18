@@ -1782,6 +1782,15 @@ describe('Dashboard', () => {
         expect(await screen.findByText('https://late.example.com')).toBeInTheDocument();
       });
 
+      it('asks again after the WebSocket reconnects, because messages can be lost', async () => {
+        (instanceService.getStatus as ReturnType<typeof vi.fn>).mockResolvedValue(noUrl);
+        renderPair();
+        await screen.findByRole('img', { name: 'Pod health: healthy' });
+        expect(callsFor('r1')).toBe(1);
+        act(() => { broadcastWs({ type: 'ws.reconnected', payload: {} }); });
+        await waitFor(() => expect(callsFor('r1')).toBe(2));
+      });
+
       it('asks again when a deploy of the stack finishes', async () => {
         (instanceService.getStatus as ReturnType<typeof vi.fn>).mockResolvedValue(noUrl);
         renderPair();

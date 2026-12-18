@@ -798,6 +798,12 @@ const Dashboard = () => {
       });
       return;
     }
+    if (msg.type === 'ws.reconnected') {
+      fetchedStatusIdsRef.current.clear();
+      // A new array runs the status effect again.
+      setInstances((prev) => [...prev]);
+      return;
+    }
     if (msg.type === 'instance.status') {
       const payload = msg.payload as {
         instance_id?: string;
