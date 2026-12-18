@@ -365,7 +365,7 @@ export const DIALOGS: DialogState[] = [
     name: 'definition: template link',
     setup: () => ({
       path: `/stack-definitions/${seed.definitionId}/edit`,
-      heading: 'Edit Stack Definition',
+      heading: 'Edit definition',
       // A real link needs a published template with charts; the dialog only needs the current link.
       before: (p) => p.route(new RegExp(`/api/v1/stack-definitions/${seed.definitionId}(\\?.*)?$`), async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
@@ -373,7 +373,7 @@ export const DIALOGS: DialogState[] = [
         return route.fulfill({ response: res, json: { ...(await res.json()), ...linkedToTemplate() } });
       }),
     }),
-    open: clickButton('Change Link'),
+    open: fromMore('Change link'),
     checked: (d) => d.getByRole('button', { name: 'Remove link' }),
     hover: (d) => d.getByRole('button', { name: 'Remove link' }),
   },
@@ -381,7 +381,7 @@ export const DIALOGS: DialogState[] = [
     name: 'definition: template upgrade',
     setup: () => ({
       path: `/stack-definitions/${seed.definitionId}/edit`,
-      heading: 'Edit Stack Definition',
+      heading: 'Edit definition',
       before: async (p) => {
         await p.route(new RegExp(`/api/v1/stack-definitions/${seed.definitionId}(\\?.*)?$`), async (route) => {
           if (route.request().method() !== 'GET') return route.continue();
@@ -399,7 +399,7 @@ export const DIALOGS: DialogState[] = [
         }));
       },
     }),
-    open: clickButton('Check for Upgrades'),
+    open: clickButton('Review upgrade'),
     checked: diffLineNumber,
     phoneChecked: (d) => d.locator('h2').first(),
   },

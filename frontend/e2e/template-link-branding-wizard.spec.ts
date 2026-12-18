@@ -151,10 +151,11 @@ test.describe('Template link', () => {
     const defId = await createDefinition(page.request, token, uniqueName('e2e593-def'));
 
     await page.goto(`/stack-definitions/${defId}/edit`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit Stack Definition' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Derived from template')).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit definition' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^From template /)).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Link to a Template' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Link to a template' }).click();
     const dialog = page.getByRole('dialog', { name: 'Template link' });
     await expect(dialog).toBeVisible();
     // Save is disabled until a published template is selected.
@@ -173,25 +174,28 @@ test.describe('Template link', () => {
 
     await expect(dialog).toBeHidden({ timeout: 10_000 });
     await expect(page.getByText('Template link saved')).toBeVisible();
-    await expect(page.getByRole('alert').filter({ hasText: `Derived from template ${tplName} (v1.0.0).` })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('note').filter({ hasText: `From template ${tplName} v1.0.0.` })).toBeVisible({ timeout: 10_000 });
 
     // Stored, and still shown after a reload.
     const linked = await getDefinition(page.request, token, defId);
     expect(linked.source_template_id).toBe(templateId);
     expect(linked.source_template_version).toBe('1.0.0');
     await page.reload();
-    await expect(page.getByRole('alert').filter({ hasText: `Derived from template ${tplName} (v1.0.0).` })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('note').filter({ hasText: `From template ${tplName} v1.0.0.` })).toBeVisible({ timeout: 10_000 });
 
     // Remove the link through the dialog (sends an empty template_id).
-    await page.getByRole('button', { name: 'Change Link' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Change link' }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(`Current link: ${tplName} (v1.0.0)`)).toBeVisible({ timeout: 10_000 });
     const removePut = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith(`/stack-definitions/${defId}/template-link`));
     await dialog.getByRole('button', { name: 'Remove link' }).click();
     expect((await removePut).postDataJSON()).toEqual({ template_id: '', version: '' });
     await expect(page.getByText('Template link removed')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('button', { name: 'Link to a Template' })).toBeVisible();
-    await expect(page.getByText('Derived from template')).toHaveCount(0);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Link to a template' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/^From template /)).toHaveCount(0);
 
     const unlinked = await getDefinition(page.request, token, defId);
     expect(unlinked.source_template_id ?? '').toBe('');
@@ -205,7 +209,8 @@ test.describe('Template link', () => {
     const defId = await createDefinition(page.request, token, uniqueName('e2e593-def'));
 
     await page.goto(`/stack-definitions/${defId}/edit`);
-    await page.getByRole('button', { name: 'Link to a Template' }).click({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'More', exact: true }).click({ timeout: 10_000 });
+    await page.getByRole('menuitem', { name: 'Link to a template' }).click();
     const dialog = page.getByRole('dialog', { name: 'Template link' });
     await dialog.getByRole('combobox', { name: 'Template' }).click({ timeout: 10_000 });
     await page.getByRole('option', { name: tplName, exact: true }).click();
@@ -292,7 +297,7 @@ test.describe('Template link in export and import', () => {
     expect((await putTemplateLink(page.request, token, defId, { template_id: templateId, version: '1.0.0' })).status()).toBe(200);
 
     await page.goto(`/stack-definitions/${defId}/edit`);
-    await expect(page.getByRole('alert').filter({ hasText: `Derived from template ${tplName} (v1.0.0).` })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('note').filter({ hasText: `From template ${tplName} v1.0.0.` })).toBeVisible({ timeout: 10_000 });
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export' }).click();
     const download = await downloadPromise;
@@ -323,7 +328,7 @@ test.describe('Template link in export and import', () => {
     cleanup.definitions.push(imported.id);
 
     await page.waitForURL(new RegExp(`/stack-definitions/${imported.id}/edit$`), { timeout: 10_000 });
-    await expect(page.getByRole('alert').filter({ hasText: `Derived from template ${tplName} (v1.0.0).` })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('note').filter({ hasText: `From template ${tplName} v1.0.0.` })).toBeVisible({ timeout: 10_000 });
   });
 
   test('UI import of a bundle with an unknown source template warns and creates an unlinked definition', async ({ page }) => {
@@ -362,8 +367,10 @@ test.describe('Template link in export and import', () => {
     // The warning toast, and the edit page of the new definition without a link.
     await expect(page.getByText(expected)).toBeVisible({ timeout: 10_000 });
     await page.waitForURL(new RegExp(`/stack-definitions/${imported.id}/edit$`), { timeout: 10_000 });
-    await expect(page.getByRole('button', { name: 'Link to a Template' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Derived from template')).toHaveCount(0);
+    await page.getByRole('button', { name: 'More', exact: true }).click({ timeout: 10_000 });
+    await expect(page.getByRole('menuitem', { name: 'Link to a template' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/^From template /)).toHaveCount(0);
     expect((await getDefinition(page.request, token, imported.id)).source_template_id ?? '').toBe('');
   });
 

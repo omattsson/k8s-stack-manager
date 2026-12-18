@@ -36,7 +36,7 @@ test.describe('Stack Definition Management', () => {
     await page.waitForLoadState('domcontentloaded');
 
     // Verify we're on the edit page
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -73,7 +73,7 @@ test.describe('Stack Definition Management', () => {
 
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -104,14 +104,14 @@ test.describe('Stack Definition Management', () => {
 
   test('create definition manually via form', async ({ page }) => {
     await page.goto('/stack-definitions/new');
-    await expect(page.getByRole('heading', { level: 1, name: /Create Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /New definition/ })).toBeVisible({
       timeout: 10_000,
     });
 
     const defName = uniqueName('def-manual');
     await page.getByRole('textbox', { name: 'Name' }).fill(defName);
     await page.getByLabel('Description').fill('Manually created definition');
-    await page.getByLabel('Default Branch').fill('main');
+    await page.getByLabel('Default branch').fill('main');
 
     await page.getByRole('button', { name: 'Save Definition' }).click();
     await page.waitForURL(/\/stack-definitions/, { timeout: 10_000 });

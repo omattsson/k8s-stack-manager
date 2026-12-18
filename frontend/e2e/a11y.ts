@@ -1003,10 +1003,10 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     spec: { path: `/templates/${seed.publishedTemplateId}/use`, heading: `Use ${seed.publishedTemplateName}` },
   },
   { name: 'stack definitions', spec: { path: '/stack-definitions', heading: 'Stack Definitions' } },
-  { name: 'new stack definition', spec: { path: '/stack-definitions/new', heading: 'Create Stack Definition' } },
+  { name: 'new stack definition', spec: { path: '/stack-definitions/new', heading: 'New definition' } },
   {
     name: 'edit stack definition',
-    spec: { path: `/stack-definitions/${seed.definitionId}/edit`, heading: 'Edit Stack Definition' },
+    spec: { path: `/stack-definitions/${seed.definitionId}/edit`, heading: 'Edit definition' },
   },
   {
     name: 'new stack instance',

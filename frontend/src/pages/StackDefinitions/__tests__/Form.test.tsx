@@ -40,11 +40,13 @@ vi.mock('../../../api/client', () => ({
     deleteChart: vi.fn(),
     exportDefinition: vi.fn(),
     setTemplateLink: vi.fn(),
+    checkUpgrade: vi.fn(),
   },
   templateService: {
     get: vi.fn(),
     listAll: vi.fn(),
     listVersions: vi.fn(),
+    getVersion: vi.fn(),
   },
   teamService: {
     list: vi.fn().mockResolvedValue([]),
@@ -119,7 +121,7 @@ describe('StackDefinitions Form', () => {
     mockAuth.role = 'admin';
   });
 
-  it('shows Create Stack Definition heading in create mode', () => {
+  it('shows the New definition heading in create mode', () => {
     render(
       <MemoryRouter initialEntries={['/stack-definitions/new']}>
         <NotificationProvider>
@@ -129,7 +131,7 @@ describe('StackDefinitions Form', () => {
         </NotificationProvider>
       </MemoryRouter>
     );
-    expect(screen.getByText('Create Stack Definition')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'New definition' })).toBeInTheDocument();
   });
 
   it('shows loading spinner in edit mode while fetching', () => {
@@ -164,7 +166,7 @@ describe('StackDefinitions Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Edit Stack Definition')).toBeInTheDocument();
+      expect(screen.getByText('Edit definition')).toBeInTheDocument();
     });
     expect(screen.getByDisplayValue('Test Def')).toBeInTheDocument();
     expect(screen.getByDisplayValue('A test definition')).toBeInTheDocument();
@@ -252,7 +254,7 @@ describe('StackDefinitions Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Edit Stack Definition')).toBeInTheDocument();
+      expect(screen.getByText('Edit definition')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /export/i })).toBeInTheDocument();
   });
@@ -347,7 +349,7 @@ describe('StackDefinitions Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Edit Stack Definition')).toBeInTheDocument();
+      expect(screen.getByText('Edit definition')).toBeInTheDocument();
     });
     expect(screen.getByDisplayValue('frontend')).toBeInTheDocument();
     expect(screen.getByDisplayValue('https://charts.example.com')).toBeInTheDocument();
@@ -376,7 +378,7 @@ describe('StackDefinitions Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Edit Stack Definition')).toBeInTheDocument();
+      expect(screen.getByText('Edit definition')).toBeInTheDocument();
     });
 
     const nameInput = screen.getByDisplayValue('Test Def');
@@ -450,7 +452,7 @@ describe('StackDefinitions Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Edit Stack Definition')).toBeInTheDocument();
+      expect(screen.getByText('Edit definition')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /export/i }));
@@ -500,13 +502,14 @@ describe('StackDefinitions Form', () => {
       source_template_version: '1.0.0',
       charts: [{ ...mockDefinitionWithCharts.charts[0], source_repo_url: null, chart_path: null }],
     });
-    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', charts: [] });
+    (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'v1', template_id: 't1', version: '1.0.0' }]);
+    (templateService.getVersion as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'v1', snapshot: { template: { name: 'Web stack' }, charts: [] } });
 
     renderEdit();
 
     await waitFor(() => {
       expect(screen.getByDisplayValue('Test Def')).toBeInTheDocument();
-      expect(templateService.get).toHaveBeenCalledWith('t1');
+      expect(templateService.getVersion).toHaveBeenCalledWith('t1', 'v1');
     });
     await waitFor(() => {
       expect(lastDirtyFlag()).toBe(false);
@@ -576,8 +579,10 @@ describe('StackDefinitions Form', () => {
   it('offers a template link to a devops user, not to a user', async () => {
     (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
     mockAuth.role = 'devops';
+    const user = userEvent.setup();
     const { unmount } = renderEdit();
-    expect(await screen.findByRole('button', { name: /link to a template/i })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Link to a template' })).toBeInTheDocument();
     unmount();
 
     mockAuth.role = 'user';
@@ -585,7 +590,7 @@ describe('StackDefinitions Form', () => {
     await waitFor(() => {
       expect(screen.getByDisplayValue('Test Def')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: /link to a template/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
   });
 
   it('links the definition and shows the template name', async () => {
@@ -594,7 +599,7 @@ describe('StackDefinitions Form', () => {
     (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
     (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 't1', name: 'Web stack', is_published: true }]);
     (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'v1', template_id: 't1', version: '1.0.0' }]);
-    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', name: 'Web stack', charts: [] });
+    (templateService.getVersion as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'v1', snapshot: { template: { name: 'Web stack' }, charts: [] } });
     (definitionService.setTemplateLink as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...mockDefinitionWithCharts,
       source_template_id: 't1',
@@ -602,15 +607,19 @@ describe('StackDefinitions Form', () => {
     });
     renderEdit();
 
-    await user.click(await screen.findByRole('button', { name: /link to a template/i }));
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Link to a template' }));
     await user.click(await screen.findByRole('combobox', { name: 'Template' }));
     await user.click(await screen.findByRole('option', { name: 'Web stack' }));
     await waitFor(() => expect(templateService.listVersions).toHaveBeenCalledWith('t1'));
     await user.click(screen.getByRole('button', { name: 'Save link' }));
 
     await waitFor(() => expect(definitionService.setTemplateLink).toHaveBeenCalledWith('123', 't1', ''));
-    expect(await screen.findByText(/Derived from template Web stack \(v1.0.0\)/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /link to a template/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Web stack' })).toHaveAttribute('href', '/templates/t1');
+    expect(screen.getByTestId('note')).toHaveTextContent('From template Web stack v1.0.0.');
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.queryByRole('menuitem', { name: 'Link to a template' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Change link' })).toBeInTheDocument();
   });
 
   it('keeps an edit when a late, stale definition response arrives (StrictMode, #596)', async () => {
@@ -654,7 +663,7 @@ describe('StackDefinitions Form', () => {
           </NotificationProvider>
         </MemoryRouter>
       );
-      await screen.findByText('Edit Stack Definition');
+      await screen.findByText('Edit definition');
     };
 
     it('disables save while an editor reports an error and enables it after the fix', async () => {
@@ -718,7 +727,7 @@ describe('StackDefinitions Form', () => {
       (definitionService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: '123' });
       (definitionService.updateChart as ReturnType<typeof vi.fn>).mockResolvedValue({});
       renderAt('/stack-definitions/123/edit');
-      await screen.findByText('Edit Stack Definition');
+      await screen.findByText('Edit definition');
       const save = screen.getByRole('button', { name: /save definition/i });
       await user.type(screen.getByLabelText(/^name/i), ' 2');
       expect(save).toBeEnabled();
@@ -866,7 +875,7 @@ describe('StackDefinitions Form', () => {
           </NotificationProvider>
         </MemoryRouter>,
       );
-      await screen.findByText('Edit Stack Definition');
+      await screen.findByText('Edit definition');
     };
 
     describe('create', () => {
@@ -1004,7 +1013,7 @@ describe('StackDefinitions Form', () => {
             </NotificationProvider>
           </MemoryRouter>,
         );
-        await screen.findByText('Edit Stack Definition');
+        await screen.findByText('Edit definition');
         await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
         await pick(user, 'Alpha');
         await save(user);
@@ -1038,6 +1047,135 @@ describe('StackDefinitions Form', () => {
         await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
         expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('team_id');
       });
+    });
+  });
+
+  describe('header and template line (#830)', () => {
+    const renderAt = (path: string) =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/stack-definitions/new" element={<Form />} />
+              <Route path="/stack-definitions/:id/edit" element={<Form />} />
+            </Routes>
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+    const linked = { ...mockDefinitionWithCharts, source_template_id: 't1', source_template_version: '3' };
+    const mockLinked = (upgrade: object = { upgrade_available: false }) => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(linked);
+      (templateService.listVersions as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'v2', template_id: 't1', version: '2' },
+        { id: 'v3', template_id: 't1', version: '3' },
+      ]);
+      (templateService.getVersion as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'v3', template_id: 't1', version: '3',
+        snapshot: { template: { name: 'Web App' }, charts: [] },
+      });
+      (definitionService.checkUpgrade as ReturnType<typeof vi.fn>).mockResolvedValue(upgrade);
+    };
+
+    it('shows Edit definition with breadcrumbs in edit mode', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByRole('heading', { level: 1, name: 'Edit definition' })).toBeInTheDocument();
+      const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+      expect(crumbs).toHaveTextContent('Definitions');
+      expect(crumbs).toHaveTextContent('Test Def');
+    });
+
+    it('tells how many stacks use the definition', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, instance_count: 2 });
+      const { unmount } = renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByText('Used by 2 stacks. They get the change on their next deploy.')).toBeInTheDocument();
+      unmount();
+
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, instance_count: 1 });
+      renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByText('Used by 1 stack. It gets the change on its next deploy.')).toBeInTheDocument();
+    });
+
+    it('shows no usage line at 0 stacks or without a count', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, instance_count: 0 });
+      const { unmount } = renderAt('/stack-definitions/123/edit');
+      await screen.findByDisplayValue('Test Def');
+      expect(screen.queryByText(/^Used by/)).not.toBeInTheDocument();
+      unmount();
+
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      renderAt('/stack-definitions/123/edit');
+      await screen.findByDisplayValue('Test Def');
+      expect(screen.queryByText(/^Used by/)).not.toBeInTheDocument();
+    });
+
+    it('names the template and the version from the snapshot', async () => {
+      mockLinked();
+      renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByRole('link', { name: 'Web App' })).toHaveAttribute('href', '/templates/t1');
+      expect(screen.getByTestId('note')).toHaveTextContent(/^From template Web App v3\.$/);
+      expect(templateService.getVersion).toHaveBeenCalledWith('t1', 'v3');
+      expect(screen.queryByRole('button', { name: 'Review upgrade' })).not.toBeInTheDocument();
+    });
+
+    it('tells what an available upgrade changes and opens the upgrade dialog', async () => {
+      const user = userEvent.setup();
+      mockLinked({
+        upgrade_available: true, current_version: '3', latest_version: '4',
+        changes: { charts_added: ['worker'], charts_removed: ['legacy'], charts_modified: ['backend'], charts_unchanged: [] },
+      });
+      renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByText(/Version 4 is available\. It changes backend, adds worker and removes legacy\./)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Review upgrade' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('offers Change link and Remove link for a linked definition; Remove link clears it', async () => {
+      const user = userEvent.setup();
+      mockAuth.role = 'devops';
+      mockLinked();
+      (definitionService.setTemplateLink as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockDefinitionWithCharts, source_template_id: '', source_template_version: '',
+      });
+      renderAt('/stack-definitions/123/edit');
+      await screen.findByRole('link', { name: 'Web App' });
+      await user.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getByRole('menuitem', { name: 'Change link' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Link to a template' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('menuitem', { name: 'Remove link' }));
+      await waitFor(() => expect(definitionService.setTemplateLink).toHaveBeenCalledWith('123', '', ''));
+      await waitFor(() => expect(screen.queryByText(/From template/)).not.toBeInTheDocument());
+    });
+
+    it('shows no More menu, Export, usage or template line in new mode', () => {
+      renderAt('/stack-definitions/new');
+      expect(screen.getByRole('heading', { level: 1, name: 'New definition' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /export/i })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('note')).not.toBeInTheDocument();
+    });
+
+    it('keeps the New definition heading for a user without devops role', () => {
+      mockAuth.role = 'user';
+      renderAt('/stack-definitions/new');
+      expect(screen.getByRole('heading', { level: 1, name: 'New definition' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Browse Templates' })).toBeInTheDocument();
+    });
+
+    it('accepts a description longer than 200 characters', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, description: 'x'.repeat(250) });
+      renderAt('/stack-definitions/123/edit');
+      const field = await screen.findByLabelText('Description');
+      expect(field).toHaveValue('x'.repeat(250));
+      expect(field).not.toHaveAttribute('maxlength');
+      expect(screen.queryByText('250/200')).not.toBeInTheDocument();
+    });
+
+    it('puts the details in a Details section', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      renderAt('/stack-definitions/123/edit');
+      expect(await screen.findByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Default branch')).toHaveValue('develop');
     });
   });
 });
