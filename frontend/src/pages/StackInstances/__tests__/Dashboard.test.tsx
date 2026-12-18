@@ -1469,6 +1469,63 @@ describe('Dashboard', () => {
     });
   });
 
+  describe('Cards and Table view (#754)', () => {
+    const renderTwo = () => {
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockInstance({ id: 'a', name: 'Alpha', status: 'draft', namespace: 'stack-a' }),
+        mockInstance({ id: 'b', name: 'Beta', namespace: 'stack-b' }),
+      ]);
+      return render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Dashboard />
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+    };
+
+    it('shows cards by default and a table after the toggle, and keeps the choice', async () => {
+      const user = userEvent.setup();
+      renderTwo();
+      await screen.findByRole('heading', { level: 2, name: 'Alpha' });
+      const view = screen.getByRole('group', { name: 'View' });
+      expect(within(view).getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('region', { name: 'Stacks' })).not.toBeInTheDocument();
+
+      await user.click(within(view).getByRole('button', { name: 'Table' }));
+      const table = within(screen.getByRole('region', { name: 'Stacks' })).getByRole('table');
+      expect(within(table).getByRole('link', { name: 'Alpha' })).toBeInTheDocument();
+      expect(within(table).getByRole('button', { name: 'Deploy Alpha' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: 'Alpha' })).not.toBeInTheDocument();
+      expect(localStorage.getItem('stackListView')).toBe('table');
+    });
+
+    it('opens in the stored view', async () => {
+      localStorage.setItem('stackListView', 'table');
+      renderTwo();
+      expect(await screen.findByRole('region', { name: 'Stacks' })).toBeInTheDocument();
+    });
+
+    it('selects in the table with the same checkbox names', async () => {
+      const user = userEvent.setup();
+      localStorage.setItem('stackListView', 'table');
+      renderTwo();
+      const table = await screen.findByRole('region', { name: 'Stacks' });
+      await user.click(within(table).getByRole('checkbox', { name: 'Select Alpha' }));
+      expect(screen.getByText(/1 selected/i)).toBeInTheDocument();
+    });
+
+    it('falls back to cards when storage fails', async () => {
+      const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+      try {
+        renderTwo();
+        expect(await screen.findByRole('heading', { level: 2, name: 'Alpha' })).toBeInTheDocument();
+      } finally {
+        get.mockRestore();
+      }
+    });
+  });
+
   describe('card quick actions (#754)', () => {
     const later = () => new Date(Date.now() + 3 * 60 * 60_000).toISOString();
     const renderList = (list: ReturnType<typeof mockInstance>[]) => {

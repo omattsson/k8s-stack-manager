@@ -496,3 +496,28 @@ test.describe('Bulk Operations', () => {
     await expect(page.getByRole('checkbox', { name: /Select bulk-test-beta/ })).not.toBeChecked();
   });
 });
+
+test.describe('Bulk Operations in the table view (#754)', () => {
+  test('selects rows in the table and runs a bulk deploy', async ({ page }) => {
+    await loginAsDevops(page);
+    await mockDashboardAPIs(page);
+    await page.goto('/');
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table' }).click();
+    const table = page.getByRole('region', { name: 'Stacks' });
+    await table.getByRole('checkbox', { name: /Select bulk-test-alpha/ }).click();
+    await table.getByRole('checkbox', { name: /Select bulk-test-beta/ }).click();
+
+    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    await expect(toolbar.getByText('2 selected')).toBeVisible({ timeout: 5_000 });
+    await toolbar.getByRole('button', { name: 'Deploy' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Deploy' }).click();
+    const results = page.getByRole('dialog');
+    await expect(results.getByText('2 succeeded', { exact: true })).toBeVisible({ timeout: 5_000 });
+
+    // The view survives a reload.
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Stacks' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});

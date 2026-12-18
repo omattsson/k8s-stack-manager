@@ -30,6 +30,8 @@ import {
   CircularProgress,
   LinearProgress,
   Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
   FormControl,
   InputLabel,
   Select,
@@ -47,6 +49,7 @@ import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
 import PodHealthIcon from './PodHealthIcon';
 import InstanceQuickActions from './InstanceQuickActions';
+import InstanceTable from './InstanceTable';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import DeployPreviewDialog from '../../components/DeployPreviewDialog';
 import DashboardWidgets from './widgets/DashboardWidgets';
@@ -121,6 +124,17 @@ const storeScope = (scope: Scope) => {
     localStorage.setItem(SCOPE_STORAGE_KEY, scope);
   } catch {
     // The choice then lasts only for this page.
+  }
+};
+
+type View = 'cards' | 'table';
+const VIEW_STORAGE_KEY = 'stackListView';
+
+const readStoredView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'cards';
+  } catch {
+    return 'cards';
   }
 };
 
@@ -308,6 +322,16 @@ const Dashboard = () => {
     return isScope(fromUrl) ? fromUrl : readStoredScope();
   });
   const [scope, setScope] = useState<Scope | null>(initialScope);
+  const [view, setView] = useState<View>(readStoredView);
+  const changeView = (next: View | null) => {
+    if (!next) return;
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // The choice then lasts only for this page.
+    }
+  };
   // My team shows only for a member of a team.
   const [hasTeam, setHasTeam] = useState(false);
   // The resolved scope; null until the first load ends. Never auto.
@@ -1145,7 +1169,17 @@ const Dashboard = () => {
         ))}
       </Box>
 
-      <DashboardWidgets failing={failing} expiring={expiring} onExtended={handleExtended} />
+      <DashboardWidgets
+        failing={failing}
+        expiring={expiring}
+        onExtended={handleExtended}
+        trailing={(
+          <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, next: View | null) => changeView(next)} aria-label="View">
+            <ToggleButton value="cards">Cards</ToggleButton>
+            <ToggleButton value="table">Table</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+      />
 
       {/* Bulk Action Toolbar */}
       {selectedIds.size > 0 && (
@@ -1285,28 +1319,47 @@ const Dashboard = () => {
               </Typography>
             </Box>
           )}
-          <Grid container spacing={3}>
-            {filtered.map((instance) => (
-              <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
-                <InstanceCard
-                  instance={instance}
-                  isSelected={selectedIds.has(instance.id)}
-                  selectable={selectableIds.has(instance.id)}
-                  isFavorite={favoriteInstanceIds.has(instance.id)}
-                  clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
-                  url={instanceUrls[instance.id]}
-                  k8sHealth={instanceHealth[instance.id]}
-                  onToggleSelect={toggleSelect}
-                  onFavoriteChange={handleFavoriteChange}
-                  canModify={canModifyInstance(user, instance)}
-                  busy={busyIds.has(instance.id)}
-                  onDeploy={openDeploy}
-                  onStop={openStop}
-                  onExtended={handleExtended}
-                />
-              </Grid>
-            ))}
-          </Grid>
+          {view === 'table' ? (
+            <InstanceTable
+              instances={filtered}
+              selectedIds={selectedIds}
+              selectableIds={selectableIds}
+              clusterNames={clusterNameMap}
+              urls={instanceUrls}
+              canModify={(inst) => canModifyInstance(user, inst)}
+              busyIds={busyIds}
+              favoriteIds={favoriteInstanceIds}
+              health={instanceHealth}
+              onFavoriteChange={handleFavoriteChange}
+              onToggleSelect={toggleSelect}
+              onDeploy={openDeploy}
+              onStop={openStop}
+              onExtended={handleExtended}
+            />
+          ) : (
+            <Grid container spacing={3}>
+              {filtered.map((instance) => (
+                <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
+                  <InstanceCard
+                    instance={instance}
+                    isSelected={selectedIds.has(instance.id)}
+                    selectable={selectableIds.has(instance.id)}
+                    isFavorite={favoriteInstanceIds.has(instance.id)}
+                    clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
+                    url={instanceUrls[instance.id]}
+                    k8sHealth={instanceHealth[instance.id]}
+                    onToggleSelect={toggleSelect}
+                    onFavoriteChange={handleFavoriteChange}
+                    canModify={canModifyInstance(user, instance)}
+                    busy={busyIds.has(instance.id)}
+                    onDeploy={openDeploy}
+                    onStop={openStop}
+                    onExtended={handleExtended}
+                  />
+                </Grid>
+              ))}
+            </Grid>
+          )}
         </Box>
       )}
 
