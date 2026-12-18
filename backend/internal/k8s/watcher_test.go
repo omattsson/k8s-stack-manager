@@ -1075,3 +1075,50 @@ func TestWatcherPoll_AppliesErrorAfterMarkerExpires(t *testing.T) {
 	_, cached = w.GetStatus("inst-blocking")
 	assert.True(t, cached)
 }
+
+// A URL that appears after the pods are ready must reach the clients (#754).
+func TestStatusDetailsChanged_URLs(t *testing.T) {
+	t.Parallel()
+	base := func() *NamespaceStatus {
+		return &NamespaceStatus{
+			Status: StatusHealthy,
+			Charts: []ChartStatus{{
+				ReleaseName: "app",
+				Services:    []ServiceInfo{{Name: "web", Type: "LoadBalancer"}},
+			}},
+			Ingresses: []IngressInfo{{Name: "web", URL: "https://a.example.test"}},
+		}
+	}
+	tests := []struct {
+		name   string
+		change func(*NamespaceStatus)
+		want   bool
+	}{
+		{"no change", func(*NamespaceStatus) {}, false},
+		{"load balancer IP assigned", func(s *NamespaceStatus) { s.Charts[0].Services[0].ExternalIP = "10.0.0.5" }, true},
+		{"ingress added", func(s *NamespaceStatus) {
+			s.Ingresses = append(s.Ingresses, IngressInfo{Name: "api", URL: "https://b.example.test"})
+		}, true},
+		{"ingress URL changed", func(s *NamespaceStatus) { s.Ingresses[0].URL = "https://c.example.test" }, true},
+		{"primary ingress changed", func(s *NamespaceStatus) { s.Ingresses[0].Primary = true }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			curr := base()
+			tt.change(curr)
+			assert.Equal(t, tt.want, statusDetailsChanged(base(), curr))
+		})
+	}
+}
+
+// CheckNamespaceStatus builds the charts from a map, so their order changes between polls.
+func TestStatusDetailsChanged_ChartOrder(t *testing.T) {
+	t.Parallel()
+	lb := func(release, ip string) ChartStatus {
+		return ChartStatus{ReleaseName: release, Services: []ServiceInfo{{Type: "LoadBalancer", ExternalIP: ip}}}
+	}
+	prev := &NamespaceStatus{Status: StatusHealthy, Charts: []ChartStatus{lb("a", "10.0.0.1"), lb("b", "10.0.0.2")}}
+	curr := &NamespaceStatus{Status: StatusHealthy, Charts: []ChartStatus{lb("b", "10.0.0.2"), lb("a", "10.0.0.1")}}
+	assert.False(t, statusDetailsChanged(prev, curr))
+}

@@ -621,7 +621,7 @@ const Dashboard = () => {
     if (finishedReloadTimerRef.current) clearTimeout(finishedReloadTimerRef.current);
   }, []);
 
-  // Track which instance IDs have a confirmed URL (won't retry)
+  // Instance IDs with an answered status request. A URL that comes later arrives by WebSocket.
   const fetchedStatusIdsRef = useRef<Set<string>>(new Set());
   // Track currently in-flight fetches to avoid duplicate requests
   const inFlightIdsRef = useRef<Set<string>>(new Set());
@@ -663,11 +663,9 @@ const Dashboard = () => {
         if ((statusGenerationRef.current.get(id) ?? 0) !== generations[idx]) return;
         inFlightIdsRef.current.delete(id);
         if (r.status === 'fulfilled') {
+          fetchedStatusIdsRef.current.add(id);
           newHealth[id] = r.value.health;
-          if (r.value.url) {
-            fetchedStatusIdsRef.current.add(id);
-            newUrls[id] = r.value.url;
-          }
+          if (r.value.url) newUrls[id] = r.value.url;
         }
       });
       if (Object.keys(newUrls).length > 0) {
@@ -800,18 +798,31 @@ const Dashboard = () => {
       });
       return;
     }
+    if (msg.type === 'ws.reconnected') {
+      fetchedStatusIdsRef.current.clear();
+      // A new array runs the status effect again, also when the reload fails.
+      setInstances((prev) => [...prev]);
+      void refreshInstances();
+      return;
+    }
     if (msg.type === 'instance.status') {
       const payload = msg.payload as {
         instance_id?: string;
         status?: string;
-        namespace_status?: { status?: K8sHealthStatus };
+        namespace_status?: NamespaceStatus;
       };
+      const id = payload.instance_id;
       const nextHealth = payload.namespace_status?.status;
-      if (payload.instance_id && nextHealth) {
-        setInstanceHealth((prev) => ({ ...prev, [payload.instance_id!]: nextHealth }));
+      if (id && nextHealth) {
+        setInstanceHealth((prev) => ({ ...prev, [id]: nextHealth }));
+      }
+      // Never clear a known URL on a payload without one.
+      const url = id && payload.namespace_status ? getPrimaryUrl(payload.namespace_status) : null;
+      if (id && url) {
+        setInstanceUrls((prev) => (prev[id] === url ? prev : { ...prev, [id]: url }));
       }
     }
-  }, [scheduleReload, scheduleFinishedReload]);
+  }, [scheduleReload, scheduleFinishedReload, refreshInstances]);
 
   useWebSocket(handleWsMessage);
 
