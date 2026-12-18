@@ -163,7 +163,7 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Compare' }).click();

@@ -38,7 +38,7 @@ const RecentDeploymentsWidget = ({ deployments }: Props) => {
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>Instance</TableCell>
+            <TableCell>Stack</TableCell>
             <TableCell>Action</TableCell>
             <TableCell>Status</TableCell>
             <TableCell>Owner</TableCell>

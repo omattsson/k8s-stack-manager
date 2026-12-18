@@ -154,7 +154,7 @@ test.describe('Stack list scope', () => {
     const heading = (name: string) => page.getByRole('heading', { level: 2, name });
     await expect(heading('url-filter-beta-running')).toBeVisible();
 
-    const box = page.getByPlaceholder('Search instances...');
+    const box = page.getByPlaceholder('Search stacks...');
     await box.pressSequentially('url-filter-alpha');
     await expect(box).toHaveValue('url-filter-alpha');
     await expect(page).toHaveURL(/[?&]q=url-filter-alpha(&|$)/);

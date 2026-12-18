@@ -19,7 +19,7 @@ const FailingInstancesWidget = ({ instances }: Props) => {
   if (instances.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No failing instances.
+        No failing stacks.
       </Typography>
     );
   }

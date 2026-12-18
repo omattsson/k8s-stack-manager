@@ -496,24 +496,24 @@ export const DIALOGS: DialogState[] = [
   // Dashboard
   {
     name: 'dashboard: bulk confirm',
-    setup: () => adminPage('/', 'Stack Instances', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    setup: () => adminPage('/', 'Stacks', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
     open: async (page) => {
-      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Stop', exact: true }).click();
     },
   },
   {
     name: 'dashboard: bulk delete',
-    setup: () => adminPage('/', 'Stack Instances', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    setup: () => adminPage('/', 'Stacks', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
     open: async (page, dialog) => {
-      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Delete', exact: true }).click();
       await dialog.getByLabel('Type "delete" to confirm').fill('delete');
     },
   },
   {
     name: 'dashboard: bulk result',
-    setup: () => adminPage('/', 'Stack Instances', {
+    setup: () => adminPage('/', 'Stacks', {
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
       before: (p) => p.route(/\/api\/v1\/stack-instances\/bulk\/stop$/, (route) => route.fulfill({
         json: { total: 2, succeeded: 1, failed: 1, results: [
@@ -523,7 +523,7 @@ export const DIALOGS: DialogState[] = [
       })),
     }),
     open: async (page, dialog) => {
-      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Stop', exact: true }).click();
       await dialog.getByRole('button', { name: /Stop/ }).click();
       await expect(dialog.getByText('Forced error')).toBeVisible();

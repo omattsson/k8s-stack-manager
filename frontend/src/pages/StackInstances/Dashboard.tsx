@@ -512,7 +512,7 @@ const Dashboard = () => {
         setTemplates(tmplData || []);
         setFavorites(favData || []);
       } catch {
-        if (seq === loadSeqRef.current) setError('Failed to load stack instances');
+        if (seq === loadSeqRef.current) setError('Failed to load stacks');
       } finally {
         if (seq === loadSeqRef.current) {
           setLoading(false);
@@ -1064,7 +1064,7 @@ const Dashboard = () => {
   }, []);
 
   if (loading) {
-    return <LoadingState label="Loading instances..." />;
+    return <LoadingState label="Loading stacks..." />;
   }
 
   if (error) {
@@ -1099,7 +1099,7 @@ const Dashboard = () => {
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" component="h1">
-          Stack Instances
+          Stacks
         </Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Button
@@ -1118,7 +1118,7 @@ const Dashboard = () => {
       <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <TextField
           size="small"
-          placeholder="Search instances..."
+          placeholder="Search stacks..."
           value={search}
           onChange={(e) => changeSearch(e.target.value)}
           inputRef={searchRef}
@@ -1271,8 +1271,8 @@ const Dashboard = () => {
       {!scopeLoading && !scopeError && scopedInstances.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} aria-live="polite">
           {filtered.length === scopedInstances.length
-            ? `${scopedInstances.length} instance${scopedInstances.length === 1 ? '' : 's'}`
-            : `Showing ${filtered.length} of ${scopedInstances.length} instances`}
+            ? stacks(scopedInstances.length)
+            : `Showing ${filtered.length} of ${scopedInstances.length} stacks`}
         </Typography>
       )}
 
@@ -1305,11 +1305,11 @@ const Dashboard = () => {
         />
       ) : filtered.length === 0 ? (
         <EmptyState
-          title="No stack instances found"
-          description="Create a new instance to get started."
+          title="No stacks found"
+          description="Create a new stack to get started."
           action={
             <Button variant="outlined" onClick={() => navigate('/stack-instances/new')}>
-              Create your first instance
+              Create your first stack
             </Button>
           }
         />
@@ -1322,7 +1322,7 @@ const Dashboard = () => {
                 checked={allFilteredSelected}
                 indeterminate={someFilteredSelected}
                 onChange={toggleSelectAll}
-                slotProps={{ input: { 'aria-label': 'Select all instances' } }}
+                slotProps={{ input: { 'aria-label': 'Select all stacks' } }}
                 size="small"
               />
               <Typography variant="body2" color="text.secondary">
@@ -1384,7 +1384,7 @@ const Dashboard = () => {
       <ConfirmDialog
         open={stopOpen}
         title={`Stop ${stopTarget?.name ?? ''}?`}
-        message="This uninstalls all Helm releases of the instance. The namespace stays. You can deploy the instance again later."
+        message="This uninstalls all Helm releases of the stack. The namespace stays. You can deploy the stack again later."
         onConfirm={() => { if (stopTarget) void runQuickAction('stop', stopTarget); setStopOpen(false); }}
         onCancel={() => setStopOpen(false)}
         confirmText="Stop"
@@ -1453,11 +1453,11 @@ const Dashboard = () => {
             <DialogContent>
               {bulkAction === 'stop' && (
                 <Alert severity="warning" sx={{ mb: 2 }}>
-                  This uninstalls all Helm releases of the selected instances. The namespaces stay.
+                  This uninstalls all Helm releases of the selected stacks. The namespaces stay.
                 </Alert>
               )}
               <Typography variant="body1" sx={{ mb: 1 }}>
-                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {selectedInstances.length} instance{selectedInstances.length === 1 ? '' : 's'}:
+                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {stacks(selectedInstances.length)}:
               </Typography>
               <List dense>
                 {selectedInstances.map((inst) => (

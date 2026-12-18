@@ -100,7 +100,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
     test(`notification popover, rows on hover (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
         before: async (p) => {
           const notifications: Notification[] = [

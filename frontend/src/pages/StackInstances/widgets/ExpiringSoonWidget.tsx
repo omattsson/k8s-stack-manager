@@ -73,7 +73,7 @@ const ExpiringSoonWidget = ({ instances, onExtended }: Props) => {
   if (instances.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No instances expiring soon.
+        No stacks expiring soon.
       </Typography>
     );
   }

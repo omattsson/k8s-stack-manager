@@ -32,7 +32,7 @@ test.describe('Navigation & Layout', () => {
     await page.goto('/templates');
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Stacks', exact: true }).click();
     await expect(page).toHaveURL('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
   });

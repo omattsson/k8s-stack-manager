@@ -173,10 +173,10 @@ describe('Dashboard', () => {
       expect(screen.getByText('stack-29')).toBeInTheDocument();
     });
     expect(instanceService.listAll).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('30 instances')).toBeInTheDocument();
+    expect(screen.getByText('30 stacks')).toBeInTheDocument();
 
     await pickStatus(user, 'running');
-    expect(screen.getByText('Showing 4 of 30 instances')).toBeInTheDocument();
+    expect(screen.getByText('Showing 4 of 30 stacks')).toBeInTheDocument();
   });
 
   it('shows error alert when fetch fails', async () => {
@@ -203,7 +203,7 @@ describe('Dashboard', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('No stack instances found')).toBeInTheDocument();
+      expect(screen.getByText('No stacks found')).toBeInTheDocument();
     });
   });
 
@@ -518,7 +518,7 @@ describe('Dashboard', () => {
       });
       expect(screen.getByRole('checkbox', { name: 'Select Instance A' })).toBeInTheDocument();
       expect(screen.getByRole('checkbox', { name: 'Select Instance B' })).toBeInTheDocument();
-      expect(screen.getByRole('checkbox', { name: 'Select all instances' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Select all stacks' })).toBeInTheDocument();
     });
 
     it('offers no bulk selection to a user with role user', async () => {
@@ -530,7 +530,7 @@ describe('Dashboard', () => {
       });
       expect(screen.queryByRole('checkbox', { name: 'Select Instance A' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: 'Select Instance B' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('checkbox', { name: 'Select all instances' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'Select all stacks' })).not.toBeInTheDocument();
       // Each stack name stays a link to its page.
       expect(screen.getByRole('link', { name: 'Instance A' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Instance B' })).toBeInTheDocument();
@@ -587,7 +587,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Instance A')).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('checkbox', { name: 'Select all instances' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select all stacks' }));
 
       expect(screen.getByText('2 selected')).toBeInTheDocument();
     });
@@ -680,7 +680,7 @@ describe('Dashboard', () => {
       });
 
       // Select all, then stop
-      await user.click(screen.getByRole('checkbox', { name: 'Select all instances' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select all stacks' }));
       await user.click(screen.getByRole('button', { name: 'Stop' }));
 
       // Confirm
@@ -870,7 +870,7 @@ describe('Dashboard', () => {
         mockInstance({ id: 'd1', name: 'Draft One', status: 'draft' }),
         mockInstance({ id: 'd2', name: 'Draft Two', status: 'draft' }),
       ];
-      const header = () => screen.getByRole('checkbox', { name: 'Select all instances' });
+      const header = () => screen.getByRole('checkbox', { name: 'Select all stacks' });
       const toolbar = () => within(screen.getByRole('toolbar', { name: 'Bulk actions' }));
       const setup = async () => {
         authState.user = devops;
@@ -1139,11 +1139,11 @@ describe('Dashboard', () => {
 
       await user.click(failing);
       expect(failing).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByRole('region', { name: 'Failing Instances' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Failing Stacks' })).toBeInTheDocument();
 
       await user.click(expiring);
       expect(failing).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Failing Stacks' })).not.toBeInTheDocument();
       expect(screen.getByRole('region', { name: 'Expiring Soon' })).toBeInTheDocument();
 
       await user.click(expiring);
@@ -1159,7 +1159,7 @@ describe('Dashboard', () => {
       const failing = await pill(/^1 failing/);
       const order = [
         screen.getByRole('heading', { level: 1 }),
-        screen.getByPlaceholderText('Search instances...'),
+        screen.getByPlaceholderText('Search stacks...'),
         screen.getByRole('group', { name: 'Stack scope' }),
         screen.getByRole('combobox', { name: 'Status' }),
         failing,
@@ -1182,7 +1182,7 @@ describe('Dashboard', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: /failing/ })).not.toBeInTheDocument());
       act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'f1', status: 'error', error_message: 'again' } }));
       expect(await pill(/^1 failing/)).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('region', { name: 'Failing Instances' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Failing Stacks' })).not.toBeInTheDocument();
     });
 
     it('names only recent deploys in the error caption for role user', async () => {
@@ -1232,7 +1232,7 @@ describe('Dashboard', () => {
           : []));
         renderMine();
         await openPill(/^1 failing/);
-        expect(within(region('Failing Instances')).getByText(/my error/)).toBeInTheDocument();
+        expect(within(region('Failing Stacks')).getByText(/my error/)).toBeInTheDocument();
         expect(screen.queryByText(/their error/)).not.toBeInTheDocument();
       });
 
@@ -1243,7 +1243,7 @@ describe('Dashboard', () => {
         await screen.findAllByText('My Stack');
         act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error', error_message: 'pull failed' } }));
         await openPill(/^1 failing/);
-        expect(within(region('Failing Instances')).getByText(/pull failed/)).toBeInTheDocument();
+        expect(within(region('Failing Stacks')).getByText(/pull failed/)).toBeInTheDocument();
       });
 
       it('a live failure shows the new time and drops the old error text', async () => {
@@ -1255,7 +1255,7 @@ describe('Dashboard', () => {
         await screen.findAllByText('My Stack');
         act(() => broadcastWs({ type: 'deployment.status', payload: { instance_id: 'm1', status: 'error' } }));
         await openPill(/^1 failing/);
-        expect(within(region('Failing Instances')).getByText(/Unknown error — just now/)).toBeInTheDocument();
+        expect(within(region('Failing Stacks')).getByText(/Unknown error — just now/)).toBeInTheDocument();
         expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
       });
 
@@ -1323,7 +1323,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Alpha Stack')).toBeInTheDocument();
       });
 
-      const searchInput = screen.getByPlaceholderText('Search instances...');
+      const searchInput = screen.getByPlaceholderText('Search stacks...');
       await user.type(searchInput, 'alpha');
 
       expect(screen.getByText('Alpha Stack')).toBeInTheDocument();
@@ -1352,7 +1352,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await screen.findByText('Other Stack');
-      await user.type(screen.getByPlaceholderText('Search instances...'), query);
+      await user.type(screen.getByPlaceholderText('Search stacks...'), query);
       expect(screen.getByText('Match Stack')).toBeInTheDocument();
       expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
     });
@@ -1392,7 +1392,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Test Instance')).toBeInTheDocument();
       });
 
-      const searchInput = screen.getByPlaceholderText('Search instances...');
+      const searchInput = screen.getByPlaceholderText('Search stacks...');
       await user.type(searchInput, 'nonexistent');
 
       expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
@@ -1417,16 +1417,16 @@ describe('Dashboard', () => {
       await screen.findByText('Test Instance');
 
       await pickStatus(user, 'stopped');
-      await user.type(screen.getByPlaceholderText('Search instances...'), 'zzz');
+      await user.type(screen.getByPlaceholderText('Search stacks...'), 'zzz');
 
       expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
-      expect(screen.queryByText('No stack instances found')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Create your first instance' })).not.toBeInTheDocument();
+      expect(screen.queryByText('No stacks found')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Create your first stack' })).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Clear filters' }));
 
       expect(screen.getByText('Test Instance')).toBeInTheDocument();
-      expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('');
+      expect(screen.getByPlaceholderText('Search stacks...')).toHaveValue('');
       expect(screen.queryByText('No stacks match these filters')).not.toBeInTheDocument();
     });
 
@@ -1435,8 +1435,8 @@ describe('Dashboard', () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       renderPage();
 
-      expect(await screen.findByText('No stack instances found')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Create your first instance' })).toBeInTheDocument();
+      expect(await screen.findByText('No stacks found')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create your first stack' })).toBeInTheDocument();
       expect(screen.queryByText('No stacks match these filters')).not.toBeInTheDocument();
       (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(false);
     });
@@ -2042,7 +2042,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await waitFor(() => {
-        expect(screen.getByText('Stack Instances')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Stacks' })).toBeInTheDocument();
       });
       expect(screen.getByRole('button', { name: /create instance/i })).toBeInTheDocument();
     });
@@ -2057,7 +2057,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await waitFor(() => {
-        expect(screen.getByText('Stack Instances')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Stacks' })).toBeInTheDocument();
       });
       expect(screen.getByRole('button', { name: /compare/i })).toBeInTheDocument();
     });
@@ -2093,7 +2093,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await waitFor(() => {
-        expect(screen.getByText('Stack Instances')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Stacks' })).toBeInTheDocument();
       });
       expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
     });
@@ -2128,7 +2128,7 @@ describe('Dashboard', () => {
       });
       expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Deploy an Instance' })).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 1, name: 'Stack Instances' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 1, name: 'Stacks' })).not.toBeInTheDocument();
     });
 
     it('does not show wizard at step 3 when dismissed', async () => {
@@ -2142,7 +2142,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await waitFor(() => {
-        expect(screen.getByText('No stack instances found')).toBeInTheDocument();
+        expect(screen.getByText('No stacks found')).toBeInTheDocument();
       });
       expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
     });
@@ -2160,7 +2160,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('Test Instance')).toBeInTheDocument();
       });
-      await user.type(screen.getByPlaceholderText('Search instances...'), 'no-match-xyz');
+      await user.type(screen.getByPlaceholderText('Search stacks...'), 'no-match-xyz');
       await waitFor(() => {
         expect(screen.getByText('No stacks match these filters')).toBeInTheDocument();
       });
@@ -2199,7 +2199,7 @@ describe('Dashboard', () => {
         </MemoryRouter>
       );
       await waitFor(() => {
-        expect(screen.getByText('No stack instances found')).toBeInTheDocument();
+        expect(screen.getByText('No stacks found')).toBeInTheDocument();
       });
       expect(screen.queryByText('Welcome to K8s Stack Manager')).not.toBeInTheDocument();
     });
@@ -2273,7 +2273,7 @@ describe('Dashboard', () => {
         serve({ all: [myStack, otherStack, stoppedOther] });
         renderAt('/?scope=all&q=other&status=running');
         expect(await screen.findByText('Other Stack')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('other');
+        expect(screen.getByPlaceholderText('Search stacks...')).toHaveValue('other');
         expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('running');
         expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
         expect(screen.queryByText('Other Stopped')).not.toBeInTheDocument();
@@ -2284,7 +2284,7 @@ describe('Dashboard', () => {
         serve({ all: [myStack, otherStack, stoppedOther] });
         renderAt('/?scope=all');
         await screen.findByText('Other Stack');
-        await user.type(screen.getByPlaceholderText('Search instances...'), 'other');
+        await user.type(screen.getByPlaceholderText('Search stacks...'), 'other');
         await pickStatus(user, 'stopped');
         await waitFor(() => expect(location().get('q')).toBe('other'));
         expect(location().get('status')).toBe('stopped');
@@ -2340,7 +2340,7 @@ describe('Dashboard', () => {
         );
         await screen.findByText('Other Stack');
         await user.click(screen.getByRole('button', { name: 'go' }));
-        await waitFor(() => expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('my'));
+        await waitFor(() => expect(screen.getByPlaceholderText('Search stacks...')).toHaveValue('my'));
         expect(screen.getByText('My Stack')).toBeInTheDocument();
         expect(screen.queryByText('Other Stack')).not.toBeInTheDocument();
       });
@@ -2350,7 +2350,7 @@ describe('Dashboard', () => {
         serve({ all: [myStack, otherStack] });
         renderAt('/?scope=all');
         await screen.findByText('Other Stack');
-        await user.type(screen.getByPlaceholderText('Search instances...'), 'All');
+        await user.type(screen.getByPlaceholderText('Search stacks...'), 'All');
         await waitFor(() => expect(location().get('q')).toBe('All'));
       });
 
@@ -2371,11 +2371,11 @@ describe('Dashboard', () => {
         );
         await screen.findByText('Other Stack');
         act(() => {
-          fireEvent.change(screen.getByPlaceholderText('Search instances...'), { target: { value: 'my' } });
+          fireEvent.change(screen.getByPlaceholderText('Search stacks...'), { target: { value: 'my' } });
           fireEvent.click(screen.getByRole('button', { name: 'go' }));
         });
         await waitFor(() => expect(location().get('q')).toBe('my'));
-        expect(screen.getByPlaceholderText('Search instances...')).toHaveValue('my');
+        expect(screen.getByPlaceholderText('Search stacks...')).toHaveValue('my');
       });
 
       it('a scope click before the typed search reaches the URL keeps the search', async () => {
@@ -2384,7 +2384,7 @@ describe('Dashboard', () => {
         await screen.findByText('Other Stack');
         const mine = await scopeChip('Mine');
         act(() => {
-          fireEvent.change(screen.getByPlaceholderText('Search instances...'), { target: { value: 'my' } });
+          fireEvent.change(screen.getByPlaceholderText('Search stacks...'), { target: { value: 'my' } });
           fireEvent.click(mine);
         });
         await expectPressed('Mine');
@@ -3090,10 +3090,10 @@ describe('Dashboard', () => {
       serve({ mine: [myStack, mockInstance({ id: 'm3', name: 'My Draft', status: 'draft', owner_id: '1' })], all: [myStack, otherStack] });
       renderAt();
       await screen.findByText('My Draft');
-      await user.type(screen.getByPlaceholderText('Search instances...'), 'Draft');
+      await user.type(screen.getByPlaceholderText('Search stacks...'), 'Draft');
       expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
       expect(screen.getByText('My Draft')).toBeInTheDocument();
-      await user.clear(screen.getByPlaceholderText('Search instances...'));
+      await user.clear(screen.getByPlaceholderText('Search stacks...'));
       await pickStatus(user, 'running');
       expect(screen.getByText('My Stack')).toBeInTheDocument();
       expect(screen.queryByText('My Draft')).not.toBeInTheDocument();
