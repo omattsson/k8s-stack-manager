@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AuditLog from '../index';
@@ -143,12 +143,40 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByLabelText('Username')).toBeInTheDocument();
-    expect(screen.getByLabelText('Entity Type')).toBeInTheDocument();
+    expect(screen.getByLabelText('User')).toBeInTheDocument();
+    expect(screen.getByLabelText('Entity type')).toBeInTheDocument();
     expect(screen.getByLabelText('Action')).toBeInTheDocument();
-    expect(screen.getByLabelText('From')).toBeInTheDocument();
-    expect(screen.getByLabelText('To')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /filter/i })).toBeInTheDocument();
+    const range = screen.getByRole('group', { name: 'Range' });
+    for (const r of ['24 h', '7 days', '30 days', 'Custom']) {
+      expect(within(range).getByRole('button', { name: r })).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Filter' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('To')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Entity ID')).not.toBeInTheDocument();
+    expect(auditService.list).toHaveBeenCalledWith(expect.not.objectContaining({ start_date: expect.anything() }));
+  });
+
+  it('puts every filter in the Filters dialog on a phone', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'), media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+      const user = userEvent.setup();
+      render(<MemoryRouter><AuditLog /></MemoryRouter>);
+      expect(screen.queryByLabelText('User')).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Range' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Filters' }));
+      const dialog = screen.getByRole('dialog', { name: 'Filters' });
+      for (const l of ['User', 'Action', 'Entity type', 'Entity ID']) expect(within(dialog).getByLabelText(l)).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Range' })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('handles pagination display', async () => {
@@ -171,7 +199,7 @@ describe('Audit Log Page', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
-  it('applies quick date chip filter', async () => {
+  it('applies a quick range', async () => {
     // Only Date is faked, so the chip and the test read the same clock.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 11, 0, 30));
@@ -188,7 +216,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByText('Last 7 days'));
+    await user.click(screen.getByRole('button', { name: '7 days' }));
 
     await waitFor(() => {
       expect(auditService.list).toHaveBeenCalledWith(
@@ -198,7 +226,15 @@ describe('Audit Log Page', () => {
         }),
       );
     });
-    expect(screen.getByText('Last 7 days').closest('.MuiChip-root')).toHaveClass('MuiChip-filled');
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+
+    // The pressed button again clears the dates.
+    await user.click(screen.getByRole('button', { name: '7 days' }));
+    await waitFor(() => {
+      expect(auditService.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ start_date: expect.anything() }));
+    });
+    expect(auditService.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ end_date: expect.anything() }));
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('sends typed dates as local day boundaries', async () => {
@@ -212,6 +248,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
 
@@ -238,6 +275,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-04' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-11' } });
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
@@ -328,8 +366,7 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText('Username'), 'u123');
-    await user.click(screen.getByRole('button', { name: /filter/i }));
+    await user.type(screen.getByLabelText('User'), 'u123');
 
     await waitFor(() => {
       expect(auditService.list).toHaveBeenCalledWith(
@@ -351,11 +388,13 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByLabelText('Entity Type'));
+    await user.click(screen.getByLabelText('Entity type'));
     await user.click(await screen.findByRole('option', { name: 'stack_instance' }));
     await user.click(screen.getByLabelText('Action'));
     await user.click(await screen.findByRole('option', { name: 'deploy' }));
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.type(screen.getByLabelText('Entity ID'), 'inst-1');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
 
     await waitFor(() => {
       expect(auditService.list).toHaveBeenLastCalledWith(
@@ -383,7 +422,7 @@ describe('Audit Log Page', () => {
     }
     await user.keyboard('{Escape}');
 
-    await user.click(screen.getByLabelText('Entity Type'));
+    await user.click(screen.getByLabelText('Entity type'));
     for (const entity of ['cluster', 'cleanup_policy', 'notification_channel', 'api_key', 'quota', 'team']) {
       expect(await screen.findByRole('option', { name: entity })).toBeInTheDocument();
     }
@@ -403,8 +442,10 @@ describe('Audit Log Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.type(screen.getByLabelText('Entity ID'), 'inst-1');
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() => {
       expect(auditService.export).toHaveBeenCalledWith(
@@ -468,8 +509,7 @@ describe('Audit Log Page', () => {
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [], total: 0, limit: 25, offset: 0 });
     const user = userEvent.setup();
     render(<MemoryRouter><AuditLog /></MemoryRouter>);
-    await user.type(screen.getByLabelText('Username'), ' john doe ');
-    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.type(screen.getByLabelText('User'), ' john doe ');
     await waitFor(() => {
       expect(auditService.list).toHaveBeenLastCalledWith(expect.objectContaining({ username: 'john doe' }));
     });

@@ -731,6 +731,12 @@ export const DIALOGS: DialogState[] = [
     open: (page) => page.getByRole('button', { name: /^Revoke/ }).first().click(),
     checked: (d) => d.getByText('a11y-key'),
   },
+  {
+    name: 'audit log: filters',
+    setup: () => ({ path: '/audit-log', heading: 'Audit log' }),
+    open: clickButton('Filters'),
+    hover: (d) => d.getByRole('button', { name: 'Done' }),
+  },
 ];
 
 /**

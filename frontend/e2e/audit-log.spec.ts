@@ -58,9 +58,8 @@ test.describe('Audit Log', () => {
     });
 
     // Filter by stack_template
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_template' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     // Wait for filtered results
     await page.waitForTimeout(1000);
@@ -83,7 +82,6 @@ test.describe('Audit Log', () => {
     // Filter by create action
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'create' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.waitForTimeout(1000);
 
@@ -98,8 +96,7 @@ test.describe('Audit Log', () => {
     });
     await page.waitForLoadState('domcontentloaded');
 
-    await page.getByLabel('Username').fill('admin');
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByLabel('User', { exact: true }).fill('admin');
 
     await page.waitForTimeout(1000);
 
@@ -130,11 +127,10 @@ test.describe('Audit Log', () => {
     });
 
     // Apply both entity type and action filters
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_template' }).click();
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'create' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.waitForTimeout(1000);
 
@@ -152,10 +148,9 @@ test.describe('Audit Log', () => {
     await page.goto('/audit-log');
     await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
-    await page.getByLabel('Username').fill(devops);
+    await page.getByLabel('User', { exact: true }).fill(devops);
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await expect(page.getByRole('cell', { name: 'login', exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('cell', { name: devops }).first()).toBeVisible();
@@ -172,10 +167,9 @@ test.describe('Audit Log', () => {
     expect(res.status()).toBe(401);
 
     await page.goto('/audit-log');
-    await page.getByLabel('Username').fill(devops);
+    await page.getByLabel('User', { exact: true }).fill(devops);
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login_failed' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await expect(page.getByRole('cell', { name: 'login_failed' }).first()).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Show details' }).first().click();
@@ -189,7 +183,6 @@ test.describe('Audit Log', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.getByRole('button', { name: 'Show details' }).first().click();
     await expect(page.getByText('Request ID').first()).toBeVisible({ timeout: 10_000 });
@@ -205,10 +198,11 @@ test.describe('Audit Log', () => {
     const instId = await apiCreateInstance(page.request, token, defId, instName);
 
     await page.goto('/audit-log');
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_instance' }).click();
-    await page.getByLabel('Entity ID').fill(instId);
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('dialog').getByLabel('Entity ID').fill(instId);
+    await page.getByRole('button', { name: 'Done' }).click();
 
     const link = page.getByRole('link', { name: instName });
     await expect(link).toBeVisible({ timeout: 10_000 });

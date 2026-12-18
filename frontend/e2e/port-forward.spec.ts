@@ -169,7 +169,6 @@ test.describe('Port-forward (no cluster)', () => {
     await expect(page.getByRole('option', { name: 'port_forward_end' })).toBeVisible();
     const request = page.waitForRequest((r) => r.url().includes('/api/v1/audit-logs') && r.url().includes('action=port_forward'));
     await page.getByRole('option', { name: 'port_forward', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
     await request;
   });
 

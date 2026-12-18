@@ -200,7 +200,6 @@ test.describe('Exec (no cluster)', () => {
     await expect(page.getByRole('option', { name: 'exec_end' })).toBeVisible();
     const request = page.waitForRequest((r) => r.url().includes('/api/v1/audit-logs') && r.url().includes('action=exec'));
     await page.getByRole('option', { name: 'exec', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
     await request;
   });
 
