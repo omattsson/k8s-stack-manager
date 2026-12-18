@@ -223,7 +223,7 @@ test.describe('Template Management', () => {
     // Redirects to definition edit
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
   });

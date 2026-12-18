@@ -445,6 +445,53 @@ func TestGetDefinition(t *testing.T) {
 		assert.Equal(t, "backend", resp.Charts[0].ChartName)
 	})
 
+	getOne := func(t *testing.T, instRepo *MockStackInstanceRepository) *httptest.ResponseRecorder {
+		t.Helper()
+		defRepo := NewMockStackDefinitionRepository()
+		seedDefinition(t, defRepo, "d1", "My Stack", "uid-1")
+		router := setupDefinitionRouter(defRepo, NewMockChartConfigRepository(), instRepo, "uid-1", "user")
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodGet, "/api/v1/stack-definitions/d1", nil)
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("returns instance_count (#830)", func(t *testing.T) {
+		t.Parallel()
+		instRepo := NewMockStackInstanceRepository()
+		for i := 0; i < 2; i++ {
+			require.NoError(t, instRepo.Create(context.Background(), &models.StackInstance{ID: fmt.Sprintf("i%d", i), Name: fmt.Sprintf("inst-%d", i), StackDefinitionID: "d1", OwnerID: "uid-1"}))
+		}
+		require.NoError(t, instRepo.Create(context.Background(), &models.StackInstance{ID: "other", Name: "other", StackDefinitionID: "d2", OwnerID: "uid-1"}))
+		w := getOne(t, instRepo)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, float64(2), resp["instance_count"])
+	})
+
+	t.Run("returns instance_count 0 when no stack uses the definition", func(t *testing.T) {
+		t.Parallel()
+		w := getOne(t, NewMockStackInstanceRepository())
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, float64(0), resp["instance_count"])
+	})
+
+	t.Run("omits instance_count when the count fails, and still returns the definition", func(t *testing.T) {
+		t.Parallel()
+		instRepo := NewMockStackInstanceRepository()
+		instRepo.SetError(assert.AnError)
+		w := getOne(t, instRepo)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.NotContains(t, w.Body.String(), "instance_count")
+		assert.Contains(t, w.Body.String(), `"name":"My Stack"`)
+	})
+
 	t.Run("not found returns 404", func(t *testing.T) {
 		t.Parallel()
 		defRepo := NewMockStackDefinitionRepository()

@@ -4203,7 +4203,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-definitions/{id}": {
             "get": {
-                "description": "Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists)",
+                "description": "Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and instance_count (the stacks that use it; omitted when the count fails)",
                 "produces": [
                     "application/json"
                 ],
@@ -12339,7 +12339,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },
@@ -13507,7 +13507,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },
@@ -15404,7 +15404,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instance_count": {
-                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list sets it.",
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
                     "type": "integer",
                     "readOnly": true
                 },

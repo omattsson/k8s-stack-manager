@@ -309,7 +309,7 @@ func (h *DefinitionHandler) CreateDefinition(c *gin.Context) {
 
 // GetDefinition godoc
 // @Summary     Get a stack definition
-// @Description Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists)
+// @Description Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and instance_count (the stacks that use it; omitted when the count fails)
 // @Tags        stack-definitions
 // @Produce     json
 // @Param       id  path     string true "Definition ID"
@@ -339,6 +339,14 @@ func (h *DefinitionHandler) GetDefinition(c *gin.Context) {
 
 	setDefinitionOwnerNames(c.Request.Context(), h.userRepo, def)
 	setDefinitionTeamNames(c.Request.Context(), h.teamRepo, def)
+	if h.instanceRepo != nil {
+		if counts, err := h.instanceRepo.CountByDefinitionIDs(c.Request.Context(), []string{id}); err != nil {
+			logLookupError(c.Request.Context(), "Failed to count instances for definition", err)
+		} else {
+			n := counts[id]
+			def.InstanceCount = &n
+		}
+	}
 	c.JSON(http.StatusOK, DefinitionWithChartsResponse{
 		StackDefinition: *def,
 		Charts:          charts,

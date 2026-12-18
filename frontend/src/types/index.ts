@@ -156,7 +156,7 @@ export interface StackDefinition {
   charts?: ChartConfig[];
   /** Number of charts; set by the paged list, which does not load the charts. */
   chart_count?: number;
-  /** Number of stack instances, including those being deleted; set by the paged list. */
+  /** Number of stack instances, including those being deleted; set by the paged list and GET /:id. */
   instance_count?: number;
 }
 
@@ -986,6 +986,8 @@ export interface TemplateSnapshot {
     locked_values: string;
     is_required: boolean;
     sort_order: number;
+    /** From snapshot schema 1. */
+    chart_version?: string;
   }>;
 }
 

@@ -116,7 +116,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   // Monaco keeps the Tab key until its tab-focus toggle is pressed (#760).
 
   const EDITOR_PAGES: [string, () => PageSetup, string?, string?][] = [
-    ['new stack definition', () => setup('new stack definition'), 'Add Chart'],
+    ['new stack definition', () => setup('new stack definition'), 'Add chart'],
     ['edit stack definition', () => setup('edit stack definition')],
     ['template builder', () => setup('template builder'), 'Add chart'],
     ['template instantiate', () => setup('template instantiate')],
