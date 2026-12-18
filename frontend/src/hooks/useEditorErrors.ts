@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
 
 /**
- * Blocking errors of the YAML editors of a form, keyed `${chartIndex}:${field}` (#756).
- * An editor that unmounts does not report, so a removed chart needs `removeIndex`.
+ * Blocking errors of the YAML editors of a form, keyed `${chartIndex}:${field}` (#756)
+ * or, in the template builder, `${chart.key}:${field}`. An editor that unmounts does
+ * not report: clear the errors of a removed chart (`removeIndex` for index keys).
  */
 export function useEditorErrors() {
   const [errors, setErrors] = useState<Record<string, string>>({});

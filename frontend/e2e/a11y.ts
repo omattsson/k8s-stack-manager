@@ -995,7 +995,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     },
   },
   { name: 'templates', spec: { path: '/templates', heading: 'Templates' } },
-  { name: 'template builder', spec: { path: '/templates/new', heading: 'Create Template' } },
+  { name: 'template builder', spec: { path: '/templates/new', heading: 'New template' } },
   { name: 'template preview, draft', spec: { path: `/templates/${seed.templateId}`, heading: seed.templateName } },
   { name: 'template preview, published', spec: { path: `/templates/${seed.publishedTemplateId}`, heading: seed.publishedTemplateName } },
   {

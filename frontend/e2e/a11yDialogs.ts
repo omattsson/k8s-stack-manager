@@ -438,8 +438,12 @@ export const DIALOGS: DialogState[] = [
   { name: 'template: publish', setup: publishedPreview, open: fromMore('Publish') },
   {
     name: 'template: publish, from the builder',
-    setup: () => ({ path: `/templates/${seed.templateId}/edit`, heading: 'Edit Template' }),
-    open: clickButton('Save and Publish'),
+    setup: () => ({ path: `/templates/${seed.templateId}/edit`, heading: 'Edit template' }),
+    // The save bar shows from the first edit.
+    open: async (page) => {
+      await page.getByLabel('Description').fill(`Changed ${Date.now()}`);
+      await clickButton('Save and publish')(page);
+    },
   },
   { name: 'template: clone', setup: publishedPreview, open: fromMore('Clone as template') },
   { name: 'template: unpublish', setup: publishedPreview, open: fromMore('Unpublish') },

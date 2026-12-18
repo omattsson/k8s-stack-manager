@@ -35,7 +35,7 @@ test.describe('Template Management', () => {
   test('create a new template', async ({ page }) => {
     const name = uniqueName('tpl');
     await page.goto('/templates/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Create Template' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'New template' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -45,7 +45,7 @@ test.describe('Template Management', () => {
     await page.getByRole('option', { name: 'Web' }).click();
     await page.getByLabel('Version', { exact: true }).fill('1.0.0');
 
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     // Redirected to preview page
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 10_000 });
@@ -59,7 +59,7 @@ test.describe('Template Management', () => {
     await page.getByLabel('Description').fill('Template to view');
     await page.getByLabel('Category').click();
     await page.getByRole('option', { name: 'API' }).click();
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     // Verify preview content
@@ -76,12 +76,13 @@ test.describe('Template Management', () => {
 
     // Add a chart
     await page.getByRole('button', { name: 'Add Chart' }).click();
-    await expect(page.getByText('Chart #1')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: '1. New chart' })).toBeVisible();
     await page.getByLabel('Chart Name').fill('nginx');
     await page.getByLabel('Repository URL').fill('https://charts.bitnami.com/bitnami');
 
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 10_000 });
 
     // Preview shows chart info
     await expect(page.getByText('nginx')).toBeVisible({ timeout: 10_000 });
@@ -93,7 +94,7 @@ test.describe('Template Management', () => {
     // Create template
     await page.goto('/templates/new');
     await page.getByRole('textbox', { name: 'Name' }).fill(name);
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     const templateId = page.url().split('/templates/')[1];
@@ -132,7 +133,7 @@ test.describe('Template Management', () => {
     await page.goto('/templates/new');
     await page.getByRole('textbox', { name: 'Name' }).fill(name);
     await page.getByLabel('Description').fill('Template to clone');
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     // Clone from preview page: the dialog asks for the name of the copy
@@ -142,7 +143,7 @@ test.describe('Template Management', () => {
     await dialog.getByRole('button', { name: 'Clone' }).click();
     // Redirects to the clone's edit page
     await page.waitForURL(/\/templates\/[^/]+\/edit/, { timeout: 10_000 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit Template' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit template' })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(`${name} (Copy)`);
@@ -184,7 +185,7 @@ test.describe('Template Management', () => {
     const name = uniqueName('tpl-del');
     await page.goto('/templates/new');
     await page.getByRole('textbox', { name: 'Name' }).fill(name);
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     const templateId = page.url().split('/templates/')[1];
@@ -364,7 +365,7 @@ test.describe('Template Management', () => {
     await page.getByLabel('Description').fill('My draft template');
     await page.getByLabel('Category').click();
     await page.getByRole('option', { name: 'Web' }).click();
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     // Go to gallery and switch to "My Templates" tab
@@ -430,19 +431,19 @@ test.describe('Template chart values validation (#756)', () => {
   }
 
   for (const [label, buttons] of [
-    ['Default Values (YAML)', ['Save Template', 'Save and Publish']],
-    ['Locked Values (YAML)', ['Save Template', 'Save and Publish']],
+    ['Default values (YAML)', ['Save draft', 'Save and publish']],
+    ['Locked values (YAML)', ['Save draft', 'Save and publish']],
   ] as const) {
     test(`Builder: an unquoted template in ${label} blocks both saves until it is quoted`, async ({ page }) => {
       await openBuilder(page, uniqueName('tpl-yaml-block'));
 
       await setYamlEditorText(page, label, 'tag: {{.Branch}}');
       for (const b of buttons) await expect(page.getByRole('button', { name: b })).toBeDisabled({ timeout: 10_000 });
-      await expect(page.getByTestId('yaml-error-hint')).toHaveText('Fix the YAML errors before you save.');
+      await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
 
       await setYamlEditorText(page, label, 'tag: "{{.Branch}}"');
       for (const b of buttons) await expect(page.getByRole('button', { name: b })).toBeEnabled({ timeout: 10_000 });
-      await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+      await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
     });
   }
 
@@ -451,10 +452,10 @@ test.describe('Template chart values validation (#756)', () => {
     templateNames.push(name);
     await openBuilder(page, name);
 
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1\na: 2');
-    const save = page.getByRole('button', { name: 'Save Template' });
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1\na: 2');
+    const save = page.getByRole('button', { name: 'Save draft' });
     await expect(page.getByTestId('yaml-hint')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
     await expect(save).toBeEnabled();
 
     await save.click();
@@ -514,15 +515,16 @@ test.describe('Template chart values validation (#756)', () => {
     templateNames.push(name);
     await openBuilder(page, name);
     await page.getByRole('button', { name: 'Add Chart' }).click();
-    await page.getByLabel('Chart Name').nth(1).fill('wchart');
-    await page.getByLabel('Repository URL').nth(1).fill('https://charts.example.com');
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1\na: 2', 1);
+    // Add chart closes the first card: only the new one is open.
+    await page.getByLabel('Chart Name').fill('wchart');
+    await page.getByLabel('Repository URL').fill('https://charts.example.com');
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1\na: 2');
 
-    const save = page.getByRole('button', { name: 'Save Template' });
+    const save = page.getByRole('button', { name: 'Save draft' });
     await save.click();
     await expect(page.getByRole('alert').filter({ hasText: /HTTP 400: Invalid YAML in chart "wchart"/ })).toBeVisible({ timeout: 10_000 });
 
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'a: 1', 1);
+    await setYamlEditorText(page, 'Locked values (YAML)', 'a: 1');
     await save.click();
     await page.waitForURL(/\/templates\/[0-9a-f-]{36}$/, { timeout: 10_000 });
 
@@ -556,17 +558,18 @@ test.describe('Template chart values validation (#756)', () => {
     await page.goto(`/templates/${templateId}/edit`);
     const nameField = page.getByRole('textbox', { name: 'Name', exact: true });
     await expect(nameField).toHaveValue(name, { timeout: 10_000 });
-    const save = page.getByRole('button', { name: 'Save Template' });
-    await expect(save).toBeEnabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
-
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'tag: {{.Commit}}');
-    await expect(save).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toBeVisible();
-    await setYamlEditorText(page, 'Locked Values (YAML)', 'tag: {{.Branch}}');
-    await expect(save).toBeEnabled({ timeout: 10_000 });
-
+    // The save bar shows from the first edit.
     await nameField.fill(renamed);
+    const save = page.getByRole('button', { name: 'Save draft' });
+    await expect(save).toBeEnabled({ timeout: 10_000 });
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
+
+    await setYamlEditorText(page, 'Locked values (YAML)', 'tag: {{.Commit}}');
+    await expect(save).toBeDisabled({ timeout: 10_000 });
+    await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
+    await setYamlEditorText(page, 'Locked values (YAML)', 'tag: {{.Branch}}');
+    await expect(save).toBeEnabled({ timeout: 10_000 });
+
     await save.click();
     await page.waitForURL(new RegExp(`/templates/${templateId}$`), { timeout: 10_000 });
     await expect(page.getByRole('heading', { level: 1, name: renamed })).toBeVisible({ timeout: 10_000 });
