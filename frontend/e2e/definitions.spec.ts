@@ -89,10 +89,9 @@ test.describe('Stack Definition Management', () => {
     await page.waitForLoadState('domcontentloaded');
     const updatedName = uniqueName('def-edited');
     const nameField = page.getByRole('textbox', { name: 'Name', exact: true });
-    await nameField.clear();
     await nameField.fill(updatedName);
 
-    await page.getByRole('button', { name: 'Save Definition' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     // The edit URL matches /stack-definitions too: wait for the list the save navigates to.
     await page.waitForURL((url) => url.pathname === '/stack-definitions', { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
@@ -113,9 +112,9 @@ test.describe('Stack Definition Management', () => {
     await page.getByLabel('Description').fill('Manually created definition');
     await page.getByLabel('Default branch').fill('main');
 
-    await page.getByRole('button', { name: 'Save Definition' }).click();
-    await page.waitForURL(/\/stack-definitions/, { timeout: 10_000 });
-    await page.waitForLoadState('domcontentloaded');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // A new definition opens in edit mode after the save.
+    await page.waitForURL(/\/stack-definitions\/[^/]+\/edit$/, { timeout: 10_000 });
 
     await page.goto('/stack-definitions');
     await expect(page.getByText(defName)).toBeVisible({ timeout: 10_000 });
@@ -186,26 +185,26 @@ test.describe('Definition form: chart values validation (#756)', () => {
 
   test('an unquoted template blocks the save until it is quoted', async ({ page }) => {
     await openForm(page, uniqueName('def-yaml-block'));
-    const save = page.getByRole('button', { name: 'Save Definition' });
+    const save = page.getByRole('button', { name: 'Save', exact: true });
 
     await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveText('Fix the YAML errors before you save.');
+    await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
 
     await setYamlEditorText(page, 'Default values (YAML)', 'tag: "{{.Branch}}"');
     await expect(save).toBeEnabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
   });
 
   test('a duplicate key does not block the save and the API 400 shows on the form', async ({ page }) => {
     const name = uniqueName('def-yaml-dup');
     created.push(name);
     await openForm(page, name);
-    const save = page.getByRole('button', { name: 'Save Definition' });
+    const save = page.getByRole('button', { name: 'Save', exact: true });
 
     await setYamlEditorText(page, 'Default values (YAML)', 'a: 1\na: 2');
     await expect(page.getByTestId('yaml-hint')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
     await expect(save).toBeEnabled();
 
     await save.click();
@@ -223,13 +222,13 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await page.getByLabel('Repository URL').fill('https://charts.example.com');
     await setYamlEditorText(page, 'Default values (YAML)', 'a: 1\na: 2');
 
-    const save = page.getByRole('button', { name: 'Save Definition' });
+    const save = page.getByRole('button', { name: 'Save', exact: true });
     await save.click();
     await expect(page.getByRole('alert').filter({ hasText: /HTTP 400: Invalid YAML in/ })).toBeVisible({ timeout: 10_000 });
 
     await setYamlEditorText(page, 'Default values (YAML)', 'a: 1');
     await save.click();
-    await page.waitForURL(/\/stack-definitions$/, { timeout: 10_000 });
+    await page.waitForURL(/\/stack-definitions\/[^/]+\/edit$/, { timeout: 10_000 });
 
     const headers = { Authorization: `Bearer ${await tokenFromPage(page)}` };
     const list = await (await page.request.get(
@@ -258,17 +257,18 @@ test.describe('Definition form: chart values validation (#756)', () => {
     await page.goto(`/stack-definitions/${defId}/edit`);
     const nameField = page.getByRole('textbox', { name: 'Name', exact: true });
     await expect(nameField).toHaveValue(name, { timeout: 10_000 });
-    const save = page.getByRole('button', { name: 'Save Definition' });
+    // The save bar shows only with a change.
+    await nameField.fill(renamed);
+    const save = page.getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeEnabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toHaveCount(0);
+    await expect(page.getByText('Fix the YAML errors before you save.')).toHaveCount(0);
 
     await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Commit}}');
     await expect(save).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByTestId('yaml-error-hint')).toBeVisible();
+    await expect(page.getByText('Fix the YAML errors before you save.')).toBeVisible();
     await setYamlEditorText(page, 'Default values (YAML)', 'tag: {{.Branch}}');
     await expect(save).toBeEnabled({ timeout: 10_000 });
 
-    await nameField.fill(renamed);
     await save.click();
     await page.waitForURL(/\/stack-definitions$/, { timeout: 10_000 });
 

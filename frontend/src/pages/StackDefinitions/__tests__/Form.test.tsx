@@ -209,7 +209,7 @@ describe('StackDefinitions Form', () => {
     const nameInput = screen.getByRole('textbox', { name: /^name$/i });
     await user.type(nameInput, 'New Def');
 
-    const saveButton = screen.getByRole('button', { name: /save definition/i });
+    const saveButton = screen.getByRole('button', { name: 'Save' });
     await user.click(saveButton);
 
     await waitFor(() => {
@@ -217,24 +217,8 @@ describe('StackDefinitions Form', () => {
         expect.objectContaining({ name: 'New Def' })
       );
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions');
+    expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new-id/edit', { replace: true });
   }, 15000);
-
-  it('navigates back when Cancel is clicked', async () => {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={['/stack-definitions/new']}>
-        <NotificationProvider>
-          <Routes>
-            <Route path="/stack-definitions/new" element={<Form />} />
-          </Routes>
-        </NotificationProvider>
-      </MemoryRouter>
-    );
-
-    await user.click(screen.getByRole('button', { name: /cancel/i }));
-    expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions');
-  });
 
   it('shows Export button in edit mode', async () => {
     (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -287,7 +271,7 @@ describe('StackDefinitions Form', () => {
     await user.click(screen.getByRole('button', { name: /add chart/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 3, name: '1. New chart' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: /^1\. New chart/ })).toBeInTheDocument();
     });
   });
 
@@ -305,12 +289,12 @@ describe('StackDefinitions Form', () => {
 
     await user.click(screen.getByRole('button', { name: /add chart/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 3, name: '1. New chart' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: /^1\. New chart/ })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /add chart/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 3, name: '2. New chart' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: /^2\. New chart/ })).toBeInTheDocument();
     });
   });
 
@@ -328,12 +312,12 @@ describe('StackDefinitions Form', () => {
 
     await user.click(screen.getByRole('button', { name: /add chart/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 3, name: '1. New chart' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: /^1\. New chart/ })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Remove 1. New chart' }));
     await waitFor(() => {
-      expect(screen.queryByRole('heading', { level: 3, name: '1. New chart' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 3, name: /^1\. New chart/ })).not.toBeInTheDocument();
     });
   });
 
@@ -385,7 +369,7 @@ describe('StackDefinitions Form', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'Updated Def');
 
-    await user.click(screen.getByRole('button', { name: /save definition/i }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(definitionService.update).toHaveBeenCalledWith(
@@ -412,7 +396,7 @@ describe('StackDefinitions Form', () => {
     const nameInput = screen.getByRole('textbox', { name: /^name$/i });
     await user.type(nameInput, 'Broken Def');
 
-    await user.click(screen.getByRole('button', { name: /save definition/i }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(definitionService.create).toHaveBeenCalled();
@@ -669,28 +653,27 @@ describe('StackDefinitions Form', () => {
     it('disables save while an editor reports an error and enables it after the fix', async () => {
       const user = userEvent.setup();
       await renderEdit();
-      const save = screen.getByRole('button', { name: /save definition/i });
-      expect(save).toBeEnabled();
       await user.click(screen.getByRole('button', { name: /break default values/i }));
+      const save = screen.getByRole('button', { name: 'Save' });
       await waitFor(() => expect(save).toBeDisabled());
-      expect(screen.getByTestId('yaml-error-hint')).toBeInTheDocument();
+      expect(screen.getByText('Fix the YAML errors before you save.')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /fix default values/i }));
       await waitFor(() => expect(save).toBeEnabled());
-      expect(screen.queryByTestId('yaml-error-hint')).not.toBeInTheDocument();
+      expect(screen.queryByText('Fix the YAML errors before you save.')).not.toBeInTheDocument();
     });
 
     it('does not block the save for a warning only', async () => {
       const user = userEvent.setup();
       await renderEdit();
       await user.click(screen.getByRole('button', { name: /duplicate default values/i }));
-      expect(screen.getByRole('button', { name: /save definition/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
 
     it('clears the error when the chart is removed', async () => {
       const user = userEvent.setup();
       await renderEdit();
       await user.click(screen.getByRole('button', { name: /break default values/i }));
-      const save = screen.getByRole('button', { name: /save definition/i });
+      const save = screen.getByRole('button', { name: 'Save' });
       await waitFor(() => expect(save).toBeDisabled());
       await user.click(screen.getByRole('button', { name: 'Remove 1. frontend' }));
       await waitFor(() => expect(save).toBeEnabled());
@@ -699,10 +682,11 @@ describe('StackDefinitions Form', () => {
     it('shows the API 400 message', async () => {
       const user = userEvent.setup();
       await renderEdit();
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
       (definitionService.update as ReturnType<typeof vi.fn>).mockRejectedValue({
         response: { status: 400, data: { error: 'Invalid YAML in chart "frontend" default_values: bad' } },
       });
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       expect(await screen.findByText(/Invalid YAML in chart "frontend" default_values: bad/)).toBeInTheDocument();
     });
   });
@@ -728,9 +712,9 @@ describe('StackDefinitions Form', () => {
       (definitionService.updateChart as ReturnType<typeof vi.fn>).mockResolvedValue({});
       renderAt('/stack-definitions/123/edit');
       await screen.findByText('Edit definition');
-      const save = screen.getByRole('button', { name: /save definition/i });
       await user.type(screen.getByLabelText(/^name/i), ' 2');
-      expect(save).toBeEnabled();
+      const save = screen.getByRole('button', { name: 'Save' });
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: /other default values/i }));
       await waitFor(() => expect(save).toBeDisabled());
       await user.click(screen.getByRole('button', { name: /fix default values/i }));
@@ -752,10 +736,10 @@ describe('StackDefinitions Form', () => {
       await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
       await user.type(screen.getByLabelText(/chart name/i), 'b');
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
-      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new-def/edit', { replace: true }));
       expect(definitionService.create).toHaveBeenCalledTimes(1);
       expect(definitionService.update).toHaveBeenCalledWith('new-def', expect.anything());
       expect(definitionService.updateChart).toHaveBeenCalledWith('new-def', 'c1', expect.anything());
@@ -777,11 +761,11 @@ describe('StackDefinitions Form', () => {
       await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
       await user.type(screen.getByLabelText(/chart name/i), 'b');
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
-      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new-def/edit', { replace: true }));
       expect(definitionService.deleteChart).toHaveBeenCalledWith('new-def', 'c1');
       expect(definitionService.updateChart).not.toHaveBeenCalled();
     });
@@ -803,14 +787,14 @@ describe('StackDefinitions Form', () => {
       await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
       await user.type(screen.getByLabelText(/chart name/i), 'b');
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(definitionService.addChart).toHaveBeenCalledTimes(1));
       expect(screen.getByRole('button', { name: 'Remove 1. a' })).toBeDisabled();
       await act(async () => { resolveA({ id: 'c1' }); });
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
-      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new-def/edit', { replace: true }));
       expect(definitionService.deleteChart).toHaveBeenCalledWith('new-def', 'c1');
       expect(definitionService.updateChart).not.toHaveBeenCalled();
       expect(definitionService.addChart).toHaveBeenLastCalledWith('new-def', expect.objectContaining({ chart_name: 'b' }));
@@ -832,7 +816,9 @@ describe('StackDefinitions Form', () => {
       await user.click(screen.getByRole('option', { name: option }));
     };
     const save = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      // The save bar shows only with a change: make one that leaves the team alone.
+      if (!screen.queryByRole('button', { name: 'Save' })) await user.type(screen.getByRole('textbox', { name: /^description/i }), ' x');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
     };
     const failing = () => new Error('x');
 
@@ -933,7 +919,7 @@ describe('StackDefinitions Form', () => {
         await setupCreate({ mine: [beta] });
         await waitFor(() => expect(teamBox()).toHaveTextContent('Beta'));
         expect(lastDirtyFlag()).toBe(true); // the typed name
-        await userEvent.clear(screen.getByRole('textbox', { name: /^name$/i }));
+        await userEvent.clear(screen.getByRole('textbox', { name: /^name/i }));
         await waitFor(() => expect(lastDirtyFlag()).toBe(false));
       });
     });
@@ -1047,6 +1033,152 @@ describe('StackDefinitions Form', () => {
     });
   });
 
+  describe('save bar (#830)', () => {
+    const renderAt = (path = '/stack-definitions/123/edit') =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/stack-definitions/new" element={<Form />} />
+              <Route path="/stack-definitions/:id/edit" element={<Form />} />
+            </Routes>
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+    const twoCharts = {
+      ...mockDefinitionWithCharts,
+      charts: [
+        mockDefinitionWithCharts.charts[0],
+        { ...mockDefinitionWithCharts.charts[0], id: 'chart2', chart_name: 'backend', deploy_order: 2 },
+      ],
+    };
+    const bar = () => screen.queryByRole('region', { name: 'Page actions' });
+
+    it('shows no bar until a change, then names the change and marks the field', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      expect(bar()).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: /^default branch/i }), 'x');
+      expect(bar()).toHaveTextContent('Unsaved changes: default branch');
+      expect(screen.getByRole('textbox', { name: 'Default branch Edited' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    });
+
+    it('lists chart changes, order, added and removed charts', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(twoCharts);
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      const version = screen.getByRole('textbox', { name: /^chart version/i });
+      await user.clear(version);
+      await user.type(version, '2.0.0');
+      expect(screen.getByRole('textbox', { name: 'Chart version Edited' })).toBeInTheDocument();
+      expect(bar()).toHaveTextContent('Unsaved changes: frontend chart version');
+      await user.click(screen.getByRole('button', { name: 'Move down 1. frontend' }));
+      expect(bar()).toHaveTextContent('frontend chart version, chart order');
+      // A closed card with a change carries the tag on its title.
+      await user.click(screen.getByRole('button', { name: 'Edit 1. backend' }));
+      expect(screen.getByRole('heading', { level: 3, name: '2. frontend Edited' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Remove 1. backend' }));
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/^chart name/i), 'cron');
+      expect(bar()).toHaveTextContent('Unsaved changes: frontend chart version, added cron, removed backend');
+    });
+
+    it('is not dirty for a line-ending or trailing-space change in values', async () => {
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockDefinitionWithCharts,
+        charts: [{ ...mockDefinitionWithCharts.charts[0], default_values: 'a: 1\r\nb: 2\n' }],
+      });
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('warns how many stacks use the definition, and shows the YAML hint first', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, instance_count: 2 });
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      expect(bar()).toHaveTextContent('2 stacks use this definition. Running stacks change only when they deploy again.');
+      await user.click(screen.getByRole('button', { name: /break default values/i }));
+      await waitFor(() => expect(bar()).toHaveTextContent('Fix the YAML errors before you save.'));
+      expect(bar()).not.toHaveTextContent('stacks use this definition');
+    });
+
+    it('uses the singular for one stack', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, instance_count: 1 });
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      expect(bar()).toHaveTextContent('1 stack uses this definition. Running stacks change only when they deploy again.');
+    });
+
+    it('Discard restores the loaded values, hides the bar and focuses Details', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(twoCharts);
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      await user.click(screen.getByRole('button', { name: 'Remove 2. backend' }));
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(screen.getByDisplayValue('Test Def')).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['1. frontend', '2. backend']);
+      expect(bar()).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toHaveFocus();
+      expect(definitionService.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('Discard after a partial save loads what the server holds', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      (definitionService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: '123' });
+      (definitionService.updateChart as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ response: { status: 500, data: { error: 'boom' } } });
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockDefinitionWithCharts, name: 'Test Def 2' });
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/boom|Failed to save definition/);
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(definitionService.get).toHaveBeenCalledTimes(2));
+      expect(await screen.findByDisplayValue('Test Def 2')).toBeInTheDocument();
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+    });
+
+    it('Discard after a partial create opens the created definition', async () => {
+      const user = userEvent.setup();
+      (definitionService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'new-def' });
+      (definitionService.addChart as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ response: { status: 500, data: { error: 'boom' } } });
+      renderAt('/stack-definitions/new');
+      await user.type(screen.getByLabelText(/^name/i), 'Def');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/^chart name/i), 'a');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/boom|Failed to save definition/);
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions/new-def/edit', { replace: true });
+    });
+
+    it('stays on the list after an update', async () => {
+      const user = userEvent.setup();
+      (definitionService.get as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitionWithCharts);
+      (definitionService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: '123' });
+      (definitionService.updateChart as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderAt();
+      await screen.findByDisplayValue('Test Def');
+      await user.type(screen.getByLabelText(/^name/i), ' 2');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-definitions'));
+    });
+  });
+
   describe('chart cards (#830)', () => {
     const chart = (id: string, chart_name: string, deploy_order: number, extra: object = {}) => ({
       ...mockDefinitionWithCharts.charts[0], id, chart_name, deploy_order, ...extra,
@@ -1110,7 +1242,7 @@ describe('StackDefinitions Form', () => {
       await user.click(screen.getByRole('button', { name: 'Move down 1. frontend' }));
       expect(headings()).toEqual(['1. api', '2. frontend', '3. worker']);
       expect(screen.getByRole('heading', { level: 3, name: '2. frontend' })).toHaveFocus();
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(definitionService.updateChart).toHaveBeenCalledTimes(3));
       const orders = Object.fromEntries((definitionService.updateChart as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[1], c[2].deploy_order]));
       expect(orders).toEqual({ c2: 1, c1: 2, c3: 3 });
@@ -1175,7 +1307,7 @@ describe('StackDefinitions Form', () => {
       await user.click(screen.getByRole('button', { name: /break default values/i }));
       await user.click(screen.getByRole('button', { name: 'Edit 2. api' }));
       expect(screen.getByText('YAML error')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /save definition/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     });
 
     it('opens a new chart and gives it the next deploy order', async () => {
@@ -1189,7 +1321,7 @@ describe('StackDefinitions Form', () => {
       await user.click(screen.getByRole('button', { name: /add chart/i }));
       expect(screen.getByLabelText(/chart name/i)).toHaveValue('');
       await user.type(screen.getByLabelText(/chart name/i), 'cron');
-      await user.click(screen.getByRole('button', { name: /save definition/i }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(definitionService.addChart).toHaveBeenCalledWith('123', expect.objectContaining({ chart_name: 'cron', deploy_order: 4 })));
     });
   });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Box,
@@ -23,6 +23,8 @@ import { useAuth } from '../../context/AuthContext';
 import { hasAtLeastRole } from '../../utils/roles';
 import type { StackDefinition, ChartConfig, UpgradeCheckResponse } from '../../types';
 import PageHeader from '../../components/PageHeader';
+import BottomBar from '../../components/BottomBar';
+import EditedTag, { editedFieldSx } from '../../components/EditedTag';
 import Note from '../../components/Note';
 import TeamSelect from '../../components/TeamSelect';
 import { defaultTeamId } from '../../utils/teamDefault';
@@ -103,35 +105,27 @@ const upgradeSentence = (u: UpgradeCheckResponse) => {
   return `Version ${u.latest_version} is available.${parts.length ? ` It ${joinNames(parts)}.` : ''}`;
 };
 
-interface FormValues {
+interface Details {
   name: string;
   description: string;
   defaultBranch: string;
-  charts: ChartFormData[];
 }
 
-/**
- * Serialize the form values for the unsaved-changes check. Normalizes
- * null/undefined to '' and ignores trailing whitespace and CRLF in YAML values,
- * so an editor that only reformats line endings does not mark the form dirty.
- */
-const serializeFormValues = (v: FormValues): string => {
-  const text = (s: string | null | undefined) => (s ?? '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
-  return JSON.stringify({
-    name: text(v.name),
-    description: text(v.description),
-    defaultBranch: text(v.defaultBranch),
-    charts: v.charts.map((c) => ({
-      id: c.id ?? null,
-      chart_name: text(c.chart_name),
-      repository_url: text(c.repository_url),
-      source_repo_url: text(c.source_repo_url),
-      chart_path: text(c.chart_path),
-      chart_version: text(c.chart_version),
-      default_values: text(c.default_values),
-    })),
-  });
+const DETAIL_LABELS: [keyof Details, string][] = [['name', 'name'], ['description', 'description'], ['defaultBranch', 'default branch']];
+const CHART_FIELD_LABELS: [keyof Omit<ChartFormData, 'key' | 'id'>, string][] = [
+  ['chart_name', 'chart name'], ['repository_url', 'repository URL'], ['chart_version', 'chart version'],
+  ['chart_path', 'chart path'], ['source_repo_url', 'source repo URL'], ['default_values', 'default values'],
+];
+
+// An editor that only reformats line endings or trailing space makes no change.
+const sameText = (a: string, b: string) => {
+  const norm = (v: string) => v.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  return norm(a) === norm(b);
 };
+
+/** A label with the Edited tag while the field differs from the loaded value. */
+const editedLabel = (label: string, edited: boolean) => <>{label}{edited && <EditedTag />}</>;
+const fieldSx = (edited: boolean) => (edited ? editedFieldSx : undefined);
 
 const Form = () => {
   const { id } = useParams<{ id: string }>();
@@ -188,11 +182,15 @@ const Form = () => {
   const [exporting, setExporting] = useState(false);
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  // Baseline for the unsaved-changes check. Kept in state (not a ref) so that
-  // isDirty recomputes when the loaded definition becomes the baseline.
-  const [baseline, setBaseline] = useState<string>(() =>
-    serializeFormValues({ name: '', description: '', defaultBranch: 'master', charts: [] }),
-  );
+  /** Values when the page opened: the Edited markers and the bar compare with these. */
+  const [initial, setInitial] = useState<{ details: Details; charts: ChartFormData[] }>({
+    details: { name: '', description: '', defaultBranch: 'master' },
+    charts: [],
+  });
+  const detailsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  // Set once a save changed the server: Discard must then reload, not reset.
+  const serverChanged = useRef(false);
+  const [reloadCount, setReloadCount] = useState(0);
   // The field is hidden and the request omits team_id until the lists load (#120).
   // Edit has no creator rule, so it does not load the own teams.
   const { teams, myTeams, showTeam } = useTeams({ mine: !isEdit });
@@ -203,10 +201,28 @@ const Form = () => {
   const baseTeam = showTeam && teams && myTeams ? defaultTeamId(isEdit ? storedTeamId : undefined, teams, myTeams) : '';
   const teamValue = teamChoice ?? baseTeam;
   const teamChanged = teamChoice !== null && teamChoice !== baseTeam;
-  const isDirty = useMemo(
-    () => serializeFormValues({ name, description, defaultBranch, charts }) !== baseline || teamChanged,
-    [name, description, defaultBranch, charts, baseline, teamChanged],
-  );
+
+  const details: Details = { name, description, defaultBranch };
+  const detailChanged = (field: keyof Details) => !sameText(details[field], initial.details[field]);
+  const initialCharts = new Map(initial.charts.map((c) => [c.key, c]));
+  const chartChanged = (chart: ChartFormData, field: keyof ChartFormData) => {
+    const before = initialCharts.get(chart.key);
+    return before !== undefined && !sameText(before[field] ?? '', chart[field] ?? '');
+  };
+  const currentKeys = charts.map((c) => c.key);
+  const keptBefore = initial.charts.map((c) => c.key).filter((k) => currentKeys.includes(k));
+  const keptNow = currentKeys.filter((k) => initialCharts.has(k));
+  const dirtyParts = [
+    ...DETAIL_LABELS.filter(([field]) => detailChanged(field)).map(([, label]) => label),
+    ...(teamChanged ? ['team'] : []),
+    ...charts.flatMap((chart) => CHART_FIELD_LABELS
+      .filter(([field]) => chartChanged(chart, field))
+      .map(([, label]) => `${initialCharts.get(chart.key)?.chart_name || 'new chart'} ${label}`)),
+    ...(keptBefore.join() !== keptNow.join() ? ['chart order'] : []),
+    ...charts.filter((c) => !initialCharts.has(c.key)).map((c) => `added ${c.chart_name || 'new chart'}`),
+    ...initial.charts.filter((c) => !currentKeys.includes(c.key)).map((c) => `removed ${c.chart_name || 'new chart'}`),
+  ];
+  const isDirty = dirtyParts.length > 0;
 
   useUnsavedChanges(isDirty && !saving);
 
@@ -220,6 +236,7 @@ const Form = () => {
       try {
         const data = await definitionService.get(id);
         if (stale) return;
+        serverChanged.current = false;
         const loadedCharts = [...(data.charts ?? [])]
           .sort((a, b) => (a.deploy_order ?? 0) - (b.deploy_order ?? 0) || (a.chart_name ?? '').localeCompare(b.chart_name ?? ''))
           .map(toChartFormData);
@@ -233,12 +250,10 @@ const Form = () => {
         storedValues.current = Object.fromEntries(loadedCharts.map((c) => [c.id, c.default_values]));
         setCharts(loadedCharts);
         setOpenKey(loadedCharts[0]?.key ?? null);
-        setBaseline(serializeFormValues({
-          name: data.name ?? '',
-          description: data.description ?? '',
-          defaultBranch: data.default_branch ?? '',
+        setInitial({
+          details: { name: data.name ?? '', description: data.description ?? '', defaultBranch: data.default_branch ?? '' },
           charts: loadedCharts,
-        }));
+        });
       } catch {
         if (!stale) setError('Failed to load definition');
       } finally {
@@ -249,7 +264,7 @@ const Form = () => {
     return () => {
       stale = true;
     };
-  }, [id]);
+  }, [id, reloadCount]);
 
   // The rules come from the linked version, not the working copy of the template.
   // Best effort: the page works without them.
@@ -348,6 +363,7 @@ const Form = () => {
       let saved: StackDefinition;
       if (targetId) {
         saved = await definitionService.update(targetId, defData);
+        serverChanged.current = true;
         // The stored team is now the sent one: a retry after a failed chart step compares with it.
         if ('team_id' in defData) setStoredTeamId(defData.team_id);
       } else {
@@ -382,12 +398,35 @@ const Form = () => {
         storedValues.current[chartId] = chart.default_values;
       }
 
-      navigate('/stack-definitions');
+      // A new definition opens in edit mode, so the next change is an update.
+      if (isEdit) navigate('/stack-definitions');
+      else navigate(`/stack-definitions/${saved.id}/edit`, { replace: true });
     } catch (err) {
       setError(await describeApiError(err, 'Failed to save definition'));
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDiscard = () => {
+    // A failed create left a definition on the server: open it.
+    if (createdId.current) {
+      navigate(`/stack-definitions/${createdId.current}/edit`, { replace: true });
+      return;
+    }
+    const d = initial.details;
+    setName(d.name);
+    setDescription(d.description);
+    setDefaultBranch(d.defaultBranch);
+    setTeamChoice(null);
+    setCharts(initial.charts);
+    setRemovedChartIds([]);
+    setOpenKey(initial.charts[0]?.key ?? null);
+    // Closed cards have no editor to clear their errors.
+    for (const key of Object.keys(editorErrors)) reportEditor(key, null);
+    // A failed save can have changed some charts already: load what the server holds.
+    if (serverChanged.current) setReloadCount((n) => n + 1);
+    detailsHeadingRef.current?.focus();
   };
 
   const handleExport = async () => {
@@ -503,10 +542,11 @@ const Form = () => {
       )}
 
       <Paper component="section" aria-labelledby="definition-details-heading" sx={{ p: 3, mb: 3 }}>
-        <Typography id="definition-details-heading" variant="h6" component="h2" gutterBottom>Details</Typography>
+        <Typography id="definition-details-heading" ref={detailsHeadingRef} tabIndex={-1} variant="h6" component="h2" gutterBottom>Details</Typography>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
           <TextField
-            label="Name"
+            label={editedLabel('Name', detailChanged('name'))}
+            sx={fieldSx(detailChanged('name'))}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={() => setTouched((prev) => ({ ...prev, name: true }))}
@@ -515,15 +555,16 @@ const Form = () => {
             error={touched.name === true && !name.trim()}
             helperText={touched.name === true && !name.trim() ? 'Name is required' : undefined}
           />
-          <TextField label="Default branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} fullWidth />
+          <TextField label={editedLabel('Default branch', detailChanged('defaultBranch'))} sx={fieldSx(detailChanged('defaultBranch'))}
+            value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} fullWidth />
           <TextField
-            label="Description"
+            label={editedLabel('Description', detailChanged('description'))}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             fullWidth
             multiline
             rows={2}
-            sx={{ gridColumn: { md: 'span 2' } }}
+            sx={{ gridColumn: { md: 'span 2' }, ...fieldSx(detailChanged('description')) }}
           />
           {showTeam && teams && (
             <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />
@@ -552,6 +593,8 @@ const Form = () => {
             : undefined;
           const title = `${index + 1}. ${chart.chart_name || 'New chart'}`;
           const open = chart.key === openKey;
+          const added = !initialCharts.has(chart.key);
+          const changed = CHART_FIELD_LABELS.some(([field]) => chartChanged(chart, field));
           return (
             <Box key={chart.key} sx={{ mb: 2, px: 2, py: open ? 2 : 1.5, border: 1, borderColor: 'divider', borderRadius: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: open ? 2 : 0 }}>
@@ -563,7 +606,7 @@ const Form = () => {
                     ref={(el: HTMLElement | null) => { headingRefs.current[chart.key] = el; }}
                     sx={{ display: 'inline', fontWeight: 600, overflowWrap: 'anywhere' }}
                   >
-                    {title}
+                    {title}{(added || (!open && changed)) && <EditedTag />}
                   </Typography>
                   {isRequired && <Chip label="Required by template" size="small" variant="outlined" sx={{ ml: 1 }} />}
                   {!open && (
@@ -591,15 +634,16 @@ const Form = () => {
               {open && (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
-                    <TextField label="Chart name" value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} disabled={!canManageCharts} required size="small" />
-                    <TextField label="Repository URL" value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} disabled={!canManageCharts} size="small" />
-                    <TextField label="Chart version" value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} disabled={!canManageCharts} helperText={pinned} size="small" />
-                    <TextField label="Chart path" value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} disabled={!canManageCharts} size="small" />
-                    <TextField label="Source repo URL" value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} size="small" />
+                    <TextField label={editedLabel('Chart name', chartChanged(chart, 'chart_name'))} sx={fieldSx(chartChanged(chart, 'chart_name'))} value={chart.chart_name} onChange={(e) => updateChart(index, 'chart_name', e.target.value)} disabled={!canManageCharts} required size="small" />
+                    <TextField label={editedLabel('Repository URL', chartChanged(chart, 'repository_url'))} sx={fieldSx(chartChanged(chart, 'repository_url'))} value={chart.repository_url} onChange={(e) => updateChart(index, 'repository_url', e.target.value)} disabled={!canManageCharts} size="small" />
+                    <TextField label={editedLabel('Chart version', chartChanged(chart, 'chart_version'))} sx={fieldSx(chartChanged(chart, 'chart_version'))} value={chart.chart_version} onChange={(e) => updateChart(index, 'chart_version', e.target.value)} disabled={!canManageCharts} helperText={pinned} size="small" />
+                    <TextField label={editedLabel('Chart path', chartChanged(chart, 'chart_path'))} sx={fieldSx(chartChanged(chart, 'chart_path'))} value={chart.chart_path} onChange={(e) => updateChart(index, 'chart_path', e.target.value)} disabled={!canManageCharts} size="small" />
+                    <TextField label={editedLabel('Source repo URL', chartChanged(chart, 'source_repo_url'))} sx={fieldSx(chartChanged(chart, 'source_repo_url'))} value={chart.source_repo_url} onChange={(e) => updateChart(index, 'source_repo_url', e.target.value)} size="small" />
                   </Box>
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: lockedValues ? 'repeat(2, minmax(0, 1fr))' : '1fr' }, gap: 2 }}>
                     <YamlEditor
                       label="Default values (YAML)"
+                      labelEnd={chartChanged(chart, 'default_values') ? <EditedTag /> : undefined}
                       value={chart.default_values}
                       onChange={(val) => updateChart(index, 'default_values', val)}
                       onValidationChange={(message) => reportEditor(`${chart.key}:default_values`, message)}
@@ -619,20 +663,6 @@ const Form = () => {
           <Button ref={addChartRef} variant="outlined" startIcon={<AddIcon />} onClick={addChart} disabled={saving}>Add chart</Button>
         )}
       </Paper>
-
-      <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        <Button variant="outlined" onClick={() => navigate('/stack-definitions')}>
-          Cancel
-        </Button>
-        {hasEditorError && (
-          <Typography variant="body2" color="error" role="alert" data-testid="yaml-error-hint" sx={{ alignSelf: 'center' }}>
-            {EDITOR_ERROR_HINT}
-          </Typography>
-        )}
-        <Button variant="contained" onClick={handleSave} disabled={saving || !name.trim() || hasEditorError}>
-          {saving ? 'Saving...' : 'Save Definition'}
-        </Button>
-      </Box>
 
       {canManageCharts && id && (
         <TemplateLinkDialog
@@ -657,6 +687,20 @@ const Form = () => {
         />
       )}
       {isEdit && id && <AuditHistorySection entityId={id} />}
+
+      {isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
+          warning={hasEditorError
+            ? EDITOR_ERROR_HINT
+            : instanceCount
+              ? `${instanceCount === 1 ? '1 stack uses' : `${instanceCount} stacks use`} this definition. Running stacks change only when they deploy again.`
+              : undefined}
+          actions={[{ label: 'Discard', onClick: handleDiscard, disabled: saving }]}
+          mainAction={{ label: 'Save', onClick: handleSave, disabled: saving || !name.trim() || hasEditorError }}
+        />
+      )}
     </Box>
   );
 };
