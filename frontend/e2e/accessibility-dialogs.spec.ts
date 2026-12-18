@@ -84,7 +84,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
     test(`list of an autocomplete field (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/stack-instances/compare',
-        heading: 'Compare Stack Instances',
+        heading: 'Compare stacks',
         ready: async (p, runAxe) => {
           await p.getByRole('combobox').first().click();
           const option = p.getByRole('listbox').getByRole('option').first();

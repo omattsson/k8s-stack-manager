@@ -1017,10 +1017,10 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'compare, with a difference',
     spec: {
       path: `/stack-instances/compare?left=${seed.instanceId}&right=${seed.instance2Id}`,
-      heading: 'Compare Stack Instances',
+      heading: 'Compare stacks',
     },
   },
-  { name: 'compare, empty', spec: { path: '/stack-instances/compare', heading: 'Compare Stack Instances' } },
+  { name: 'compare, empty', spec: { path: '/stack-instances/compare', heading: 'Compare stacks' } },
   { name: 'audit log', spec: { path: '/audit-log', heading: 'Audit Log' } },
   { name: 'users', spec: { path: '/admin/users', heading: 'User Management' } },
   { name: 'teams', spec: { path: '/admin/teams', heading: 'Teams' } },

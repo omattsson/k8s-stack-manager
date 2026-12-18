@@ -5,19 +5,17 @@ import {
   Typography,
   Button,
   Alert,
-  Card,
-  CardContent,
   Tabs,
   Tab,
   Autocomplete,
   TextField,
-  Chip,
-  useMediaQuery,
-  useTheme,
+  FormControlLabel,
+  Switch,
 } from '@mui/material';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
+import EmptyState from '../../components/EmptyState';
 import { instanceService } from '../../api/client';
 import { useNotification } from '../../context/NotificationContext';
 import type {
@@ -27,11 +25,49 @@ import type {
 } from '../../types';
 import ThemedDiffViewer from '../../components/ThemedDiffViewer';
 import TeamBadge from '../../components/TeamBadge';
+import { countChangedLines } from '../../utils/countChangedLines';
+
+const getTabLabel = (chart: CompareChartDiff): string => {
+  if (!chart.left_values && chart.right_values) return `${chart.chart_name} (right only)`;
+  if (chart.left_values && !chart.right_values) return `${chart.chart_name} (left only)`;
+  if (!chart.has_differences) return `${chart.chart_name} (no changes)`;
+  const n = countChangedLines(chart.left_values ?? '', chart.right_values ?? '');
+  return `${chart.chart_name} (${n} ${n === 1 ? 'change' : 'changes'})`;
+};
+
+const optionLabel = (option: StackInstance) =>
+  option.owner_username ? `${option.name} (${option.owner_username})` : option.name;
+
+interface PickerProps {
+  label: string;
+  instances: StackInstance[];
+  value: StackInstance | null;
+  onChange: (id: string | null) => void;
+}
+
+/** One stack picker with the definition, branch and owner of the picked stack under it. */
+const Picker = ({ label, instances, value, onChange }: PickerProps) => (
+  <Box sx={{ flex: 1, minWidth: 0 }}>
+    <Autocomplete
+      options={instances}
+      getOptionLabel={optionLabel}
+      value={value}
+      onChange={(_e, v) => onChange(v?.id ?? null)}
+      renderInput={(params) => <TextField {...params} label={label} size="small" />}
+      isOptionEqualToValue={(option, v) => option.id === v.id}
+    />
+    {value && (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
+        <Typography variant="caption" color="text.secondary">
+          {[value.definition_name, value.branch, value.owner_username].filter(Boolean).join(' · ')}
+        </Typography>
+        <TeamBadge teamName={value.team_name} />
+      </Box>
+    )}
+  </Box>
+);
 
 const Compare = () => {
-  // Side by side needs the width of a desktop; a phone gets one column.
-  const theme = useTheme();
-  const splitView = useMediaQuery(theme.breakpoints.up('md'));
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError } = useNotification();
 
@@ -42,16 +78,15 @@ const Compare = () => {
   const [result, setResult] = useState<CompareInstancesResponse | null>(null);
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState(0);
+  const [showUnchanged, setShowUnchanged] = useState(false);
 
-  // Fetch instance list for selectors
   useEffect(() => {
     const fetchInstances = async () => {
       try {
         const data = await instanceService.listAll();
         setInstances(data || []);
       } catch {
-        showError('Failed to load instance list');
+        showError('Failed to load the stack list');
       } finally {
         setLoadingInstances(false);
       }
@@ -63,12 +98,11 @@ const Compare = () => {
     setComparing(true);
     setCompareError(null);
     setResult(null);
-    setActiveTab(0);
     try {
       const data = await instanceService.compareInstances(left, right);
       setResult(data);
     } catch {
-      setCompareError('Failed to compare instances. Please try again.');
+      setCompareError('Failed to compare stacks. Please try again.');
     } finally {
       setComparing(false);
     }
@@ -85,73 +119,40 @@ const Compare = () => {
 
   const handleCompare = () => {
     if (!leftId || !rightId) return;
+    // A new comparison starts on its first chart.
     setSearchParams({ left: leftId, right: rightId });
     runComparison(leftId, rightId);
   };
 
-  const getTabLabel = (chart: CompareChartDiff): string => {
-    if (!chart.left_values && chart.right_values) return `${chart.chart_name} (right only)`;
-    if (chart.left_values && !chart.right_values) return `${chart.chart_name} (left only)`;
-    return chart.chart_name;
+  const charts = result?.charts ?? [];
+  const activeTab = Math.max(0, charts.findIndex((c) => c.chart_name === searchParams.get('chart')));
+  const activeChart = charts[activeTab];
+
+  const selectChart = (index: number) => {
+    setSearchParams((p) => {
+      p.set('chart', charts[index].chart_name);
+      return p;
+    }, { replace: true });
   };
 
   const leftInstance = instances.find((i) => i.id === leftId) ?? null;
   const rightInstance = instances.find((i) => i.id === rightId) ?? null;
 
   if (loadingInstances) {
-    return <LoadingState label="Loading instances..." />;
+    return <LoadingState label="Loading stacks..." />;
   }
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ mb: 3 }}>
-        Compare Stack Instances
-      </Typography>
+      <PageHeader
+        title="Compare stacks"
+        description="See how the merged values of two stacks differ, chart by chart."
+        breadcrumbs={[{ label: 'Stacks', to: '/' }, { label: 'Compare stacks' }]}
+      />
 
-      {/* Instance selectors */}
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <Autocomplete
-          options={instances}
-          getOptionLabel={(option) => option.name}
-          value={leftInstance}
-          onChange={(_e, value) => setLeftId(value?.id ?? null)}
-          renderInput={(params) => (
-            <TextField {...params} label="Left instance" size="small" />
-          )}
-          renderOption={(props, option) => (
-            <Box component="li" {...props} key={option.id}>
-              <Box>
-                <Typography variant="body2">{option.name}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {option.branch} &middot; {option.namespace}
-                </Typography>
-              </Box>
-            </Box>
-          )}
-          isOptionEqualToValue={(option, value) => option.id === value.id}
-          sx={{ minWidth: 280, flex: 1 }}
-        />
-        <Autocomplete
-          options={instances}
-          getOptionLabel={(option) => option.name}
-          value={rightInstance}
-          onChange={(_e, value) => setRightId(value?.id ?? null)}
-          renderInput={(params) => (
-            <TextField {...params} label="Right instance" size="small" />
-          )}
-          renderOption={(props, option) => (
-            <Box component="li" {...props} key={option.id}>
-              <Box>
-                <Typography variant="body2">{option.name}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {option.branch} &middot; {option.namespace}
-                </Typography>
-              </Box>
-            </Box>
-          )}
-          isOptionEqualToValue={(option, value) => option.id === value.id}
-          sx={{ minWidth: 280, flex: 1 }}
-        />
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 3, alignItems: { xs: 'stretch', sm: 'flex-start' } }}>
+        <Picker label="Left" instances={instances} value={leftInstance} onChange={setLeftId} />
+        <Picker label="Right" instances={instances} value={rightInstance} onChange={setRightId} />
         <Button
           variant="contained"
           startIcon={<CompareArrowsIcon />}
@@ -164,143 +165,68 @@ const Compare = () => {
 
       {leftId && rightId && leftId === rightId && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Please select two different instances to compare.
+          Pick two different stacks to compare.
         </Alert>
       )}
 
-      {/* Loading state */}
-      {comparing && <LoadingState label="Comparing instances..." />}
+      {comparing && <LoadingState label="Comparing stacks..." />}
 
-      {/* Error state */}
       {compareError && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {compareError}
         </Alert>
       )}
 
-      {/* Empty state */}
-      {!comparing && !compareError && !result && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Select two instances above and click Compare to see their differences.
-        </Alert>
-      )}
+      {!comparing && !compareError && !result && <EmptyState title="Pick two stacks to compare" />}
 
-      {/* Results */}
-      {result && (
+      {result && charts.length === 0 && <Alert severity="info">No charts found for comparison.</Alert>}
+
+      {activeChart && (
         <Box>
-          {/* Summary cards */}
-          <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
-            <Card variant="outlined" sx={{ flex: 1, minWidth: 250 }}>
-              <CardContent>
-                <Typography variant="overline" color="text.secondary">
-                  Left Instance
-                </Typography>
-                <Typography variant="h6" component="h2">{result.left.name}</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Definition: {result.left.definition_name}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Branch: {result.left.branch}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Owner: {result.left.owner}
-                </Typography>
-                <TeamBadge teamName={result.left.team_name} sx={{ mt: 0.5 }} />
-              </CardContent>
-            </Card>
-            <Card variant="outlined" sx={{ flex: 1, minWidth: 250 }}>
-              <CardContent>
-                <Typography variant="overline" color="text.secondary">
-                  Right Instance
-                </Typography>
-                <Typography variant="h6" component="h2">{result.right.name}</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Definition: {result.right.definition_name}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Branch: {result.right.branch}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Owner: {result.right.owner}
-                </Typography>
-                <TeamBadge teamName={result.right.team_name} sx={{ mt: 0.5 }} />
-              </CardContent>
-            </Card>
-          </Box>
+          <Tabs
+            value={activeTab}
+            onChange={(_e, index: number) => selectChart(index)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+          >
+            {charts.map((chart, index) => (
+              <Tab
+                key={chart.chart_name}
+                label={getTabLabel(chart)}
+                id={`chart-tab-${index}`}
+                aria-controls="chart-tabpanel"
+              />
+            ))}
+          </Tabs>
 
-          {/* Chart diff summary */}
-          {result.charts.length === 0 ? (
-            <Alert severity="info">No charts found for comparison.</Alert>
-          ) : (
-            <Box>
-              <Tabs
-                value={activeTab}
-                onChange={(_e, newValue: number) => setActiveTab(newValue)}
-                variant="scrollable"
-                scrollButtons="auto"
-                sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
-              >
-                {result.charts.map((chart, index) => (
-                  <Tab
-                    key={chart.chart_name}
-                    label={getTabLabel(chart)}
-                    id={`chart-tab-${index}`}
-                    aria-controls={`chart-tabpanel-${index}`}
-                    icon={
-                      chart.has_differences ? undefined : (
-                        <CheckCircleOutlinedIcon color="success" fontSize="small" />
-                      )
-                    }
-                    iconPosition="end"
-                  />
-                ))}
-              </Tabs>
-
-              {result.charts.map((chart, index) => (
-                <Box
-                  key={chart.chart_name}
-                  role="tabpanel"
-                  id={`chart-tabpanel-${index}`}
-                  aria-labelledby={`chart-tab-${index}`}
-                  hidden={activeTab !== index}
-                >
-                  {activeTab === index && (
-                    <Box>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
-                          {chart.chart_name}
-                        </Typography>
-                        {!chart.has_differences && (
-                          <Chip
-                            label="No differences"
-                            color="success"
-                            size="small"
-                            variant="outlined"
-                          />
-                        )}
-                        {!chart.left_values && chart.right_values && (
-                          <Chip label="Right only" color="warning" size="small" variant="outlined" />
-                        )}
-                        {chart.left_values && !chart.right_values && (
-                          <Chip label="Left only" color="warning" size="small" variant="outlined" />
-                        )}
-                      </Box>
-                      <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'auto' }}>
-                        <ThemedDiffViewer
-                          oldValue={chart.left_values ?? ''}
-                          newValue={chart.right_values ?? ''}
-                          splitView={splitView}
-                          leftTitle={result.left.name}
-                          rightTitle={result.right.name}
-                          showDiffOnly={false}
-                        />
-                      </Box>
-                    </Box>
-                  )}
-                </Box>
-              ))}
+          <Box
+            role="tabpanel"
+            id="chart-tabpanel"
+            aria-labelledby={`chart-tab-${activeTab}`}
+            sx={{ border: 1, borderColor: 'divider', borderRadius: 1, minWidth: 0 }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+              <Typography variant="body2" color="text.secondary">
+                Merged values: shared values, then chart defaults, then stack overrides, then locked template values
+              </Typography>
+              <FormControlLabel
+                control={<Switch checked={showUnchanged} onChange={(e) => setShowUnchanged(e.target.checked)} />}
+                label="Show unchanged lines"
+              />
             </Box>
-          )}
+            <Box sx={{ overflow: 'auto' }}>
+              <ThemedDiffViewer
+                oldValue={activeChart.left_values ?? ''}
+                newValue={activeChart.right_values ?? ''}
+                splitView={false}
+                leftTitle={result?.left.name}
+                rightTitle={result?.right.name}
+                showDiffOnly={!showUnchanged}
+                extraLinesSurroundingDiff={0}
+              />
+            </Box>
+          </Box>
         </Box>
       )}
     </Box>
