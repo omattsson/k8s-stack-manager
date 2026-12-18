@@ -139,7 +139,7 @@ describe('Stack Definitions List', () => {
   it('shows the chart count from the list response', async () => {
     (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
       { ...mockDefinitions[0], chart_count: 8 },
-      { ...mockDefinitions[1], chart_count: 0 },
+      { ...mockDefinitions[1], chart_count: 0, owner_username: 'alice', instance_count: 3 },
     ]);
     render(
       <MemoryRouter>
@@ -335,5 +335,63 @@ describe('Stack Definitions List', () => {
     const badge = await screen.findByText('platform');
     expect(badge.closest('tr')).toHaveTextContent('My Stack');
     expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+  });
+
+  describe('search, owner and stack count (#754)', () => {
+    const renderList = async (defs: object[] = mockDefinitions) => {
+      (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(defs);
+      render(
+        <MemoryRouter>
+          <List />
+        </MemoryRouter>
+      );
+      await screen.findByText('My Stack');
+    };
+    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
+    it('filters by name, ignoring case', async () => {
+      await renderList();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Search definitions' }), 'api');
+      expect(screen.getByText('API Stack')).toBeInTheDocument();
+      expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
+    });
+
+    it('filters by description', async () => {
+      await renderList();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Search definitions' }), 'backend');
+      expect(screen.getByText('API Stack')).toBeInTheDocument();
+      expect(screen.queryByText('My Stack')).not.toBeInTheDocument();
+    });
+
+    it('filters by owner', async () => {
+      await renderList([{ ...mockDefinitions[0], owner_username: 'alice' }, mockDefinitions[1]]);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Search definitions' }), 'ALICE');
+      expect(screen.getByText('My Stack')).toBeInTheDocument();
+      expect(screen.queryByText('API Stack')).not.toBeInTheDocument();
+    });
+
+    it('says so when no definition matches', async () => {
+      await renderList();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Search definitions' }), 'nothing-like-this');
+      expect(screen.getByText('No definitions match your search')).toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    });
+
+    it('shows the owner and the stack count', async () => {
+      await renderList([
+        { ...mockDefinitions[0], owner_username: 'alice', instance_count: 4 },
+        mockDefinitions[1],
+      ]);
+      expect(screen.getByRole('columnheader', { name: 'Owner' })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Stacks' })).toBeInTheDocument();
+      expect(within(rowOf('My Stack')).getByText('alice')).toBeInTheDocument();
+      expect(within(rowOf('My Stack')).getByText('4')).toBeInTheDocument();
+    });
+
+    it('shows a dash for a missing owner and a missing count', async () => {
+      await renderList([{ ...mockDefinitions[0], source_template_id: 'tpl1', chart_count: 1 }]);
+      // Owner and Stacks; the other cells have values.
+      expect(within(rowOf('My Stack')).getAllByText('—')).toHaveLength(2);
+    });
   });
 });
