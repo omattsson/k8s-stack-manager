@@ -949,5 +949,54 @@ describe('Templates Builder', () => {
       expect(screen.getByText('Default values (YAML)')).toBeInTheDocument();
       expect(screen.getByText('Locked values (YAML)')).toBeInTheDocument();
     });
+
+    it('moves focus to the opened card heading after Edit', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      await user.click(screen.getByRole('button', { name: 'Edit 2. web' }));
+      expect(screen.getByRole('heading', { level: 3, name: '2. web' })).toHaveFocus();
+    });
+
+    it('moves focus to the next card heading after Remove, and to Add chart when no card is left', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
+      expect(screen.getByRole('heading', { level: 3, name: '1. web' })).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Remove 1. web' }));
+      expect(screen.getByRole('button', { name: 'Add chart' })).toHaveFocus();
+    });
+
+    it('disables Add chart while a save runs', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      (templateService.update as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      expect(screen.getByRole('button', { name: 'Add chart' })).toBeDisabled();
+    });
+
+    it('Discard after a partly failed save reloads the template from the server', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      (templateService.deleteChart as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (templateService.updateChart as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      await user.click(screen.getByRole('button', { name: 'Remove 2. web' }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      await screen.findByRole('alert');
+      // The server deleted web before the chart update failed.
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(tmpl([chartRow('c1', 'api', 1)]));
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(templateService.get).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(cardTitles()).toEqual(['1. api']));
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    });
+
+    it('Discard without a failed save does not reload', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(templateService.get).toHaveBeenCalledTimes(1);
+    });
   });
 });

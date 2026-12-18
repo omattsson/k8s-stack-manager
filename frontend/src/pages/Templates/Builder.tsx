@@ -46,6 +46,8 @@ interface ChartFormData {
 
 type ValuesField = 'default_values' | 'locked_values';
 
+const ADD_CHART = 'add-chart';
+
 let chartKeySeq = 0;
 const newChartKey = () => `chart-${++chartKeySeq}`;
 
@@ -128,7 +130,12 @@ const Builder = () => {
   // Values as stored on the server: the API checks only a changed value on update (#756).
   const storedValues = useRef<Record<string, { default_values: string; locked_values: string }>>({});
   const headingRefs = useRef<Record<string, HTMLElement | null>>({});
-  const focusAfterMove = useRef<string | null>(null);
+  const addChartRef = useRef<HTMLButtonElement | null>(null);
+  /** Chart key whose heading gets focus after the next render, or ADD_CHART. */
+  const focusTarget = useRef<string | null>(null);
+  // Set once a save changed the server: Discard must then reload, not reset.
+  const serverChanged = useRef(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const chartHasError = (chart: ChartFormData) => (['default_values', 'locked_values'] as ValuesField[]).some((field) => {
     if (!editorErrors[`${chart.key}:${field}`]) return false;
     const stored = chart.id ? storedValues.current[chart.id] : undefined;
@@ -137,10 +144,11 @@ const Builder = () => {
   const hasEditorError = charts.some(chartHasError);
 
   useEffect(() => {
-    if (!focusAfterMove.current) return;
-    headingRefs.current[focusAfterMove.current]?.focus();
-    focusAfterMove.current = null;
-  }, [charts]);
+    if (!focusTarget.current) return;
+    if (focusTarget.current === ADD_CHART) addChartRef.current?.focus();
+    else headingRefs.current[focusTarget.current]?.focus();
+    focusTarget.current = null;
+  }, [charts, openKey]);
 
   useEffect(() => {
     if (!id) return;
@@ -152,6 +160,7 @@ const Builder = () => {
       try {
         const data = await templateService.get(id);
         if (stale) return;
+        serverChanged.current = false;
         setName(data.name);
         setDescription(data.description);
         setCategoryVal(data.category);
@@ -197,7 +206,7 @@ const Builder = () => {
     return () => {
       stale = true;
     };
-  }, [id]);
+  }, [id, reloadCount]);
 
   const addChart = () => {
     const chart = emptyChart();
@@ -211,6 +220,7 @@ const Builder = () => {
       const removedId = removed.id;
       setRemovedChartIds((prev) => (prev.includes(removedId) ? prev : [...prev, removedId]));
     }
+    focusTarget.current = (charts[index + 1] ?? charts[index - 1])?.key ?? ADD_CHART;
     setCharts(charts.filter((_c, i) => i !== index));
     // A closed card has no editor to clear its own error.
     reportEditor(`${removed.key}:default_values`, null);
@@ -220,7 +230,7 @@ const Builder = () => {
   const moveChart = (index: number, by: -1 | 1) => {
     const next = [...charts];
     [next[index], next[index + by]] = [next[index + by], next[index]];
-    focusAfterMove.current = charts[index].key;
+    focusTarget.current = charts[index].key;
     setCharts(next);
   };
 
@@ -261,6 +271,7 @@ const Builder = () => {
         return await templateService.create({ ...templateData, charts: charts.map(chartPayload) });
       }
       const savedTemplate = await templateService.update(id, templateData);
+      serverChanged.current = true;
 
       // Delete removed charts first, so that a following publish cannot
       // release a chart the user removed.
@@ -329,6 +340,8 @@ const Builder = () => {
     setOpenKey(initial.charts[0]?.key ?? null);
     // Closed cards have no editor to clear their errors.
     for (const key of Object.keys(editorErrors)) reportEditor(key, null);
+    // A failed save can have changed some charts already: load what the server holds.
+    if (serverChanged.current) setReloadCount((n) => n + 1);
     detailsHeadingRef.current?.focus();
   };
 
@@ -462,7 +475,7 @@ const Builder = () => {
                 </Box>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
                   {!open && (
-                    <Button size="small" sx={cardActionSx} aria-label={`Edit ${title}`} onClick={() => setOpenKey(chart.key)}>Edit</Button>
+                    <Button size="small" sx={cardActionSx} aria-label={`Edit ${title}`} onClick={() => { focusTarget.current = chart.key; setOpenKey(chart.key); }}>Edit</Button>
                   )}
                   {index > 0 && (
                     <Button size="small" sx={cardActionSx} disabled={saving} aria-label={`Move up ${title}`} onClick={() => moveChart(index, -1)}>Move up</Button>
@@ -510,7 +523,7 @@ const Builder = () => {
           );
         })}
 
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={addChart}>Add chart</Button>
+        <Button ref={addChartRef} variant="outlined" startIcon={<AddIcon />} onClick={addChart} disabled={saving}>Add chart</Button>
       </Paper>
 
       {isDirty && (
