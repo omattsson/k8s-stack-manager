@@ -411,6 +411,30 @@ describe('Audit Log Page', () => {
     await user.click(screen.getByRole('button', { name: /show details/i }));
     expect(await screen.findByText('req-9')).toBeInTheDocument();
     expect(screen.getByText('false to true')).toBeInTheDocument();
+    expect(screen.getByText('Entity ID', { selector: 'dt' })).toBeInTheDocument();
+    expect(screen.getByText('c1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveTextContent('Hide');
+  });
+
+  it('shows the entity as type and name, and the ID only without a name', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        { id: '1', user_id: '1', username: 'admin', action: 'deploy', entity_type: 'stack_instance', entity_id: 'i-123',
+          entity_name: 'hello', details: '', timestamp: '2024-01-01T00:00:00Z' },
+        { id: '2', user_id: '1', username: 'admin', action: 'update', entity_type: 'cluster', entity_id: 'c-old',
+          details: '', timestamp: '2024-01-01T00:00:00Z' },
+      ],
+      total: 2, limit: 25, offset: 0,
+    });
+    render(<MemoryRouter><AuditLog /></MemoryRouter>);
+    await screen.findByText('hello');
+    const rows = screen.getAllByRole('row').filter((r) => r.querySelector('button'));
+    expect(rows[0]).toHaveTextContent('Stack hello');
+    expect(rows[0]).not.toHaveTextContent('i-123');
+    expect(rows[1]).toHaveTextContent('Cluster c-old');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'User', 'Action', 'Entity', 'Details']);
+    expect(screen.getByText('deploy').closest('.MuiChip-root')).not.toBeNull();
+    expect(screen.getByText('update').closest('.MuiChip-root')).toBeNull();
   });
 
   it('offers the sign-in actions', async () => {

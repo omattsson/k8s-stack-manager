@@ -1,14 +1,14 @@
 import { Fragment, useState } from 'react';
-import { Box, Collapse, IconButton, TableCell, TableRow, Typography } from '@mui/material';
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
+import { Box, Button, Chip, Collapse, TableCell, TableRow, Typography } from '@mui/material';
 import type { AuditLog } from '../../types';
 import EntityLink from '../EntityLink';
-import { detailRows } from './auditFormat';
+import { detailRows, entityTypeLabel } from './auditFormat';
+
+const ACTION_CHIP_COLOR: Record<string, 'info' | 'error'> = { deploy: 'info', delete: 'error' };
 
 interface AuditEntryRowProps {
   log: AuditLog;
-  /** Show the entity type and entity columns (the audit log page). */
+  /** Show the entity column (the audit log page). */
   showEntity?: boolean;
   /** Show the entity type column only (the history of one entity). */
   showType?: boolean;
@@ -18,28 +18,19 @@ interface AuditEntryRowProps {
 /** One audit entry as a table row that expands to its details. */
 const AuditEntryRow = ({ log, showEntity = false, showType = false, isAdmin = false }: AuditEntryRowProps) => {
   const [open, setOpen] = useState(false);
-  const rows = detailRows(log);
-  const columns = 4 + (showEntity ? 2 : 0) + (showType ? 1 : 0);
+  const rows = detailRows(log, showEntity);
+  const columns = 4 + (showEntity ? 1 : 0) + (showType ? 1 : 0);
+  const chipColor = ACTION_CHIP_COLOR[log.action];
   return (
     <Fragment>
       <TableRow sx={{ '& > *': { borderBottom: open ? 'unset' : undefined } }}>
-        <TableCell padding="checkbox">
-          <IconButton
-            size="small"
-            aria-label={open ? 'Hide details' : 'Show details'}
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-            disabled={rows.length === 0}
-          >
-            {open ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
-          </IconButton>
-        </TableCell>
         <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(log.timestamp).toLocaleString()}</TableCell>
         <TableCell>{log.username}</TableCell>
-        <TableCell>{log.action}</TableCell>
-        {(showEntity || showType) && <TableCell>{log.entity_type}</TableCell>}
+        <TableCell>{chipColor ? <Chip size="small" color={chipColor} label={log.action} /> : log.action}</TableCell>
+        {showType && <TableCell>{log.entity_type}</TableCell>}
         {showEntity && (
           <TableCell>
+            {entityTypeLabel(log.entity_type)}{' '}
             <EntityLink
               entityType={log.entity_type}
               entityId={log.entity_id}
@@ -47,13 +38,20 @@ const AuditEntryRow = ({ log, showEntity = false, showType = false, isAdmin = fa
               action={log.action}
               isAdmin={isAdmin}
             />
-            {log.entity_name && log.entity_id && (
-              <Typography variant="caption" component="div" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                {log.entity_id}
-              </Typography>
-            )}
           </TableCell>
         )}
+        <TableCell align="right">
+          <Button
+            size="small"
+            aria-label={open ? 'Hide details' : 'Show details'}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            disabled={rows.length === 0}
+            sx={{ minHeight: { xs: 44, md: 'auto' } }}
+          >
+            {open ? 'Hide' : 'Details'}
+          </Button>
+        </TableCell>
       </TableRow>
       <TableRow>
         <TableCell sx={{ py: 0 }} colSpan={columns}>

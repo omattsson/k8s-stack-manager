@@ -260,18 +260,17 @@ const AuditLog = () => {
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  <TableCell padding="checkbox"><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
-                  <TableCell>Timestamp</TableCell>
+                  <TableCell>When</TableCell>
                   <TableCell>User</TableCell>
                   <TableCell>Action</TableCell>
-                  <TableCell>Entity Type</TableCell>
                   <TableCell>Entity</TableCell>
+                  <TableCell><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {logs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} align="center">
+                    <TableCell colSpan={5} align="center">
                       <Typography color="text.secondary" sx={{ py: 2 }}>
                         No audit log entries found.
                       </Typography>

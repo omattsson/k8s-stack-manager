@@ -22,10 +22,9 @@ test.describe('Audit Log', () => {
       timeout: 10_000,
     });
     // Table headers should be visible
-    await expect(page.getByRole('columnheader', { name: 'Timestamp' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'When' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'User' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Action' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Entity Type' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Entity', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Details' })).toBeVisible();
   });
@@ -45,7 +44,7 @@ test.describe('Audit Log', () => {
 
     // We should see a "create" action for stack_template
     await expect(page.getByRole('cell', { name: 'create' }).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('cell', { name: 'stack_template' }).first()).toBeVisible();
+    await expect(page.getByRole('cell', { name: /^Template / }).first()).toBeVisible();
   });
 
   test('filter audit log by entity type', async ({ page }) => {
@@ -66,8 +65,8 @@ test.describe('Audit Log', () => {
     // Wait for filtered results
     await page.waitForTimeout(1000);
 
-    // All visible entity type cells should be stack_template
-    const entityCells = page.getByRole('cell', { name: 'stack_template' });
+    // Entity cells name the type: "Template <name>"
+    const entityCells = page.getByRole('cell', { name: /^Template / });
     await expect(entityCells.first()).toBeVisible({ timeout: 10_000 });
   });
 
@@ -143,7 +142,7 @@ test.describe('Audit Log', () => {
     const rows = page.locator('tbody tr');
     const rowCount = await rows.count();
     if (rowCount > 0) {
-      await expect(page.getByRole('cell', { name: 'stack_template' }).first()).toBeVisible();
+      await expect(page.getByRole('cell', { name: /^Template / }).first()).toBeVisible();
       await expect(page.getByRole('cell', { name: 'create' }).first()).toBeVisible();
     }
   });
@@ -162,7 +161,7 @@ test.describe('Audit Log', () => {
     await expect(page.getByRole('cell', { name: devops }).first()).toBeVisible();
     // The user entity is named by its username, not by its ID.
     const firstRow = page.locator('tbody tr').filter({ hasText: 'login' }).first();
-    await expect(firstRow.getByRole('cell').nth(5)).toContainText(devops);
+    await expect(firstRow.getByRole('cell').nth(3)).toContainText(devops);
   });
 
   test('a failed login shows as login_failed with the stored username (#784)', async ({ page }) => {
