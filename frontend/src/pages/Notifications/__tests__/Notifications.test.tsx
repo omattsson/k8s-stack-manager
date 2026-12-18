@@ -27,6 +27,8 @@ import { notificationService } from '../../../api/client';
 
 const render = (ui: ReactElement) => rtlRender(<UnreadCountProvider>{ui}</UnreadCountProvider>);
 
+const NOW = new Date(2026, 0, 15, 12, 0).getTime();
+
 const mockNotifications = [
   {
     id: 'n1',
@@ -37,7 +39,7 @@ const mockNotifications = [
     is_read: false,
     entity_type: 'stack_instance',
     entity_id: 'inst-1',
-    created_at: new Date(Date.now() - 1000).toISOString(),
+    created_at: new Date(NOW - 1000).toISOString(),
   },
   {
     id: 'n2',
@@ -48,7 +50,7 @@ const mockNotifications = [
     is_read: true,
     entity_type: 'stack_instance',
     entity_id: 'inst-2',
-    created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+    created_at: new Date(NOW - 3 * 24 * 60 * 60 * 1000).toISOString(),
   },
 ];
 
@@ -63,12 +65,14 @@ const triggerNotifications = [
   type: 'deployment.stopped',
   message: `Message of ${n.id}`,
   is_read: true,
-  created_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  created_at: new Date(NOW - 5 * 60 * 1000).toISOString(),
   ...n,
 }));
 
 describe('Notifications Page', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     (notificationService.list as ReturnType<typeof vi.fn>).mockResolvedValue({
       notifications: mockNotifications,
       total: 2,
@@ -81,6 +85,7 @@ describe('Notifications Page', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('shows loading state initially', () => {
@@ -254,6 +259,42 @@ describe('Notifications Page', () => {
       expect(link).toHaveAttribute('href', '/stack-instances/inst-1');
       await user.click(link);
       expect(notificationService.markAsRead).toHaveBeenCalledWith('n1');
+    });
+
+    it('marks a row read once on a double click', async () => {
+      const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
+      let answer!: () => void;
+      (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { answer = r; }));
+      (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 2 });
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter>
+          <Bell />
+          <Notifications />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('2'));
+      const button = await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' });
+      await user.click(button);
+      await user.click(button);
+      await act(async () => answer());
+      expect(notificationService.markAsRead).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('shell-count')).toHaveTextContent('1');
+    });
+
+    it('moves focus to the Open link of the row after Mark as read', async () => {
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' }));
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Open Deploy succeeded' })).toHaveFocus());
+    });
+
+    it('says so when Mark as read fails', async () => {
+      (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' }));
+      expect(await screen.findByText('Failed to mark the notification as read')).toBeInTheDocument();
     });
 
     it('has no Open on a row without a path', async () => {

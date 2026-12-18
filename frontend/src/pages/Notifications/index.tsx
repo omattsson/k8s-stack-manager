@@ -47,7 +47,7 @@ const Notifications = () => {
   const { user } = useAuth();
   const { unreadCount, unreadCapped, markAllRead, markOneRead } = useUnreadCount();
   const theme = useTheme();
-  const phone = useMediaQuery(theme.breakpoints.down('md'));
+  const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
@@ -60,6 +60,8 @@ const Notifications = () => {
   const [rowsPerPage, setRowsPerPage] = useState(25);
 
   const latestFetch = useRef(0);
+  // A second click before the first answer must not count the row twice.
+  const markingRead = useRef(new Set<string>());
 
   const fetchNotifications = useCallback(async () => {
     // A slower answer for an earlier filter or page must not replace the current one.
@@ -93,15 +95,23 @@ const Notifications = () => {
   };
 
   const markRead = async (notification: Notification) => {
-    if (notification.is_read) return;
+    if (notification.is_read || markingRead.current.has(notification.id)) return;
+    markingRead.current.add(notification.id);
+    // The Mark as read button goes away: keep focus in its row.
+    const row = document.activeElement?.closest('tr');
     try {
       await notificationService.markAsRead(notification.id);
       setNotifications((prev) =>
         prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
       );
       markOneRead();
+      if (row && row.contains(document.activeElement)) {
+        (row.querySelector('a') ?? row.closest<HTMLElement>('[role=region]'))?.focus();
+      }
     } catch {
-      // Non-blocking
+      setError('Failed to mark the notification as read');
+    } finally {
+      markingRead.current.delete(notification.id);
     }
   };
 
@@ -119,7 +129,8 @@ const Notifications = () => {
     const path = entityPath(n.entity_type, n.entity_id, user?.role);
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: { md: 'flex-end' }, gap: 1, flexWrap: 'wrap' }}>
-        {!n.is_read && <Chip label="Unread" size="small" color="primary" variant="outlined" />}
+        {/* The title already says ", unread" to a screen reader. */}
+        {!n.is_read && <Chip label="Unread" size="small" color="primary" variant="outlined" aria-hidden />}
         {!n.is_read && <RowAction label="Mark as read" rowName={n.title} onClick={() => markRead(n)} />}
         {path && <RowAction label="Open" rowName={n.title} to={path} onClick={() => markRead(n)} />}
       </Box>
@@ -166,7 +177,7 @@ const Notifications = () => {
                         </TableCell>
                         <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                           <Tooltip title={new Date(n.created_at).toLocaleString()}>
-                            <span>{timeAgo(n.created_at)}</span>
+                            <time dateTime={n.created_at}>{timeAgo(n.created_at)}</time>
                           </Tooltip>
                         </TableCell>
                         {!phone && <TableCell sx={{ verticalAlign: 'top' }}>{rowActions(n)}</TableCell>}
