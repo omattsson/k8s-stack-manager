@@ -460,14 +460,14 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'gallery: quick deploy',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.locator('.MuiCard-root').filter({ hasText: seed.publishedTemplateName }).getByRole('button', { name: 'Quick Deploy' }).click();
     },
   },
   {
     name: 'gallery: bulk delete',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
@@ -476,7 +476,7 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'gallery: bulk result',
-    setup: () => adminPage('/templates', 'Template Gallery', {
+    setup: () => adminPage('/templates', 'Templates', {
       before: (p) => p.route(/\/api\/v1\/templates\/bulk\/delete$/, (route) => route.fulfill({
         json: { total: 2, succeeded: 1, failed: 1, results: [
           { template_id: seed.templateId, template_name: 'Worked', status: 'success' },

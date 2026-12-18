@@ -21,7 +21,7 @@ test.describe('Template Management', () => {
 
   test('gallery page loads and shows heading', async ({ page }) => {
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -147,7 +147,7 @@ test.describe('Template Management', () => {
     await createAndPublishTemplate(page, name);
 
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     // Published tab is default
@@ -159,16 +159,16 @@ test.describe('Template Management', () => {
     await createAndPublishTemplate(page, name);
 
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
 
     // Search for the template
-    await page.getByPlaceholder('Search templates...').fill(name);
+    await page.getByPlaceholder('Search name or description').fill(name);
     await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: 5_000 });
 
     // Search for something that doesn't exist
-    await page.getByPlaceholder('Search templates...').fill('nonexistent-template-xyz');
+    await page.getByPlaceholder('Search name or description').fill('nonexistent-template-xyz');
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByText('No templates found')).toBeVisible({ timeout: 10_000 });
   });
@@ -221,13 +221,26 @@ test.describe('Template Management', () => {
     });
   });
 
+  test('gallery card shows the chart count and the card actions (#826)', async ({ page }) => {
+    const tplName = uniqueName('tpl-card');
+    await createAndPublishTemplate(page, tplName);
+
+    await page.goto('/templates');
+    const card = page.locator('.MuiCard-root').filter({ hasText: tplName });
+    await expect(card.getByText('1 chart', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(card.getByRole('button', { name: 'Use template' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Quick deploy' })).toBeVisible();
+    await card.getByRole('button', { name: 'Preview' }).click();
+    await page.waitForURL(/\/templates\/[^/]+$/, { timeout: 10_000 });
+  });
+
   test('quick deploy dialog opens from gallery and validates instance name', async ({ page }) => {
     const tplName = uniqueName('tpl-qdeploy');
     await createAndPublishTemplate(page, tplName);
 
     // Navigate to gallery and wait for the published template to appear
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('heading', { name: tplName })).toBeVisible({ timeout: 10_000 });
@@ -259,7 +272,7 @@ test.describe('Template Management', () => {
 
     // Navigate to gallery
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('heading', { name: tplName })).toBeVisible({ timeout: 10_000 });
@@ -285,7 +298,7 @@ test.describe('Template Management', () => {
 
     // Navigate to gallery
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('heading', { name: tplName })).toBeVisible({ timeout: 10_000 });
@@ -318,7 +331,7 @@ test.describe('Template Management', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('heading', { name: tplName })).toBeVisible({ timeout: 10_000 });
@@ -350,7 +363,7 @@ test.describe('Template Management', () => {
 
     // Go to gallery and switch to "My Templates" tab
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
     await page.getByRole('tab', { name: 'My Templates' }).click();

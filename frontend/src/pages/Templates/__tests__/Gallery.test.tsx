@@ -38,9 +38,10 @@ vi.mock('../../../api/client', () => ({
   },
 }));
 
+const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../../../context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: '1', username: 'admin', role: 'admin', display_name: 'Admin' },
+    user: { id: '1', username: 'admin', role: auth.role, display_name: 'Admin' },
     isAuthenticated: true,
     isLoading: false,
     login: vi.fn(),
@@ -90,6 +91,7 @@ describe('Template Gallery', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    auth.role = 'admin';
   });
 
   it('shows loading spinner initially', () => {
@@ -165,15 +167,15 @@ describe('Template Gallery', () => {
   });
 
   it('shows empty state when no templates match', async () => {
-    (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    const user = userEvent.setup();
+    (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate]);
     render(
       <MemoryRouter>
         <Gallery />
       </MemoryRouter>
     );
-    await waitFor(() => {
-      expect(screen.getByText(/no templates found/i)).toBeInTheDocument();
-    });
+    await user.type(await screen.findByRole('textbox', { name: 'Search name or description' }), 'zzz');
+    expect(screen.getByText(/no templates found/i)).toBeInTheDocument();
   });
 
   it('filters templates by search text', async () => {
@@ -187,7 +189,7 @@ describe('Template Gallery', () => {
     await waitFor(() => {
       expect(screen.getByText('My Template')).toBeInTheDocument();
     });
-    const searchInput = screen.getByPlaceholderText(/search templates/i);
+    const searchInput = screen.getByPlaceholderText('Search name or description');
     await user.type(searchInput, 'API');
     await waitFor(() => {
       expect(screen.queryByText('My Template')).not.toBeInTheDocument();
@@ -206,7 +208,9 @@ describe('Template Gallery', () => {
     await waitFor(() => {
       expect(screen.getByText('My Template')).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('button', { name: 'API' }));
+    const group = screen.getByRole('group', { name: 'Category' });
+    await user.click(within(group).getByRole('button', { name: 'API' }));
+    expect(within(group).getByRole('button', { name: 'API' })).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => {
       expect(screen.queryByText('My Template')).not.toBeInTheDocument();
       expect(screen.getByText('API Service')).toBeInTheDocument();
@@ -533,10 +537,10 @@ describe('Template Gallery', () => {
     await waitFor(() => {
       expect(screen.getByText('My Template')).toBeInTheDocument();
     });
-    // Category filter chips should be visible
-    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Web' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'API' })).toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'Category' });
+    expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Web' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(group).getByRole('button', { name: 'API' })).toBeInTheDocument();
   });
 
   it('shows template version badge', async () => {
@@ -612,7 +616,7 @@ describe('Template Gallery', () => {
     });
   });
 
-  it('shows Create Template button', async () => {
+  it('shows the New template button', async () => {
     (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     render(
       <MemoryRouter>
@@ -622,7 +626,7 @@ describe('Template Gallery', () => {
     await waitFor(() => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /create template/i })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'New template' })).toBeInTheDocument();
   });
 
   it('shows the team badge on a template card', async () => {
@@ -637,5 +641,126 @@ describe('Template Gallery', () => {
     );
     expect(await screen.findByText('platform')).toBeInTheDocument();
     expect(screen.getAllByText(/^Team:/)).toHaveLength(1);
+  });
+  describe('design A (#826)', () => {
+    const renderGallery = () => render(
+      <MemoryRouter>
+        <Gallery />
+      </MemoryRouter>,
+    );
+
+    it('shows the page title and its purpose', async () => {
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate]);
+      renderGallery();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Templates' })).toBeInTheDocument();
+      expect(screen.getByText('Ready-made stacks published by your platform team. Use one to create a definition.')).toBeInTheDocument();
+    });
+
+    it('counts the templates of each tab from the loaded list, not the search', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate, draftTemplate, apiTemplate]);
+      renderGallery();
+      expect(await screen.findByRole('tab', { name: 'Published (2)' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'My templates (2)' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'All drafts (1)' })).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Search name or description' }), 'API');
+      expect(screen.getByRole('tab', { name: 'Published (2)' })).toBeInTheDocument();
+    });
+
+    it('shows the version, the chart count, the use count and the card actions', async () => {
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...publishedTemplate, chart_count: 2, definition_count: 1 },
+        { ...apiTemplate, chart_count: 1, definition_count: 3 },
+      ]);
+      renderGallery();
+      expect(await screen.findByText('2 charts')).toBeInTheDocument();
+      expect(screen.getByText('1 chart')).toBeInTheDocument();
+      expect(screen.getByText('Used by 1 definition')).toBeInTheDocument();
+      expect(screen.getByText('Used by 3 definitions')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'My Template' })).toHaveAttribute('href', '/templates/1');
+      expect(screen.getAllByRole('button', { name: 'Use template' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Quick deploy' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Preview' })).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^view$/i })).not.toBeInTheDocument();
+    });
+
+    it('opens the template page from Preview', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate]);
+      renderGallery();
+      await user.click(await screen.findByRole('button', { name: 'Preview' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/templates/1');
+    });
+
+    it('keeps the owner line, the star and the Draft chip', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...draftTemplate, owner_username: 'alice' }]);
+      renderGallery();
+      await user.click(await screen.findByRole('tab', { name: /all drafts/i }));
+      expect(screen.getByText('By alice')).toBeInTheDocument();
+      expect(screen.getByText('Draft')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /add to favorites/i })).toBeInTheDocument();
+    });
+
+    it('explains an empty tab and offers New template and the import link to devops', async () => {
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      renderGallery();
+      expect(await screen.findByRole('heading', { name: 'No published templates yet' })).toBeInTheDocument();
+      expect(screen.getByText(/A template is a reusable starting point: charts, default values and locked values\./)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'New template' })).toHaveLength(2);
+      expect(screen.getByRole('link', { name: 'Import a definition instead' })).toHaveAttribute('href', '/stack-definitions');
+    });
+
+    it('names the empty My templates and All drafts tabs', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([apiTemplate]);
+      renderGallery();
+      await user.click(await screen.findByRole('tab', { name: /my templates/i }));
+      expect(screen.getByRole('heading', { name: 'No templates yet' })).toBeInTheDocument();
+      await user.click(screen.getByRole('tab', { name: /all drafts/i }));
+      expect(screen.getByRole('heading', { name: 'No drafts yet' })).toBeInTheDocument();
+    });
+
+    it('shows no New template, tabs, drafts or import link to a user', async () => {
+      auth.role = 'user';
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([draftTemplate]);
+      renderGallery();
+      expect(await screen.findByRole('heading', { name: 'No published templates yet' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'New template' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      expect(screen.queryByText('Draft Template')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Import a definition instead' })).not.toBeInTheDocument();
+    });
+
+    it('folds the category into a Filters dialog on a phone', async () => {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+      try {
+        const user = userEvent.setup();
+        (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate, apiTemplate]);
+        renderGallery();
+        const filters = await screen.findByRole('button', { name: 'Filters' });
+        expect(filters).toHaveAttribute('aria-haspopup', 'dialog');
+        expect(screen.queryByRole('group', { name: 'Category' })).not.toBeInTheDocument();
+        await user.click(filters);
+        const dialog = screen.getByRole('dialog', { name: 'Filters' });
+        await user.click(within(within(dialog).getByRole('group', { name: 'Category' })).getByRole('button', { name: 'API' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+        await waitFor(() => expect(screen.queryByText('My Template')).not.toBeInTheDocument());
+        expect(screen.getByText('API Service')).toBeInTheDocument();
+      } finally {
+        window.matchMedia = original;
+      }
+    });
   });
 });

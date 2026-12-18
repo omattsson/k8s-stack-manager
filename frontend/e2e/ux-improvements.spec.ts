@@ -126,7 +126,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('three tabs are visible: Published, My Templates, All Drafts', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -211,7 +211,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('no tabs visible for regular user', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -224,7 +224,7 @@ test.describe('Template Gallery Tabs', () => {
       // We can't easily create a published template as a regular user,
       // so we just verify that no draft chip appears
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -578,7 +578,7 @@ test.describe('Recently Used Section', () => {
 
   test('does NOT show "Recently Used" section when localStorage is empty', async ({ page }) => {
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
 

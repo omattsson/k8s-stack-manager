@@ -367,7 +367,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
       test(`STATE selection toolbar in the template gallery, ${tab} (${mode})`, async ({ page }) => {
         await checkPage(page, mode, {
           path: '/templates',
-          heading: 'Template Gallery',
+          heading: 'Templates',
           ready: async (p, runAxe) => {
             await p.getByRole('tab', { name: tab }).click();
             await p.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();

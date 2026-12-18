@@ -418,8 +418,8 @@ test.describe('Unique instance names per cluster (#587)', () => {
 
     await loginWithToken(page, fx.devops.token);
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({ timeout: 10_000 });
-    await page.getByPlaceholder('Search templates...').fill(fx.templateName);
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({ timeout: 10_000 });
+    await page.getByPlaceholder('Search name or description').fill(fx.templateName);
     await expect(page.getByRole('heading', { name: fx.templateName })).toBeVisible({ timeout: 10_000 });
     const card = page.locator('.MuiCard-root').filter({ hasText: fx.templateName });
     await card.getByRole('button', { name: 'Quick Deploy' }).click();

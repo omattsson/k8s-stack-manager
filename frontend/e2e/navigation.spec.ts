@@ -40,7 +40,7 @@ test.describe('Navigation & Layout', () => {
   test('Templates link navigates to /templates', async ({ page }) => {
     await page.getByRole('link', { name: 'Templates' }).click();
     await expect(page).toHaveURL('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
   });

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { scrollFocusIntoView } from '../../utils/scrollFocusIntoView';
 import {
   Box,
@@ -9,6 +9,8 @@ import {
   CardContent,
   CardActions,
   Button,
+  ButtonGroup,
+  Link,
   TextField,
   Chip,
   Alert,
@@ -25,10 +27,11 @@ import {
   List,
   ListItem,
   ListItemText,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
-import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PublishIcon from '@mui/icons-material/Publish';
 import UnpublishedIcon from '@mui/icons-material/Unpublished';
@@ -43,6 +46,7 @@ import LoadingState from '../../components/LoadingState';
 import EmptyState from '../../components/EmptyState';
 import { getRecentTemplates } from '../../utils/recentTemplates';
 import TeamBadge from '../../components/TeamBadge';
+import PageHeader from '../../components/PageHeader';
 
 const CATEGORIES = ['All', 'Web', 'API', 'Data', 'Infrastructure', 'Other'];
 
@@ -62,6 +66,10 @@ const matchesSearchAndCategory = (t: StackTemplate, search: string, category: st
   const q = search.toLowerCase();
   return t.name.toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q);
 };
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const EMPTY_TAB_TITLES = ['No published templates yet', 'No templates yet', 'No drafts yet'];
 
 type BulkAction = 'delete' | 'publish' | 'unpublish';
 
@@ -95,15 +103,14 @@ interface TemplateCardProps {
   isSelected: boolean;
   bulkSelectionEnabled: boolean;
   isFavorite: boolean;
-  isDevOps: boolean;
-  userId?: string;
   onToggleSelect: (id: string) => void;
   onNavigate: (path: string) => void;
   onQuickDeploy: (t: StackTemplate) => void;
 }
 
-const TemplateCard = ({ template, isSelected, bulkSelectionEnabled, isFavorite, isDevOps, userId, onToggleSelect, onNavigate, onQuickDeploy }: TemplateCardProps) => (
+const TemplateCard = ({ template, isSelected, bulkSelectionEnabled, isFavorite, onToggleSelect, onNavigate, onQuickDeploy }: TemplateCardProps) => (
   <Card
+    variant="outlined"
     sx={{
       height: '100%',
       display: 'flex',
@@ -113,8 +120,8 @@ const TemplateCard = ({ template, isSelected, bulkSelectionEnabled, isFavorite, 
       outlineStyle: 'solid',
     }}
   >
-    <CardContent sx={{ flex: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+    <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
           {bulkSelectionEnabled && (
             <Checkbox
@@ -126,57 +133,48 @@ const TemplateCard = ({ template, isSelected, bulkSelectionEnabled, isFavorite, 
             />
           )}
           <FavoriteButton entityType="template" entityId={template.id} size="small" initialFavorited={isFavorite} />
-          <Typography variant="h6" component="h2" noWrap>
-            {template.name}
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+            <Link component={RouterLink} to={`/templates/${template.id}`}>{template.name}</Link>
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexShrink: 0 }}>
           {!template.is_published && <Chip label="Draft" size="small" color="warning" />}
+          {template.version && <Chip label={`v${template.version}`} size="small" />}
         </Box>
       </Box>
       {template.description && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <Typography variant="body2" color="text.secondary">
           {template.description}
         </Typography>
       )}
       {template.owner_username && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <Typography variant="body2" color="text.secondary">
           By {template.owner_username}
         </Typography>
       )}
-      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', typography: 'caption', color: 'text.secondary' }}>
         <TeamBadge teamName={template.team_name} />
         {template.category && <Chip label={template.category} size="small" variant="outlined" />}
-        {template.version && <Chip label={`v${template.version}`} size="small" variant="outlined" />}
-        {template.charts && <Chip label={`${template.charts.length} charts`} size="small" variant="outlined" />}
+        {template.chart_count != null && <span>{plural(template.chart_count, 'chart')}</span>}
         {template.definition_count != null && template.definition_count > 0 && (
-          <Chip
-            label={`Used by ${template.definition_count} definition${template.definition_count === 1 ? '' : 's'}`}
-            size="small"
-            variant="outlined"
-          />
+          <span>Used by {plural(template.definition_count, 'definition')}</span>
         )}
       </Box>
     </CardContent>
-    <CardActions>
-      <Button size="small" onClick={() => onNavigate(`/templates/${template.id}`)}>
-        View
+    <CardActions sx={{ borderTop: 1, borderColor: 'divider', flexWrap: 'wrap', gap: 1, '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+      {template.is_published && (
+        <Button size="small" variant="contained" onClick={() => onNavigate(`/templates/${template.id}/use`)}>
+          Use template
+        </Button>
+      )}
+      {template.is_published && (
+        <Button size="small" variant="outlined" onClick={() => onQuickDeploy(template)}>
+          Quick deploy
+        </Button>
+      )}
+      <Button size="small" variant="outlined" onClick={() => onNavigate(`/templates/${template.id}`)}>
+        Preview
       </Button>
-      {template.is_published && (
-        <Button size="small" color="primary" startIcon={<RocketLaunchIcon />} onClick={() => onQuickDeploy(template)}>
-          Quick Deploy
-        </Button>
-      )}
-      {template.is_published && (
-        <Button size="small" onClick={() => onNavigate(`/templates/${template.id}/use`)}>
-          Use Template
-        </Button>
-      )}
-      {isDevOps && template.owner_id === userId && (
-        <Button size="small" onClick={() => onNavigate(`/templates/${template.id}/edit`)}>
-          Edit
-        </Button>
-      )}
     </CardActions>
   </Card>
 );
@@ -193,6 +191,9 @@ const Gallery = () => {
   const { showSuccess, showError } = useNotification();
   const [quickDeployTemplate, setQuickDeployTemplate] = useState<StackTemplate | null>(null);
   const isDevOps = user?.role === 'devops' || user?.role === 'admin';
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Bulk operation state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -229,6 +230,11 @@ const Gallery = () => {
   useEffect(() => {
     setSelectedIds(new Set());
   }, [tab]);
+
+  const tabCounts = useMemo(
+    () => [0, 1, 2].map((i) => templates.filter((t) => matchesTab(t, i, isDevOps, user?.id)).length),
+    [templates, isDevOps, user?.id],
+  );
 
   const filtered = useMemo(() => {
     return templates.filter((t) =>
@@ -361,34 +367,51 @@ const Gallery = () => {
     ? `You are about to permanently delete ${selectedTemplates.length} template${templatePlural}: ${selectedTemplates.map((t) => t.name).join(', ')}. This action cannot be undone. Only unpublished templates that no definition uses can be deleted.${publishedNote}`
     : `${bulkActionLabel} ${selectedTemplates.length} template${templatePlural}?`;
 
+  const newTemplateButton = (
+    <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/templates/new')}>
+      New template
+    </Button>
+  );
+
+  const categoryGroup = (stacked = false) => (
+    <ButtonGroup aria-label="Category" orientation={stacked ? 'vertical' : 'horizontal'} fullWidth={stacked}>
+      {CATEGORIES.map((cat) => (
+        <Button
+          key={cat}
+          aria-pressed={category === cat}
+          variant={category === cat ? 'contained' : 'outlined'}
+          onClick={() => setCategory(cat)}
+        >
+          {cat}
+        </Button>
+      ))}
+    </ButtonGroup>
+  );
+
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Template Gallery
-        </Typography>
-        {isDevOps && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/templates/new')}>
-            Create Template
-          </Button>
-        )}
-      </Box>
+      <PageHeader
+        title="Templates"
+        description="Ready-made stacks published by your platform team. Use one to create a definition."
+        actions={isDevOps && newTemplateButton}
+      />
 
       {isDevOps ? (
-        <Tabs value={tab} onChange={(_e, v: number) => setTab(v)} sx={{ mb: 2 }}>
-          <Tab label="Published" />
-          <Tab label="My Templates" />
-          <Tab label="All Drafts" />
+        <Tabs value={tab} onChange={(_e, v: number) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tab label={`Published (${tabCounts[0]})`} />
+          <Tab label={`My templates (${tabCounts[1]})`} />
+          <Tab label={`All drafts (${tabCounts[2]})`} />
         </Tabs>
       ) : null}
 
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
+      <Box sx={{ display: 'flex', gap: 1.5, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <TextField
           size="small"
-          placeholder="Search templates..."
+          placeholder="Search name or description"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           slotProps={{
+            htmlInput: { 'aria-label': 'Search name or description' },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
@@ -397,20 +420,22 @@ const Gallery = () => {
               ),
             },
           }}
-          sx={{ minWidth: 250 }}
+          sx={{ flex: '1 1 320px' }}
         />
-        <Box sx={{ display: 'flex', gap: 0.5 }}>
-          {CATEGORIES.map((cat) => (
-            <Chip
-              key={cat}
-              label={cat}
-              onClick={() => setCategory(cat)}
-              color={category === cat ? 'primary' : 'default'}
-              variant={category === cat ? 'filled' : 'outlined'}
-            />
-          ))}
-        </Box>
+        {phone ? (
+          <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+            Filters
+          </Button>
+        ) : categoryGroup()}
       </Box>
+
+      <Dialog open={phone && filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth aria-labelledby="template-filters-title">
+        <DialogTitle id="template-filters-title">Filters</DialogTitle>
+        <DialogContent>{categoryGroup(true)}</DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={() => setFiltersOpen(false)}>Done</Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Bulk Action Toolbar */}
       {selectedIds.size > 0 && (
@@ -486,7 +511,7 @@ const Gallery = () => {
       {tab === 0 && resolvedRecentTemplates.length > 0 && (
         <Box sx={{ mb: 3 }}>
           <Typography variant="h6" component="h2" gutterBottom>
-            Recently Used
+            Recently used
           </Typography>
           <Box sx={{ display: 'flex', overflowX: 'auto', gap: 2, pb: 1 }}>
             {resolvedRecentTemplates.map((template) => (
@@ -534,22 +559,33 @@ const Gallery = () => {
         </Box>
       )}
 
-      {filtered.length === 0 ? (
+      {tabCounts[isDevOps ? tab : 0] === 0 ? (
+        <EmptyState
+          title={EMPTY_TAB_TITLES[isDevOps ? tab : 0]}
+          description="A template is a reusable starting point: charts, default values and locked values. Admins and devops publish them; anyone can use them."
+          action={isDevOps && (
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+              {newTemplateButton}
+              <Link component={RouterLink} to="/stack-definitions" sx={{ display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, md: 'auto' } }}>
+                Import a definition instead
+              </Link>
+            </Box>
+          )}
+        />
+      ) : filtered.length === 0 ? (
         <EmptyState
           title="No templates found"
           description="Try adjusting your search or filters."
         />
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={1.5}>
           {filtered.map((template) => (
-            <Grid key={template.id} size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid key={template.id} size={{ xs: 12, md: 4 }}>
               <TemplateCard
                 template={template}
                 isSelected={selectedIds.has(template.id)}
                 bulkSelectionEnabled={bulkSelectionEnabled}
                 isFavorite={favoriteIds.has(template.id)}
-                isDevOps={isDevOps}
-                userId={user?.id}
                 onToggleSelect={toggleSelect}
                 onNavigate={navigate}
                 onQuickDeploy={setQuickDeployTemplate}
