@@ -353,7 +353,7 @@ const Detail = () => {
           finally { if (!stale) setStatusLoading(false); }
         }
       } catch {
-        if (!stale) setError('Failed to load instance details');
+        if (!stale) setError('Failed to load stack details');
       } finally {
         if (!stale) setLoading(false);
       }
@@ -717,7 +717,7 @@ const Detail = () => {
       if (cleanupStarted) showSuccess('Cleanup started. The stack is removed when it finishes.');
       navigate('/');
     } catch (err) {
-      setError(await describeApiError(err, 'Failed to delete instance'));
+      setError(await describeApiError(err, 'Failed to delete stack'));
     }
     setDeleteOpen(false);
   };
@@ -767,7 +767,7 @@ const Detail = () => {
       await instanceService.stop(id);
       showSuccess('Stop initiated');
     } catch (err) {
-      setError(await describeApiError(err, 'Failed to stop instance'));
+      setError(await describeApiError(err, 'Failed to stop stack'));
       setStopping(false);
       return;
     }
@@ -1049,7 +1049,7 @@ const Detail = () => {
         {status === 'stopped' ? (
           // A normal state that the user chose or the TTL caused, not a problem.
           <Typography variant="body2" color="text.secondary" data-testid="instance-stopped-note">
-            Instance is stopped
+            Stack is stopped
           </Typography>
         ) : isProblem || isInProgress ? (
           <Alert
@@ -1057,7 +1057,7 @@ const Detail = () => {
             icon={isInProgress ? <CircularProgress size={20} color="inherit" aria-hidden="true" /> : undefined}
             sx={{ py: 0.5 }}
           >
-            Instance is {status === 'cleaning' && instance?.delete_after_clean ? 'deleting' : status}
+            Stack is {status === 'cleaning' && instance?.delete_after_clean ? 'deleting' : status}
             {showError && (
               <Typography
                 variant="body2"
@@ -1094,7 +1094,7 @@ const Detail = () => {
   }
 
   if (loading) {
-    return <LoadingState label="Loading instance..." />;
+    return <LoadingState label="Loading stack..." />;
   }
 
   if (error && !instance) {
@@ -1349,13 +1349,13 @@ const Detail = () => {
                       sx={{ mt: 1 }}
                       onDelete={canModify ? () => handleChartBranchChange(chart.id, '') : undefined}
                       deleteIcon={canModify ? (
-                        <Tooltip title="Reset to instance branch">
+                        <Tooltip title="Reset to stack branch">
                           <CloseIcon />
                         </Tooltip>
                       ) : undefined}
                     />
                   ) : (
-                    <Chip label="Using instance branch" size="small" variant="outlined" sx={{ mt: 1 }} />
+                    <Chip label="Using stack branch" size="small" variant="outlined" sx={{ mt: 1 }} />
                   )}
                 </Box>
 
@@ -1455,8 +1455,8 @@ const Detail = () => {
 
       <ConfirmDialog
         open={stopDialogOpen}
-        title="Stop Instance?"
-        message="This uninstalls all Helm releases of the instance. The namespace stays. You can deploy the instance again later."
+        title="Stop Stack?"
+        message="This uninstalls all Helm releases of the stack. The namespace stays. You can deploy the stack again later."
         onConfirm={() => { setStopDialogOpen(false); handleStop(); }}
         onCancel={() => setStopDialogOpen(false)}
         confirmText="Stop"
@@ -1465,7 +1465,7 @@ const Detail = () => {
       <ConfirmDialog
         open={cleanDialogOpen}
         title="Clean Namespace?"
-        message="This will uninstall all Helm releases and delete the Kubernetes namespace. The instance will return to draft status. This action cannot be undone."
+        message="This will uninstall all Helm releases and delete the Kubernetes namespace. The stack will return to draft status. This action cannot be undone."
         onConfirm={() => { setCleanDialogOpen(false); handleClean(); }}
         onCancel={() => setCleanDialogOpen(false)}
         confirmText="Clean"

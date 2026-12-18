@@ -177,7 +177,7 @@ test.describe('Stack Instance Management', () => {
     // Clone: the dialog suggests "<name>-copy"
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: 'Clone' }).click();
-    const cloneDialog = page.getByRole('dialog', { name: 'Clone Instance' });
+    const cloneDialog = page.getByRole('dialog', { name: 'Clone Stack' });
     await expect(cloneDialog.getByLabel('Name')).toHaveValue(`${instName}-copy`);
     await cloneDialog.getByRole('button', { name: 'Create Clone' }).click();
     // Wait for navigation to a DIFFERENT instance page (not the current one)

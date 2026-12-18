@@ -550,7 +550,7 @@ describe('StackInstances Detail', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(screen.getByText('Failed to load instance details')).toBeInTheDocument();
+      expect(screen.getByText('Failed to load stack details')).toBeInTheDocument();
     });
   });
 
@@ -729,7 +729,7 @@ describe('StackInstances Detail', () => {
     await user.click(screen.getByRole('button', { name: /stop/i }));
 
     // Confirm in the stop dialog
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     expect(instanceService.stop).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
 
@@ -749,12 +749,12 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     expect(within(dialog).getByText(/namespace stays/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /cancel/i }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /stop instance/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: /stop stack/i })).not.toBeInTheDocument();
     });
     expect(instanceService.stop).not.toHaveBeenCalled();
   });
@@ -794,11 +794,11 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to stop instance')).toBeInTheDocument();
+      expect(screen.getByText('Failed to stop stack')).toBeInTheDocument();
     });
   });
 
@@ -911,7 +911,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'queued' }, { deployLogReject: true });
     renderDetail();
     await screen.findByText('Test Instance', { selector: 'h1' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Instance is queued');
+    expect(screen.getByRole('alert')).toHaveTextContent('Stack is queued');
     expect(screen.queryByText('draft')).not.toBeInTheDocument();
   });
 
@@ -924,7 +924,7 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is error')).toBeInTheDocument();
+    expect(screen.getByText('Stack is error')).toBeInTheDocument();
   });
 
   it('shows warning alert in lifecycle for stopping status', async () => {
@@ -936,7 +936,7 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is stopping')).toBeInTheDocument();
+    expect(screen.getByText('Stack is stopping')).toBeInTheDocument();
   });
 
   it('shows disabled Stopping button for stopping instance', async () => {
@@ -976,7 +976,7 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is stopped')).toBeInTheDocument();
+    expect(screen.getByText('Stack is stopped')).toBeInTheDocument();
   });
 
   it('shows Clean namespace in the Actions menu for running instance', async () => {
@@ -1102,7 +1102,7 @@ describe('StackInstances Detail', () => {
     });
     expect(await screen.findByRole('button', { name: 'Deleting...' })).toBeDisabled();
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-deleting', 'true');
-    expect(screen.getByText('Instance is deleting')).toBeInTheDocument();
+    expect(screen.getByText('Stack is deleting')).toBeInTheDocument();
   });
 
   it('shows warning alert in lifecycle for cleaning status', async () => {
@@ -1113,7 +1113,7 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is cleaning')).toBeInTheDocument();
+    expect(screen.getByText('Stack is cleaning')).toBeInTheDocument();
   });
 
   it('shows Clean namespace in the Actions menu for stopped instance', async () => {
@@ -1127,7 +1127,7 @@ describe('StackInstances Detail', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
   });
 
-  it('shows "Using instance branch" chip when no branch override exists', async () => {
+  it('shows "Using stack branch" chip when no branch override exists', async () => {
     setupMocks({ status: 'draft' }, { deployLogReject: true });
     renderDetail();
 
@@ -1136,7 +1136,7 @@ describe('StackInstances Detail', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Using instance branch')).toBeInTheDocument();
+      expect(screen.getByText('Using stack branch')).toBeInTheDocument();
     });
   });
 
@@ -1600,7 +1600,7 @@ describe('StackInstances Detail', () => {
     await user.click(dialog.getByRole('button', { name: 'Delete stack and namespace' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to delete instance')).toBeInTheDocument();
+      expect(screen.getByText('Failed to delete stack')).toBeInTheDocument();
     });
   });
 
@@ -1613,7 +1613,7 @@ describe('StackInstances Detail', () => {
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     expect(within(dialog).getByRole('textbox', { name: /name/i })).toHaveValue('test-instance-copy');
     expect(within(dialog).getByRole('textbox', { name: /branch/i })).toHaveValue('main');
     expect(within(dialog).getByTestId('ttl-value')).toHaveTextContent('240');
@@ -1629,7 +1629,7 @@ describe('StackInstances Detail', () => {
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     const nameInput = within(dialog).getByRole('textbox', { name: /name/i });
 
     await user.clear(nameInput);
@@ -1657,7 +1657,7 @@ describe('StackInstances Detail', () => {
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     const nameInput = within(dialog).getByRole('textbox', { name: /name/i });
     await user.clear(nameInput);
     await user.type(nameInput, 'my-copy');
@@ -1682,7 +1682,7 @@ describe('StackInstances Detail', () => {
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Create Clone' }));
 
     await waitFor(() => {
@@ -1700,7 +1700,7 @@ describe('StackInstances Detail', () => {
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Create Clone' }));
 
     expect(await within(dialog).findByText(/invalid name/)).toBeInTheDocument();
@@ -1897,7 +1897,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    await user.click(within(await screen.findByRole('dialog', { name: /stop instance/i })).getByRole('button', { name: /^stop$/i }));
+    await user.click(within(await screen.findByRole('dialog', { name: /stop stack/i })).getByRole('button', { name: /^stop$/i }));
 
     await waitFor(() => {
       expect(instanceService.stop).toHaveBeenCalledWith('123');
@@ -1951,7 +1951,7 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is error')).toBeInTheDocument();
+    expect(screen.getByText('Stack is error')).toBeInTheDocument();
   });
 
   it('shows overrides in YAML editor when they exist', async () => {
@@ -2093,7 +2093,7 @@ describe('StackInstances Detail', () => {
     const clearBtns = screen.getAllByText('clear-branch');
     await user.click(clearBtns[1]);
 
-    expect(screen.getByText('Using instance branch')).toBeInTheDocument();
+    expect(screen.getByText('Using stack branch')).toBeInTheDocument();
     expect(branchOverrideService.delete).not.toHaveBeenCalled();
 
     await user.click(barSave());
@@ -2455,7 +2455,7 @@ describe('StackInstances Detail', () => {
         name: 'delete',
         // A 409 still comes when an operation starts after the page loaded.
         status: 'running',
-        fallback: 'Failed to delete instance',
+        fallback: 'Failed to delete stack',
         mock: () => instanceService.delete as MockFn,
         act: async (user) => {
           await clickMenuAction(user, 'Delete');
@@ -2475,11 +2475,11 @@ describe('StackInstances Detail', () => {
       {
         name: 'stop',
         status: 'running',
-        fallback: 'Failed to stop instance',
+        fallback: 'Failed to stop stack',
         mock: () => instanceService.stop as MockFn,
         act: async (user) => {
           await user.click(screen.getByRole('button', { name: /stop/i }));
-          const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+          const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
           await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
         },
       },
@@ -2674,7 +2674,7 @@ describe('StackInstances Detail', () => {
       renderDetail();
       await screen.findByText('Test Instance', { selector: 'h1' });
 
-      expect(screen.getByTestId('instance-stopped-note')).toHaveTextContent('Instance is stopped');
+      expect(screen.getByTestId('instance-stopped-note')).toHaveTextContent('Stack is stopped');
       expect(screen.getByTestId('instance-stopped-note').closest('.MuiAlert-root')).toBeNull();
     });
 
@@ -2692,7 +2692,7 @@ describe('StackInstances Detail', () => {
       renderDetail();
       await screen.findByText('Test Instance', { selector: 'h1' });
 
-      const alert = screen.getByText(`Instance is ${status}`).closest('.MuiAlert-root');
+      const alert = screen.getByText(`Stack is ${status}`).closest('.MuiAlert-root');
       expect(alert).toHaveClass('MuiAlert-colorInfo');
       // The text names the state, so the spinner is hidden from a screen reader.
       expect(within(alert as HTMLElement).getByRole('progressbar', { hidden: true })).toHaveAttribute('aria-hidden', 'true');
@@ -2706,7 +2706,7 @@ describe('StackInstances Detail', () => {
       renderDetail();
       await screen.findByText('Test Instance', { selector: 'h1' });
 
-      expect(screen.getByText(`Instance is ${status}`, { exact: false }).closest('.MuiAlert-root')).toHaveClass(colorClass);
+      expect(screen.getByText(`Stack is ${status}`, { exact: false }).closest('.MuiAlert-root')).toHaveClass(colorClass);
     });
   });
 });
@@ -2840,7 +2840,7 @@ describe('StackInstances Detail permissions', () => {
     expect(branchOverrideService.list).not.toHaveBeenCalled();
     expect(instanceService.getDeployLogPage).toHaveBeenCalledWith('123', { limit: 10, action: undefined, status: undefined });
     expect(instanceService.getPods).toHaveBeenCalledWith('123', { execHints: true });
-    expect(screen.queryByText('Failed to load instance details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Failed to load stack details')).not.toBeInTheDocument();
   });
 
   it('keeps pods, access URLs and deployment history visible for another user', async () => {
@@ -2989,7 +2989,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     const radios = within(dialog).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     // The current deploy (d3) cannot be selected; the previous one (d2) is the default.
@@ -3009,7 +3009,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByText(/restores the stored values of that deploy, not its images/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Pre-deploy checks do not run for a rollback\. Pre-rollback hooks run\./)).toBeInTheDocument();
   });
@@ -3026,7 +3026,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     const getCalls = (instanceService.get as MockFn).mock.calls.length;
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
     expect(await screen.findByText(
@@ -3047,7 +3047,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
     await screen.findByText('Rollback started. Follow the deployment log.');
 
@@ -3161,7 +3161,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     renderDetail();
     await waitForPage();
 
-    expect(await screen.findByText('Instance is error', { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText('Stack is error', { exact: false })).toBeInTheDocument();
     expect(screen.getByTestId('instance-error-message')).toHaveTextContent(reason);
   });
 
@@ -3191,7 +3191,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('radio', { name: timeOf(8) }));
     expect(within(dialog).getByText(`Roll back "Test Instance" to the deploy of ${timeOf(8)}?`)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
@@ -3207,7 +3207,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
     expect(await screen.findByText(/target is not a successful deploy/)).toBeInTheDocument();
@@ -3226,7 +3226,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     expect(screen.queryByRole('button', { name: 'Roll back to failed' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Roll back to d1' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
@@ -3629,7 +3629,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getAllByRole('radio')).toHaveLength(3);
   });
 
@@ -3642,7 +3642,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitFor(() => expect(screen.getByTestId('current-log-id')).toHaveTextContent('d2'));
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByRole('radio', { name: new RegExp(timeOf(10).replace(/[()]/g, '.')) })).toBeDisabled();
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
   });
@@ -3672,7 +3672,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     expect(await screen.findByRole('button', { name: 'Roll back to d1' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
@@ -3691,24 +3691,24 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Roll back to d0' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     const radios = within(dialog).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     // Newest first; the picked deploy is last and selected.
     expect(radios[2]).toHaveAccessibleName(`${timeOf(6)} (branch old)`);
     expect(radios[2]).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Instance' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Stack' })).not.toBeInTheDocument());
 
     // The header button lists the loaded targets only.
     await user.click(screen.getByRole('button', { name: 'Rollback' }));
-    const again = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const again = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(again).getAllByRole('radio')).toHaveLength(2);
     await user.click(within(again).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Instance' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Stack' })).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Roll back to d0' }));
-    const third = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const third = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(third).getByRole('button', { name: 'Roll Back' }));
     await waitFor(() => expect(instanceService.rollback).toHaveBeenCalledWith('123', 'd0'));
   });
