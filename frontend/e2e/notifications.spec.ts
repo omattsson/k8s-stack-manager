@@ -106,7 +106,7 @@ test.describe('Notifications', () => {
     });
 
     await page.goto('/notifications');
-    await expect(page.getByRole('button', { name: 'Mark all read' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Mark all as read' })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -145,7 +145,7 @@ test.describe('Notifications', () => {
     await expect(page.getByText('No unread notifications')).toBeVisible({ timeout: 10_000 });
   });
 
-  test('clicking a notification calls mark-as-read endpoint', async ({ page }) => {
+  test('Mark as read calls the mark-as-read endpoint', async ({ page }) => {
     const unreadNotification = {
       id: 'n-unread-1',
       title: 'New deploy',
@@ -183,7 +183,7 @@ test.describe('Notifications', () => {
     await page.goto('/notifications');
     await expect(page.getByText('New deploy')).toBeVisible({ timeout: 10_000 });
 
-    await page.getByText('New deploy').click();
+    await page.getByRole('button', { name: 'Mark as read New deploy' }).click();
 
     // The mark-as-read call should have been made
     await expect(async () => {
@@ -191,12 +191,11 @@ test.describe('Notifications', () => {
     }).toPass({ timeout: 5_000 });
   });
 
-  test('a devops user who clicks a cleanup policy notification stays on the page', async ({ page }) => {
+  test('a devops user gets no Open on a cleanup policy notification in the page', async ({ page }) => {
     await mockPolicyNotification(page);
-    await openPolicyNotification(page, 'page');
-
-    await expect(page).toHaveURL(/\/notifications$/);
-    await expect(page.getByText('You do not have permission to access this page.')).toHaveCount(0);
+    await page.goto('/notifications');
+    await expect(page.getByText(policyNotification.title)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('link', { name: `Open ${policyNotification.title}` })).toHaveCount(0);
   });
 });
 
@@ -239,10 +238,11 @@ async function mockPolicyNotification(page: Page) {
 async function openPolicyNotification(page: Page, from: 'page' | 'bell menu') {
   if (from === 'page') {
     await page.goto('/notifications');
-  } else {
-    await page.goto('/');
-    await page.getByRole('button', { name: /^Notifications/ }).click();
+    await page.getByRole('link', { name: `Open ${policyNotification.title}` }).click();
+    return;
   }
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
   await page.getByText(policyNotification.title).click();
 }
 
@@ -283,7 +283,8 @@ async function mockTriggerNotifications(page: Page, policyName?: string) {
 
 /** Check the "by" line of each mocked notification inside `list`. */
 async function expectTriggerLines(list: Locator, policyName = 'nightly') {
-  const item = (title: string) => list.getByRole('listitem').filter({ hasText: title });
+  // A row in the page table, a list item in the bell menu.
+  const item = (title: string) => list.getByRole('row').or(list.getByRole('listitem')).filter({ hasText: title });
   await expect(item('Stopped by alice').getByText('by alice', { exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(item('Created by me').getByText('by you', { exact: true })).toBeVisible();
   await expect(item('Expired stack').getByText('by expiry', { exact: true })).toBeVisible();
@@ -422,7 +423,7 @@ test.describe('Notifications: who did the action (backend, #652)', () => {
 
   /** Check the line on the page and in the bell menu for the item that has `message`. */
   async function expectLine(page: Page, message: string, line: string) {
-    const pageItem = page.locator('main').getByRole('listitem').filter({ hasText: message });
+    const pageItem = page.locator('main').getByRole('row').filter({ hasText: message });
     await expect(pageItem.getByText(line, { exact: true })).toBeVisible({ timeout: 10_000 });
     const bellItem = (await openBell(page)).getByRole('listitem').filter({ hasText: message });
     await expect(bellItem.getByText(line, { exact: true })).toBeVisible({ timeout: 10_000 });

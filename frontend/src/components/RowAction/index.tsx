@@ -9,8 +9,8 @@ type RowActionProps = {
   destructive?: boolean;
 } & (
   | { onClick: () => void; to?: never }
-  /** A router path; renders a link instead of a button. */
-  | { to: string; onClick?: never }
+  /** A router path; renders a link instead of a button. onClick runs before the navigation. */
+  | { to: string; onClick?: () => void }
 );
 
 const RowAction = ({ label, rowName, onClick, to, destructive }: RowActionProps) => (

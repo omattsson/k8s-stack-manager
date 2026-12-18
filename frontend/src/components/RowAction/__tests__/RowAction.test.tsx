@@ -23,4 +23,11 @@ describe('RowAction', () => {
     render(<RowAction label="Open" rowName="dev-east" to="/stack-instances/42" />, { wrapper: MemoryRouter });
     expect(screen.getByRole('link', { name: 'Open dev-east' })).toHaveAttribute('href', '/stack-instances/42');
   });
+
+  it('calls onClick on a link with `to`', async () => {
+    const onClick = vi.fn();
+    render(<RowAction label="Open" rowName="dev-east" to="/stack-instances/42" onClick={onClick} />, { wrapper: MemoryRouter });
+    await userEvent.click(screen.getByRole('link', { name: 'Open dev-east' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });
