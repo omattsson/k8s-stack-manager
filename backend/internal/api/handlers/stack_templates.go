@@ -87,6 +87,7 @@ func NewTemplateHandlerWithVersions(
 type TemplateListItem struct {
 	models.StackTemplate
 	DefinitionCount int `json:"definition_count"`
+	ChartCount      int `json:"chart_count"`
 }
 
 // TemplateDetailResponse is a flat response for GET /templates/:id that embeds
@@ -117,7 +118,7 @@ type DefinitionWithChartsResponse struct {
 
 // ListTemplates godoc
 // @Summary     List stack templates
-// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
+// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count, chart_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
 // @Description name filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.
 // @Tags        templates
 // @Accept      json
@@ -171,7 +172,7 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		return
 	}
 
-	// Batch-fetch definition counts and owner usernames (2 queries instead of N+1).
+	// Batch-fetch definition counts, chart counts and owner usernames (3 queries instead of N+1).
 	templateIDs := make([]string, len(templates))
 	ownerIDs := make([]string, len(templates))
 	for i, t := range templates {
@@ -189,6 +190,16 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		}
 	}
 
+	chartCountMap := make(map[string]int)
+	if h.chartRepo != nil && len(templateIDs) > 0 {
+		counts, countErr := h.chartRepo.CountByTemplateIDs(c.Request.Context(), templateIDs)
+		if countErr != nil {
+			logLookupError(c.Request.Context(), "failed to batch-fetch chart counts", countErr)
+		} else {
+			chartCountMap = counts
+		}
+	}
+
 	usernameMap := lookupUsernames(c.Request.Context(), h.userRepo, ownerIDs)
 
 	teamPtrs := make([]*models.StackTemplate, len(templates))
@@ -203,6 +214,7 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		items[i] = TemplateListItem{
 			StackTemplate:   t,
 			DefinitionCount: defCountMap[t.ID],
+			ChartCount:      chartCountMap[t.ID],
 		}
 	}
 

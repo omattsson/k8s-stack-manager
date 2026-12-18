@@ -9200,7 +9200,7 @@
         },
         "/api/v1/templates": {
             "get": {
-                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
+                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count, chart_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
                 "consumes": [
                     "application/json"
                 ],

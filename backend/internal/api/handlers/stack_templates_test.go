@@ -759,3 +759,52 @@ func TestCloneTemplate(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 }
+
+// TestListTemplates_ChartCount checks chart_count on the template list (#826):
+// one batch count, 0 for a template without charts, and a failed count keeps
+// the list.
+func TestListTemplates_ChartCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		countErr error
+		want     map[string]int
+	}{
+		{name: "counts per template", want: map[string]int{"t1": 2, "t2": 0}},
+		{name: "failed count keeps the list", countErr: fmt.Errorf("db down"), want: map[string]int{"t1": 0, "t2": 0}},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gin.SetMode(gin.TestMode)
+			tmplRepo := NewMockStackTemplateRepository()
+			seedTemplate(t, tmplRepo, "t1", "With charts", "uid-1", true)
+			seedTemplate(t, tmplRepo, "t2", "No charts", "uid-1", true)
+			charts := NewMockTemplateChartConfigRepository()
+			for _, id := range []string{"c1", "c2"} {
+				require.NoError(t, charts.Create(context.Background(), &models.TemplateChartConfig{ID: id, StackTemplateID: "t1", ChartName: id}))
+			}
+			if tt.countErr != nil {
+				charts.SetError(tt.countErr)
+			}
+			h := NewTemplateHandler(tmplRepo, charts, NewMockStackDefinitionRepository(), NewMockChartConfigRepository())
+			r := gin.New()
+			r.Use(injectAuthContext("uid-1", "admin"))
+			r.GET("/api/v1/templates", h.ListTemplates)
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/templates", nil))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp templateListResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := map[string]int{}
+			for _, item := range resp.Data {
+				got[item.ID] = item.ChartCount
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
