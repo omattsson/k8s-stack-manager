@@ -18,8 +18,6 @@ import {
   Tab,
   InputAdornment,
   Checkbox,
-  Paper,
-  CircularProgress,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -32,9 +30,6 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import PublishIcon from '@mui/icons-material/Publish';
-import UnpublishedIcon from '@mui/icons-material/Unpublished';
 import { templateService, favoriteService } from '../../api/client';
 import FavoriteButton from '../../components/FavoriteButton';
 import QuickDeployDialog from '../../components/QuickDeployDialog';
@@ -47,6 +42,7 @@ import EmptyState from '../../components/EmptyState';
 import { getRecentTemplates } from '../../utils/recentTemplates';
 import TeamBadge from '../../components/TeamBadge';
 import PageHeader from '../../components/PageHeader';
+import BottomBar from '../../components/BottomBar';
 
 const CATEGORIES = ['All', 'Web', 'API', 'Data', 'Infrastructure', 'Other'];
 
@@ -306,7 +302,7 @@ const Gallery = () => {
       setBulkResult(result);
       setBulkResultOpen(true);
       // The action is done (also on partial failure): clear the selection so
-      // the toolbar does not show templates that are deleted or already changed.
+      // the bar does not show templates that are deleted or already changed.
       setSelectedIds(new Set());
 
       if (result.failed === 0) {
@@ -437,76 +433,6 @@ const Gallery = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Bulk Action Toolbar */}
-      {selectedIds.size > 0 && (
-        <Paper
-          sx={{
-            p: 1.5,
-            mb: 3,
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 2,
-            bgcolor: 'primary.dark',
-            color: 'primary.contrastText',
-            // The theme's primary focus ring does not show on this background.
-            '& .MuiButtonBase-root.Mui-focusVisible': { outlineColor: 'primary.contrastText' },
-          }}
-          role="toolbar"
-          aria-label="Bulk actions"
-        >
-          <Typography variant="body2" sx={{ fontWeight: 'bold', mr: 1 }}>
-            {selectedIds.size} selected
-          </Typography>
-          {/* Publish: only on All Drafts */}
-          {tab === 2 && (
-            <Button
-              size="small"
-              variant="contained"
-              color="success"
-              startIcon={bulkLoading ? <CircularProgress size={16} color="inherit" /> : <PublishIcon />}
-              onClick={() => handleBulkActionClick('publish')}
-              disabled={bulkLoading}
-            >
-              Publish ({selectedIds.size})
-            </Button>
-          )}
-          {/* Unpublish: on My Templates tab */}
-          {tab === 1 && (
-            <Button
-              size="small"
-              variant="contained"
-              color="warning"
-              startIcon={bulkLoading ? <CircularProgress size={16} color="inherit" /> : <UnpublishedIcon />}
-              onClick={() => handleBulkActionClick('unpublish')}
-              disabled={bulkLoading}
-            >
-              Unpublish ({selectedIds.size})
-            </Button>
-          )}
-          <Button
-            size="small"
-            variant="contained"
-            color="error"
-            startIcon={bulkLoading ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />}
-            onClick={() => handleBulkActionClick('delete')}
-            disabled={bulkLoading}
-          >
-            Delete ({selectedIds.size})
-          </Button>
-          <Box sx={{ flex: 1 }} />
-          <Button
-            size="small"
-            variant="outlined"
-            sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText' }}
-            onClick={() => setSelectedIds(new Set())}
-            disabled={bulkLoading}
-          >
-            Clear Selection
-          </Button>
-        </Paper>
-      )}
-
       {/* Recently Used section — only on Published tab */}
       {tab === 0 && resolvedRecentTemplates.length > 0 && (
         <Box sx={{ mb: 3 }}>
@@ -593,6 +519,19 @@ const Gallery = () => {
             </Grid>
           ))}
         </Grid>
+      )}
+
+      {selectedIds.size > 0 && (
+        <BottomBar
+          label="Bulk actions"
+          summary={`${selectedIds.size} selected`}
+          actions={[
+            ...(tab === 2 ? [{ label: `Publish (${selectedIds.size})`, onClick: () => handleBulkActionClick('publish'), disabled: bulkLoading }] : []),
+            ...(tab === 1 ? [{ label: `Unpublish (${selectedIds.size})`, onClick: () => handleBulkActionClick('unpublish'), disabled: bulkLoading }] : []),
+            { label: 'Clear selection', onClick: () => setSelectedIds(new Set()), disabled: bulkLoading },
+          ]}
+          mainAction={{ label: `Delete (${selectedIds.size})`, onClick: () => handleBulkActionClick('delete'), disabled: bulkLoading }}
+        />
       )}
 
       <QuickDeployDialog

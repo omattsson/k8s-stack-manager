@@ -733,6 +733,44 @@ describe('Template Gallery', () => {
       expect(screen.queryByRole('link', { name: 'Import a definition instead' })).not.toBeInTheDocument();
     });
 
+    it('puts the bulk actions in a bottom bar', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([publishedTemplate, draftTemplate]);
+      renderGallery();
+      await user.click(await screen.findByRole('tab', { name: /all drafts/i }));
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('checkbox', { name: 'Select Draft Template' }));
+      const bar = screen.getByRole('region', { name: 'Bulk actions' });
+      expect(within(bar).getByText('1 selected')).toBeInTheDocument();
+      expect(within(bar).getByRole('button', { name: 'Publish (1)' })).toBeInTheDocument();
+      expect(within(bar).queryByRole('button', { name: /unpublish/i })).not.toBeInTheDocument();
+      const buttons = within(bar).getAllByRole('button');
+      expect(buttons[buttons.length - 1]).toHaveTextContent('Delete (1)');
+      await user.click(within(bar).getByRole('button', { name: 'Clear selection' }));
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('tab', { name: /my templates/i }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select My Template' }));
+      const mine = screen.getByRole('region', { name: 'Bulk actions' });
+      expect(within(mine).getByRole('button', { name: 'Unpublish (1)' })).toBeInTheDocument();
+      expect(within(mine).queryByRole('button', { name: /^publish/i })).not.toBeInTheDocument();
+    });
+
+    it('disables the bulk actions while a bulk request runs', async () => {
+      const user = userEvent.setup();
+      (templateService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([draftTemplate]);
+      (templateService.bulkDelete as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      renderGallery();
+      await user.click(await screen.findByRole('tab', { name: /all drafts/i }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select Draft Template' }));
+      const bar = screen.getByRole('region', { name: 'Bulk actions' });
+      await user.click(within(bar).getByRole('button', { name: 'Delete (1)' }));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(within(bar).getByRole('button', { name: 'Delete (1)' })).toBeDisabled());
+      expect(within(bar).getByRole('button', { name: 'Publish (1)' })).toBeDisabled();
+      expect(within(bar).getByRole('button', { name: 'Clear selection' })).toBeDisabled();
+    });
+
     it('folds the category into a Filters dialog on a phone', async () => {
       const original = window.matchMedia;
       window.matchMedia = ((query: string) => ({

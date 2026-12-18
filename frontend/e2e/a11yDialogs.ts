@@ -471,7 +471,7 @@ export const DIALOGS: DialogState[] = [
     open: async (page) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
     },
   },
   {
@@ -487,7 +487,7 @@ export const DIALOGS: DialogState[] = [
     open: async (page, dialog) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
       await dialog.getByRole('button', { name: /^(Confirm|Delete)/ }).click();
       await expect(dialog.getByText('Forced error')).toBeVisible();
     },

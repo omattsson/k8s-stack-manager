@@ -371,11 +371,11 @@ test.describe('Accessibility: colour contrast and lists', () => {
           ready: async (p, runAxe) => {
             await p.getByRole('tab', { name: tab }).click();
             await p.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-            const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
+            const toolbar = p.getByRole('region', { name: 'Bulk actions' });
             await expect(toolbar, 'the selection toolbar did not open').toBeVisible();
-            await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });
-            for (const name of [new RegExp(`^${action} \\(`), /^Delete \(/, /^Clear Selection$/]) {
-              await hoverAndCheck(p, toolbar.getByRole('button', { name }), '[role=toolbar]', runAxe);
+            await runAxe({ selector: '[role=region][aria-label="Bulk actions"]', checked: toolbar.getByText(/\d+ selected/) });
+            for (const name of [new RegExp(`^${action} \\(`), /^Delete \(/, /^Clear selection$/]) {
+              await hoverAndCheck(p, toolbar.getByRole('button', { name }), '[role=region][aria-label="Bulk actions"]', runAxe);
             }
           },
         });
