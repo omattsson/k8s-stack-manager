@@ -491,8 +491,14 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('notifications'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await expectUnreadSignal(p);
-          await runAxe({ selector: 'main', checked: p.getByRole('button', { name: /Unread notification\s*,\s*unread/ }) });
+          // The page shows rows, not buttons: the word "Unread" and a bolder title (#825).
+          const unread = p.getByRole('row', { name: /Unread notification\s*,\s*unread/ });
+          const read = p.getByRole('row', { name: /^Read notification/ });
+          await expect(unread.getByText('Unread', { exact: true }), 'an unread row says so in a word').toBeVisible();
+          await expect(read.getByText('Unread', { exact: true }), 'a read row does not').toHaveCount(0);
+          const weight = (row: typeof read) => row.getByRole('cell').first().locator('p').first().evaluate((el) => Number(getComputedStyle(el).fontWeight));
+          expect(await weight(unread), 'an unread title is bolder than a read title').toBeGreaterThan(await weight(read));
+          await runAxe({ selector: 'main', checked: unread });
         },
       });
     });
