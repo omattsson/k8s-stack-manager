@@ -628,7 +628,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('instance cards show relative time (e.g., "2h ago")', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -638,7 +638,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('recently deployed instances show "Deployed Xh ago"', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -648,7 +648,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('relative time does not show absolute date format on cards', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -675,36 +675,36 @@ test.describe('Dashboard Keyboard Shortcuts', () => {
 
   test('"/" key focuses the search input', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // Press "/" while not focused on any input
     await page.keyboard.press('/');
 
     // Search input should be focused
-    await expect(page.getByPlaceholder('Search instances...')).toBeFocused({ timeout: 5_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeFocused({ timeout: 5_000 });
   });
 
   test('Escape clears search text when search is active', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // Type some search text
-    await page.getByPlaceholder('Search instances...').fill('webapp');
-    await expect(page.getByPlaceholder('Search instances...')).toHaveValue('webapp');
+    await page.getByPlaceholder('Search stacks...').fill('webapp');
+    await expect(page.getByPlaceholder('Search stacks...')).toHaveValue('webapp');
 
     // Click elsewhere to unfocus the search input
-    await page.getByRole('heading', { level: 1, name: 'Stack Instances' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Stacks', exact: true }).click();
 
     // Press Escape
     await page.keyboard.press('Escape');
 
     // Search should be cleared
-    await expect(page.getByPlaceholder('Search instances...')).toHaveValue('', { timeout: 5_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toHaveValue('', { timeout: 5_000 });
   });
 
   test('"/" does NOT trigger when typing in the search input', async ({ page }) => {
     await page.goto('/');
-    const searchInput = page.getByPlaceholder('Search instances...');
+    const searchInput = page.getByPlaceholder('Search stacks...');
     await expect(searchInput).toBeVisible({ timeout: 10_000 });
 
     // Focus and type in search (including "/" character)
@@ -717,7 +717,7 @@ test.describe('Dashboard Keyboard Shortcuts', () => {
 
   test('keyboard hint near search shows "/" shortcut', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // There should be a visible hint about the "/" shortcut
     await expect(page.getByText('to search')).toBeVisible({ timeout: 5_000 });

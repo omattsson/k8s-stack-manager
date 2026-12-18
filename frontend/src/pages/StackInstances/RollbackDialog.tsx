@@ -50,7 +50,7 @@ const RollbackDialog = ({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="rollback-dialog-title">
-      <DialogTitle id="rollback-dialog-title">Roll Back Instance</DialogTitle>
+      <DialogTitle id="rollback-dialog-title">Roll Back Stack</DialogTitle>
       <DialogContent>
         <FormControl sx={{ mb: 2 }}>
           <FormLabel id="rollback-target-label">Roll back to</FormLabel>

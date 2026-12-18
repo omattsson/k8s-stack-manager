@@ -175,7 +175,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     }));
     await checkPage(page, 'light', {
       path: '/',
-      heading: 'Stack Instances',
+      heading: 'Stacks',
       onSocket: (ws) => { socket = ws; },
       before: async (p) => {
         await p.route(/\/api\/v1\/stack-instances(\?.*)?$/, (route) => (
@@ -306,7 +306,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar).toBeVisible();
           // The toolbar is dark in light mode, so the primary ring does not show on it.
@@ -381,7 +381,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`tooltip of a pod health icon (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           await p.getByRole('img', { name: 'Pod health: degraded' }).hover();
@@ -397,7 +397,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`pod health: a shape and a name per state (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           const shapes = new Set<string>();

@@ -23,7 +23,7 @@ test.describe('Authentication', () => {
     await page.getByLabel('Password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL('/', { timeout: 10_000 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -62,7 +62,7 @@ test.describe('Authentication', () => {
     await page.goto('/');
     await page.reload();
     await expect(page).toHaveURL('/', { timeout: 10_000 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
   });

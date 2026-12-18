@@ -143,7 +143,7 @@ test.describe('Bulk Operations', () => {
     await mockDashboardAPIs(page);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
   });
 
@@ -157,7 +157,7 @@ test.describe('Bulk Operations', () => {
   });
 
   test('select all checkbox is visible', async ({ page }) => {
-    await expect(page.getByRole('checkbox', { name: 'Select all instances' })).toBeVisible({
+    await expect(page.getByRole('checkbox', { name: 'Select all stacks' })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -177,7 +177,7 @@ test.describe('Bulk Operations', () => {
   });
 
   test('select all checkbox selects all filtered instances', async ({ page }) => {
-    await page.getByRole('checkbox', { name: 'Select all instances' }).click();
+    await page.getByRole('checkbox', { name: 'Select all stacks' }).click();
 
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
@@ -187,7 +187,7 @@ test.describe('Bulk Operations', () => {
   // #753: the selection stays across filters, and the page says so.
   test('toolbar counts stacks that the filter hides', async ({ page }) => {
     await pickStatus(page, 'running');
-    await page.getByRole('checkbox', { name: 'Select all instances' }).click();
+    await page.getByRole('checkbox', { name: 'Select all stacks' }).click();
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(toolbar.getByText('1 selected', { exact: true })).toBeVisible({ timeout: 5_000 });
 
@@ -203,7 +203,7 @@ test.describe('Bulk Operations', () => {
   });
 
   test('header checkbox follows the visible stacks, not the counts', async ({ page }) => {
-    const header = page.getByRole('checkbox', { name: 'Select all instances' });
+    const header = page.getByRole('checkbox', { name: 'Select all stacks' });
 
     // One stack selected under `running`; `draft` also shows one stack, another one.
     await page.getByRole('checkbox', { name: /Select bulk-test-beta/ }).click();
@@ -251,14 +251,14 @@ test.describe('Bulk Operations', () => {
   });
 
   test('a filter without a match offers Clear filters', async ({ page }) => {
-    await page.getByPlaceholder('Search instances...').fill('nothing-matches-this');
+    await page.getByPlaceholder('Search stacks...').fill('nothing-matches-this');
 
     await expect(page.getByText('No stacks match these filters')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByRole('button', { name: 'Create your first instance' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create your first stack' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await expect(page.getByRole('checkbox', { name: /Select bulk-test-alpha/ })).toBeVisible();
-    await expect(page.getByPlaceholder('Search instances...')).toHaveValue('');
+    await expect(page.getByPlaceholder('Search stacks...')).toHaveValue('');
   });
 
   test('bulk action buttons are present in toolbar', async ({ page }) => {
@@ -290,7 +290,7 @@ test.describe('Bulk Operations', () => {
     await expect(dialog.getByText('Confirm Bulk Deploy')).toBeVisible({ timeout: 5_000 });
     await expect(dialog.getByText('bulk-test-alpha')).toBeVisible();
     await expect(dialog.getByText('bulk-test-beta')).toBeVisible();
-    await expect(dialog.getByText(/Deploy 2 instances/)).toBeVisible();
+    await expect(dialog.getByText(/Deploy 2 stacks/)).toBeVisible();
   });
 
   test('delete confirmation says what is removed and asks to type delete', async ({ page }) => {
@@ -350,12 +350,12 @@ test.describe('Bulk Operations', () => {
 
   test('deselect all via select-all checkbox clears toolbar', async ({ page }) => {
     // Select all
-    await page.getByRole('checkbox', { name: 'Select all instances' }).click();
+    await page.getByRole('checkbox', { name: 'Select all stacks' }).click();
     const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     // Deselect all
-    await page.getByRole('checkbox', { name: 'Select all instances' }).click();
+    await page.getByRole('checkbox', { name: 'Select all stacks' }).click();
     await expect(toolbar).not.toBeVisible({ timeout: 5_000 });
   });
 

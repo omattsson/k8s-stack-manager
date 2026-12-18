@@ -81,7 +81,7 @@ test.describe('Accessibility: phone layout', () => {
         ...dashboard(),
         phone: true,
         ready: async (p, runAxe) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar).toBeVisible();
           await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });

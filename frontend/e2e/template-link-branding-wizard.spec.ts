@@ -691,7 +691,7 @@ test.describe('Setup wizard', () => {
     }
     await expect(page.locator('.MuiStepLabel-label.Mui-completed')).toHaveCount(0);
     await expect(page.getByText('Step 1 of 3')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Register a Cluster' }).click();
     await page.waitForURL(/\/admin\/clusters$/, { timeout: 10_000 });
@@ -723,7 +723,7 @@ test.describe('Setup wizard', () => {
     await loginPageAs(page, users.devops);
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(MOCK_INSTANCE.name).first()).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: WIZARD_HEADING })).toHaveCount(0);
   });
@@ -737,7 +737,7 @@ test.describe('Setup wizard', () => {
     await expect(page.getByRole('heading', { level: 1, name: WIZARD_HEADING })).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('.MuiStepLabel-label.Mui-completed')).toHaveText(['Register a Cluster', 'Create a Template']);
     await expect(page.getByText('Step 3 of 3')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Deploy an Instance' }).click();
     await page.waitForURL(/\/templates$/, { timeout: 10_000 });
@@ -752,12 +752,12 @@ test.describe('Setup wizard', () => {
     expect(await page.evaluate(() => localStorage.getItem('setupWizardDismissed'))).toBeNull();
 
     await page.getByRole('button', { name: 'Skip setup' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: WIZARD_HEADING })).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('setupWizardDismissed'))).toBe('true');
 
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('heading', { level: 1, name: WIZARD_HEADING })).toHaveCount(0);
 
     // Without the flag, the same empty lists show the wizard again.

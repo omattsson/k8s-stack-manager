@@ -27,7 +27,7 @@ test.describe('Stack Instance Management', () => {
   });
 
   test('dashboard page loads', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -117,7 +117,7 @@ test.describe('Stack Instance Management', () => {
     // Go to dashboard — use polling with reload to handle race where list was fetched before creation
     await expect(async () => {
       await page.goto('/');
-      await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
         timeout: 10_000,
       });
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 5_000 });
@@ -177,7 +177,7 @@ test.describe('Stack Instance Management', () => {
     // Clone: the dialog suggests "<name>-copy"
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: 'Clone' }).click();
-    const cloneDialog = page.getByRole('dialog', { name: 'Clone Instance' });
+    const cloneDialog = page.getByRole('dialog', { name: 'Clone Stack' });
     await expect(cloneDialog.getByLabel('Name')).toHaveValue(`${instName}-copy`);
     await cloneDialog.getByRole('button', { name: 'Create Clone' }).click();
     // Wait for navigation to a DIFFERENT instance page (not the current one)
@@ -247,12 +247,12 @@ test.describe('Stack Instance Management', () => {
     // Use polling with page reload to handle race where instances list was fetched before creation
     await expect(async () => {
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Stack Instances', level: 1 })).toBeVisible({ timeout: 10_000 });
-      await page.getByPlaceholder('Search instances...').fill(instName);
+      await expect(page.getByRole('heading', { name: 'Stacks', level: 1, exact: true })).toBeVisible({ timeout: 10_000 });
+      await page.getByPlaceholder('Search stacks...').fill(instName);
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
 
-    await page.getByPlaceholder('Search instances...').fill('nonexistent-instance-xyz');
+    await page.getByPlaceholder('Search stacks...').fill('nonexistent-instance-xyz');
     await expect(page.getByText('No stacks match these filters')).toBeVisible({ timeout: 5_000 });
   });
 

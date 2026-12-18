@@ -107,7 +107,7 @@ async function mockInstance(
 async function openRollbackDialog(page: Page, instanceId: string) {
   await page.goto(`/stack-instances/${instanceId}`);
   await page.getByRole('button', { name: 'Rollback', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Roll Back Instance' });
+  const dialog = page.getByRole('dialog', { name: 'Roll Back Stack' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -188,7 +188,7 @@ test.describe('Rollback', () => {
     await expect(rows).toHaveCount(3);
     await rows.nth(2).click();
     await page.getByRole('button', { name: 'Roll back to this deploy' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = page.getByRole('dialog', { name: 'Roll Back Stack' });
     await expect(dialog.getByRole('radio').nth(2)).toBeChecked();
   });
 

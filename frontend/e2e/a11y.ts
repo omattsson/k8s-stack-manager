@@ -988,7 +988,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'dashboard',
     spec: {
       path: '/',
-      heading: 'Stack Instances',
+      heading: 'Stacks',
       // The page reads the status of each running instance, which needs a
       // cluster. Other specs set rows to running on the same backend.
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],

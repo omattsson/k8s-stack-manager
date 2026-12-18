@@ -335,10 +335,10 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE selection toolbar on the dashboard (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
         ready: async (p, runAxe) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar, 'the selection toolbar did not open').toBeVisible();
           await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });
@@ -352,7 +352,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE table view on the dashboard (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
         ready: async (p, runAxe) => {
           await p.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table' }).click();
@@ -479,7 +479,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE Expires in and Stops at chips, all colours (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: (p) => mockDashboardRows(p, expiryRows),
         ready: async (p, runAxe) => {
           const chips = p.locator('main .MuiChip-root').filter({ hasText: /^(Expires in|Stops at|Expired)/ });

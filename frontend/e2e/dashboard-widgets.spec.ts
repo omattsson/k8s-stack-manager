@@ -130,7 +130,7 @@ test.describe('Dashboard Widgets - Structure', () => {
 
   test('the cluster and deploy pills render on the dashboard', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
     await expect(pill(page, PILLS.clusters)).toBeVisible({ timeout: 10_000 });
@@ -164,10 +164,10 @@ test.describe('Dashboard Widgets - Structure', () => {
 
     const hasTable = await widget.locator('table').isVisible().catch(() => false);
     if (hasTable) {
-      await expect(page.getByRole('columnheader', { name: 'Instance' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Stack', exact: true })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'Action' })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'User' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'When' })).toBeVisible();
     } else {
       await expect(widget.getByText('No recent deployments.')).toBeVisible();
@@ -176,12 +176,12 @@ test.describe('Dashboard Widgets - Structure', () => {
 
   test('the summary row sits under the search bar', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
     const summary = pill(page, PILLS.deployments);
-    const searchBar = page.getByPlaceholder('Search instances...');
+    const searchBar = page.getByPlaceholder('Search stacks...');
     await expect(summary).toBeVisible({ timeout: 10_000 });
     await expect(searchBar).toBeVisible();
 
@@ -282,7 +282,7 @@ test.describe('Dashboard Widgets - Expiring Soon', () => {
 // ---------------------------------------------------------------------------
 // Failing instances widget — deploy to trigger an error state
 // ---------------------------------------------------------------------------
-test.describe('Dashboard Widgets - Failing Instances', () => {
+test.describe('Dashboard Widgets - Failing Stacks', () => {
   let token: string;
   let clusterId: string | null;
   let defId: string;
@@ -328,11 +328,11 @@ test.describe('Dashboard Widgets - Failing Instances', () => {
     }
 
     await page.goto('/');
-    const widget = page.getByRole('region', { name: 'Failing Instances' });
+    const widget = page.getByRole('region', { name: 'Failing Stacks' });
 
     await expect(async () => {
       await page.reload();
-      await openPanel(page, PILLS.failing, 'Failing Instances');
+      await openPanel(page, PILLS.failing, 'Failing Stacks');
       await expect(widget.getByText(/e2e-failing/)).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -402,10 +402,10 @@ test.describe('Dashboard Widgets - Recent Deployments', () => {
     }).toPass({ timeout: 30_000 });
 
     // Table headers
-    await expect(page.getByRole('columnheader', { name: 'Instance' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Stack', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Action' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'User' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'When' })).toBeVisible();
 
     // Instance link

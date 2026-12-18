@@ -78,7 +78,7 @@ const DashboardWidgets = ({ failing, expiring, onExtended, trailing }: Props) =>
   const pills: { key: PanelKey; label: string; region: string; color: 'error' | 'warning' | 'default'; content: ReactNode }[] = [];
   if (failing.length > 0) {
     pills.push({
-      key: 'failing', label: `${failing.length} failing`, region: 'Failing Instances', color: 'error',
+      key: 'failing', label: `${failing.length} failing`, region: 'Failing Stacks', color: 'error',
       content: <FailingInstancesWidget instances={failing} />,
     });
   }
