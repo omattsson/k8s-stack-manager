@@ -525,12 +525,12 @@ test.describe('Usage Count', () => {
 
     // Instantiate it to create a definition (increases definition_count)
     await page.goto(`/templates/${tplId}/use`);
-    await expect(page.getByRole('heading', { level: 1, name: /Use Template/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /^Use / })).toBeVisible({ timeout: 10_000 });
     const defName = uniqueName('usage-def');
-    const nameField = page.getByLabel('Definition Name');
+    const nameField = page.getByLabel('Definition name');
     await nameField.clear();
     await nameField.fill(defName);
-    await page.getByRole('button', { name: 'Create Stack Definition' }).click();
+    await page.getByRole('button', { name: 'Create definition', exact: true }).click();
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
 
     // Go to gallery and check for usage count chip
