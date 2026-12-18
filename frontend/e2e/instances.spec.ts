@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { loginAsDevops, uniqueName, createAndPublishTemplate, instantiateTemplate, API_BASE, ADMIN_PASSWORD, ensureDefaultCluster, deleteCluster } from './helpers';
+import { loginAsDevops, loginAsUser, mockListAPI, uniqueName, createAndPublishTemplate, instantiateTemplate, API_BASE, ADMIN_PASSWORD, ensureDefaultCluster, deleteCluster } from './helpers';
 
 test.describe('Stack Instance Management', () => {
   let clusterId: string | null;
@@ -27,7 +27,7 @@ test.describe('Stack Instance Management', () => {
   });
 
   test('dashboard page loads', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -62,6 +62,42 @@ test.describe('Stack Instance Management', () => {
     });
   });
 
+  test('"Create and deploy" opens the deploy preview once (#755)', async ({ page }) => {
+    const tplName = uniqueName('tpl-for-inst');
+    const templateId = await createAndPublishTemplate(page, tplName);
+    const defName = uniqueName('def-for-inst');
+    await instantiateTemplate(page, templateId, defName);
+
+    await page.goto('/stack-instances/new');
+    await page.getByLabel('Stack Definition').click();
+    await page.getByRole('option', { name: new RegExp(defName) }).click();
+    const instName = uniqueName('inst');
+    await page.getByLabel('Instance Name').fill(instName);
+    await page.getByRole('button', { name: 'Create and deploy' }).click();
+
+    const dialog = page.getByRole('dialog', { name: new RegExp(`First deploy — ${instName}`) });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await expect(page).not.toHaveURL(/deploy=1/);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a user sees the cluster limit and usage, and no unknown health chip (#755)', async ({ page }) => {
+    await loginAsUser(page);
+    // The summary shape that roles below devops get: no health_status.
+    const summary = { id: 'e2e-c1', name: 'e2e-limited', is_default: true, allow_port_forward: false, allow_exec: false, max_instances_per_user: 3 };
+    await page.route(/\/api\/v1\/clusters$/, (route) => route.fulfill({ json: [summary] }));
+    await mockListAPI(page, '/api/v1/stack-instances', [{ id: 'm1', cluster_id: 'e2e-c1' }, { id: 'm2', cluster_id: '' }]);
+    await page.goto('/stack-instances/new');
+
+    await expect(page.getByText('This cluster allows a maximum of 3 instances per user. You use 2 of 3.')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('combobox', { name: /cluster/i }).click();
+    await expect(page.getByRole('option', { name: /e2e-limited/ })).toBeVisible();
+    await expect(page.getByText('unknown', { exact: true })).toHaveCount(0);
+  });
+
   test('instance appears on dashboard after creation', async ({ page }) => {
     // Set up
     const tplName = uniqueName('tpl-dash');
@@ -81,7 +117,7 @@ test.describe('Stack Instance Management', () => {
     // Go to dashboard — use polling with reload to handle race where list was fetched before creation
     await expect(async () => {
       await page.goto('/');
-      await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
         timeout: 10_000,
       });
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 5_000 });
@@ -108,9 +144,10 @@ test.describe('Stack Instance Management', () => {
     await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByText('Namespace:')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back to Dashboard' })).toBeVisible();
+    await expect(page.getByText(/^Namespace \S/)).toBeVisible();
+    // The save bar shows only with unsaved changes (#755).
+    await expect(page.getByRole('region', { name: 'Page actions' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Stacks' })).toBeVisible();
     // Export, clone and delete are in the Actions menu.
     await page.getByRole('button', { name: 'Actions' }).click();
     const actionsMenu = page.getByRole('menu', { name: 'Actions' });
@@ -140,7 +177,7 @@ test.describe('Stack Instance Management', () => {
     // Clone: the dialog suggests "<name>-copy"
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: 'Clone' }).click();
-    const cloneDialog = page.getByRole('dialog', { name: 'Clone Instance' });
+    const cloneDialog = page.getByRole('dialog', { name: 'Clone Stack' });
     await expect(cloneDialog.getByLabel('Name')).toHaveValue(`${instName}-copy`);
     await cloneDialog.getByRole('button', { name: 'Create Clone' }).click();
     // Wait for navigation to a DIFFERENT instance page (not the current one)
@@ -180,8 +217,8 @@ test.describe('Stack Instance Management', () => {
     // Click Delete in the Actions menu
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    // Confirm dialog appears
-    await expect(page.getByText(/Are you sure you want to delete/)).toBeVisible({ timeout: 5_000 });
+    // A draft has nothing on the cluster: no typed name.
+    await expect(page.getByText('This draft has nothing on the cluster. Only the stack record and its overrides are deleted.')).toBeVisible({ timeout: 5_000 });
     // Click the confirm Delete button scoped to the dialog
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     // Redirects to dashboard
@@ -210,12 +247,12 @@ test.describe('Stack Instance Management', () => {
     // Use polling with page reload to handle race where instances list was fetched before creation
     await expect(async () => {
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Stack Instances', level: 1 })).toBeVisible({ timeout: 10_000 });
-      await page.getByPlaceholder('Search instances...').fill(instName);
+      await expect(page.getByRole('heading', { name: 'Stacks', level: 1, exact: true })).toBeVisible({ timeout: 10_000 });
+      await page.getByPlaceholder('Search stacks...').fill(instName);
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
 
-    await page.getByPlaceholder('Search instances...').fill('nonexistent-instance-xyz');
+    await page.getByPlaceholder('Search stacks...').fill('nonexistent-instance-xyz');
     await expect(page.getByText('No stacks match these filters')).toBeVisible({ timeout: 5_000 });
   });
 
@@ -241,9 +278,9 @@ test.describe('Stack Instance Management', () => {
       await expect(page.getByRole('heading', { name: instName, level: 2 })).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
 
-    // Click Details button on the card
+    // Open the stack from its name link
     const card = page.locator('.MuiCard-root', { hasText: instName });
-    await card.getByRole('button', { name: 'Details' }).click();
+    await card.getByRole('link', { name: instName, exact: true }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByRole('heading', { level: 1, name: instName })).toBeVisible({
@@ -399,24 +436,22 @@ test.describe('Stack Instance Management', () => {
     const ttlSelect = page.getByLabel('TTL (Time to Live)');
     await expect(ttlSelect).toBeVisible();
 
-    // Open the dropdown and select a TTL preset (e.g., "8 hours")
+    // A preset is saved through the save bar. A draft gets its expiry from the deploy: no restart warning.
+    const bar = page.getByRole('region', { name: 'Page actions' });
     await ttlSelect.click();
     await page.getByRole('option', { name: '8 hours', exact: true }).click();
+    await expect(bar).toContainText('Unsaved changes: TTL');
+    await expect(bar).not.toContainText('Saving restarts the expiry');
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 10_000 });
+    await expect(ttlSelect).toHaveText('8 hours');
 
-    // Wait for the API call to complete — no error should appear
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
-
-    // Change to a different preset (24 hours) to confirm it remains interactive
-    await ttlSelect.click();
-    await page.getByRole('option', { name: '24 hours', exact: true }).click();
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
-
-    // Revert to "No expiry"
+    // Back to "No expiry": no restart warning.
     await ttlSelect.click();
     await page.getByRole('option', { name: 'No expiry' }).click();
-    await page.waitForTimeout(1_000);
-    await expect(page.getByText('Failed to update TTL')).not.toBeVisible();
+    await expect(bar).toContainText('Unsaved changes: TTL');
+    await expect(bar).not.toContainText('Saving restarts the expiry');
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(bar).toHaveCount(0, { timeout: 10_000 });
   });
 });

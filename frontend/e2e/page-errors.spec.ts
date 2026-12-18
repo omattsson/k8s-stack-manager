@@ -52,7 +52,7 @@ test.describe('Page errors', () => {
     await page.waitForURL('**/templates');
     await page.goBack();
     await page.waitForURL(`**/stack-instances/${instanceId}`);
-    await page.getByRole('link', { name: 'Dashboard' }).first().click();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Stacks', exact: true }).click();
     await page.waitForURL((u) => u.pathname === '/');
     await page.waitForTimeout(1_000);
 

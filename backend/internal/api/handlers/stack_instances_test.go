@@ -370,6 +370,40 @@ func TestGetInstance(t *testing.T) {
 		assert.Equal(t, models.StackStatusDraft, resp.Status)
 	})
 
+	t.Run("says when a delete follows the clean", func(t *testing.T) {
+		t.Parallel()
+		instRepo := NewMockStackInstanceRepository()
+		inst := seedInstance(t, instRepo, "i1", "stack-a", "d1", "uid-1", models.StackStatusCleaning)
+		inst.DeleteAfterClean = true
+		require.NoError(t, instRepo.Update(context.Background(), inst))
+
+		router := setupInstanceRouter(instRepo, NewMockValueOverrideRepository(), NewMockStackDefinitionRepository(), NewMockChartConfigRepository(), NewMockStackTemplateRepository(), NewMockTemplateChartConfigRepository(), "uid-1", "alice", "user")
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodGet, "/api/v1/stack-instances/i1", nil)
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"delete_after_clean":true`)
+	})
+
+	t.Run("PUT cannot set the delete mark", func(t *testing.T) {
+		t.Parallel()
+		instRepo := NewMockStackInstanceRepository()
+		seedInstance(t, instRepo, "i1", "stack-a", "d1", "uid-1", models.StackStatusDraft)
+
+		router := setupInstanceRouter(instRepo, NewMockValueOverrideRepository(), NewMockStackDefinitionRepository(), NewMockChartConfigRepository(), NewMockStackTemplateRepository(), NewMockTemplateChartConfigRepository(), "uid-1", "alice", "user")
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodPut, "/api/v1/stack-instances/i1", strings.NewReader(`{"name":"stack-b","delete_after_clean":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		got, err := instRepo.FindByID(context.Background(), "i1")
+		require.NoError(t, err)
+		assert.Equal(t, "stack-b", got.Name)
+		assert.False(t, got.DeleteAfterClean)
+	})
+
 	t.Run("not found returns 404", func(t *testing.T) {
 		t.Parallel()
 		instRepo := NewMockStackInstanceRepository()

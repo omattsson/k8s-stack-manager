@@ -9,15 +9,17 @@ import { Link } from 'react-router-dom';
 import { timeAgo } from '../../../utils/timeAgo';
 import type { DashboardFailing } from '../../../types';
 
+type FailingItem = Pick<DashboardFailing, 'id' | 'name' | 'updated_at'> & { error_message?: string };
+
 interface Props {
-  instances: DashboardFailing[];
+  instances: FailingItem[];
 }
 
 const FailingInstancesWidget = ({ instances }: Props) => {
   if (instances.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No failing instances.
+        No failing stacks.
       </Typography>
     );
   }

@@ -309,7 +309,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - Do not send `expires_at` and `ttl_minutes` together (400). A later `ttl_minutes` replaces the stop time.
 - A deploy keeps the stop time. It is exact also for a draft. When the stop time has passed, a deploy gives 409 "The stop time has passed. Set a new stop time or a TTL."
 - The stack list and the instance page show "Stops at <time>". The TTL reaper stops the stack at that time, and the notification says "reached its stop time".
-- On the instance page, choose "Custom stop time", pick the time and click "Save stop time".
+- On the instance page, choose "Custom stop time", pick the time and click Save in the save bar.
 
 **Redeploy.** `POST /stack-instances/:id/deploy` also works for a `running` instance. It upgrades the releases with the current values. With a TTL, the expiry becomes now + `ttl_minutes`, unless the current expiry is later. A redeploy never makes the expiry earlier.
 
@@ -323,6 +323,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - A `draft` instance is deleted at once (204). `instance.deleted` (`instance_id`) goes to all clients.
 - An instance with an operation in progress (`deploying`, `stopping`, `cleaning`, `queued`, `stabilizing`) gives 409 (in bulk delete an `error` result with the same message). This check runs before the `pre-instance-delete` hook fires.
 - The start of the clean is one conditional database update. It also stores the delete (`stack_instances.delete_after_clean`, migration 57).
+  - The API returns the stored delete as the read-only field `delete_after_clean` (omitted when false). A request body cannot set it. The `deployment.status` message with status `cleaning` has `delete_after_clean: true` when the clean starts a delete. The UI then shows "Deleting…" in place of "Cleaning" (#755).
   - Of two deletes at the same time (also on two replicas), one starts the clean. The other gets 409 `Cannot delete: another operation started on the instance`.
   - The replica that finishes the clean deletes the row.
   - When the clean fails, the instance stays with the status `error` and the message `Clean failed; the stack was not deleted. <reason>`.
@@ -649,7 +650,7 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
   The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
-- Clone of a stack: the team of the source. The **Clone Instance** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
+- Clone of a stack: the team of the source. The **Clone Stack** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
   The **Create Stack Definition** form shows this team in the **Team** field. The user can change it or pick **No team**. The **Edit Stack Definition** form shows the stored team and sends `team_id` only after a change. The form hides the field when a team list does not load or no team exists.
 - Template instantiate and template clone: the team of the source template. Both accept `team_id` (`""` is no team, an unknown team gives 400).

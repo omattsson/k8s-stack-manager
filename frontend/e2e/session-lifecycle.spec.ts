@@ -408,7 +408,7 @@ test.describe('Session lifecycle', () => {
 
     for (const tab of [tabA, tabB]) {
       await expect(tab).toHaveURL(/\/templates$/);
-      await expect(tab.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({ timeout: 10_000 });
+      await expect(tab.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({ timeout: 10_000 });
     }
     // Let a late or second refresh show up before counting.
     await sleep(1_500);
@@ -657,7 +657,7 @@ test.describe('Session lifecycle', () => {
     const logoutResponse = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url() === `${API_BASE}/api/v1/auth/logout`,
     );
-    await page.getByRole('button', { name: 'Logout' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
     expect((await logoutRequest).headers()['authorization']).toBe(`Bearer ${current}`);
     expect((await logoutResponse).status()).toBe(200);
     await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });

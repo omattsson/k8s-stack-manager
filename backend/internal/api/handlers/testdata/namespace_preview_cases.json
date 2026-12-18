@@ -1,0 +1,50 @@
+[
+  {
+    "name": "short name",
+    "instance": "web",
+    "owner": "alice",
+    "namespace": "stack-web-alice"
+  },
+  {
+    "name": "63 characters fit",
+    "instance": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+    "owner": "owner12345",
+    "namespace": "stack-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn-owner12345"
+  },
+  {
+    "name": "64 characters are cut",
+    "instance": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+    "owner": "owner12345",
+    "namespace": null
+  },
+  {
+    "name": "upper-case owner is lowered",
+    "instance": "web",
+    "owner": "Alice",
+    "namespace": null
+  },
+  {
+    "name": "dot in the owner is replaced",
+    "instance": "web",
+    "owner": "a.b",
+    "namespace": null
+  },
+  {
+    "name": "at sign in the owner is replaced",
+    "instance": "web",
+    "owner": "x@y",
+    "namespace": null
+  },
+  {
+    "name": "double hyphen in the name is collapsed",
+    "instance": "a--b",
+    "owner": "alice",
+    "namespace": null
+  },
+  {
+    "name": "double hyphen in the owner is collapsed",
+    "instance": "web",
+    "owner": "bob--x",
+    "namespace": null
+  }
+]

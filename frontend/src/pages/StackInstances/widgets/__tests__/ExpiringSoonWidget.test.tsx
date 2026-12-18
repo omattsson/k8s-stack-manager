@@ -50,7 +50,7 @@ describe('ExpiringSoonWidget', () => {
 
   it('shows the empty message without instances', () => {
     renderWidget([]);
-    expect(screen.getByText('No instances expiring soon.')).toBeInTheDocument();
+    expect(screen.getByText('No stacks expiring soon.')).toBeInTheDocument();
   });
 
   it('shows Extend TTL for the owner', () => {

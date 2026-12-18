@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import Detail from '../Detail';
 import { clusterService } from '../../../api/client';
 import { BRANDING_DEFAULTS, StaticBrandingProvider } from '../../../context/BrandingContext';
@@ -59,12 +59,24 @@ vi.mock('../../../hooks/useCountdown', () => ({
 }));
 
 vi.mock('../../../components/TtlSelector', () => ({
-  default: ({ value, onChange }: { value: number; onChange: (v: number) => void }) => (
-    <div data-testid="ttl-selector">
-      <span data-testid="ttl-value">{value}</span>
-      <button data-testid="ttl-change" onClick={() => onChange(240)}>Change TTL</button>
-    </div>
-  ),
+  // Like the real selector: a preset clears the stop time first.
+  default: ({ value, onChange, stopTime, onStopTimeChange }: {
+    value: number; onChange: (v: number) => void;
+    stopTime?: string | null; onStopTimeChange?: (v: string | null | undefined) => void;
+  }) => {
+    const preset = (minutes: number) => { onStopTimeChange?.(undefined); onChange(minutes); };
+    return (
+      <div data-testid="ttl-selector">
+        <span data-testid="ttl-value">{value}</span>
+        <span data-testid="ttl-stop">{stopTime ?? ''}</span>
+        <button data-testid="ttl-change" onClick={() => preset(240)}>Change TTL</button>
+        <button data-testid="ttl-60" onClick={() => preset(60)}>TTL 60</button>
+        <button data-testid="ttl-none" onClick={() => preset(0)}>No expiry</button>
+        <button data-testid="ttl-stop-valid" onClick={() => onStopTimeChange?.(new Date(Date.now() + 3 * 3600_000).toISOString())}>Later time</button>
+        <button data-testid="ttl-stop-past" onClick={() => onStopTimeChange?.('2020-01-01T00:00:00.000Z')}>Past time</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('../../../api/client', () => ({
@@ -124,6 +136,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   const { checkYamlValues } = await import('../../../utils/yamlValidation');
   const MockYamlEditor = (props: {
     label?: string;
+    labelEnd?: React.ReactNode;
     value: string;
     readOnly?: boolean;
     onChange?: (v: string) => void;
@@ -138,7 +151,7 @@ vi.mock('../../../components/YamlEditor', async () => {
     }, [blocking]);
     return (
       <div data-testid="yaml-editor">
-        <span>{props.label}</span>
+        <span>{props.label}</span>{props.labelEnd}
         <pre>{props.value}</pre>
         {!props.readOnly && (
           <>
@@ -226,9 +239,9 @@ vi.mock('../../../components/AccessUrls', () => ({
   ),
 }));
 
-vi.mock('../../../components/StatusBadge', () => ({
-  default: ({ status }: { status: string }) => (
-    <span data-testid="status-badge">{status}</span>
+vi.mock('../../../components/StatusChip', () => ({
+  default: ({ status, deleting }: { status: string; deleting?: boolean }) => (
+    <span data-testid="status-badge" data-deleting={deleting ? 'true' : undefined}>{status}</span>
   ),
 }));
 
@@ -243,13 +256,13 @@ vi.mock('../../../components/BranchSelector', () => ({
 }));
 
 vi.mock('../../../components/ConfirmDialog', () => ({
-  default: ({ open, title, message, onConfirm, onCancel, confirmText }: {
-    open: boolean; title: string; message: string;
-    onConfirm: () => void; onCancel: () => void; confirmText: string;
+  default: ({ open, title, message, onConfirm, onCancel, confirmText, requireText }: {
+    open: boolean; title: string; message: React.ReactNode;
+    onConfirm: () => void; onCancel: () => void; confirmText: string; requireText?: string;
   }) => open ? (
-    <div data-testid="confirm-dialog" role="dialog" aria-label={title}>
+    <div data-testid="confirm-dialog" role="dialog" aria-label={title} data-require-text={requireText}>
       <div>{title}</div>
-      <div>{message}</div>
+      <div data-testid="confirm-message">{message}</div>
       <button onClick={onConfirm}>{confirmText}</button>
       <button onClick={onCancel}>Cancel</button>
     </div>
@@ -307,16 +320,21 @@ const setupMocks = (instanceOverrides: Partial<typeof mockInstance> & { cluster_
   return inst;
 };
 
-const renderDetail = () =>
+const LocationSearch = () => <span data-testid="location-search">{useLocation().search}</span>;
+
+const renderDetail = (entry = '/stack-instances/123') =>
   render(
-    <MemoryRouter initialEntries={['/stack-instances/123']}>
+    <MemoryRouter initialEntries={[entry]}>
       <NotificationProvider>
         <Routes>
-          <Route path="/stack-instances/:id" element={<Detail />} />
+          <Route path="/stack-instances/:id" element={<><Detail /><LocationSearch /></>} />
         </Routes>
       </NotificationProvider>
     </MemoryRouter>
   );
+
+/** The Save button of the save bar (#755). */
+const barSave = () => within(screen.getByRole('region', { name: 'Page actions' })).getByRole('button', { name: 'Save' });
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -401,7 +419,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const pickers = await screen.findAllByTestId('branch-selector');
     const instancePicker = pickers.find((p) => p.dataset.label === 'Branch');
@@ -419,7 +437,7 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'running' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // A message for another instance changes nothing.
@@ -458,11 +476,11 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByText(/stack-test/)).toBeInTheDocument();
     // Without owner_username the owner ID is shown.
-    expect(screen.getByText('Owner: user1')).toBeInTheDocument();
+    expect(screen.getByText('user1', { selector: 'strong' })).toBeInTheDocument();
   });
 
   it('loads the custom actions of the instance for the Actions menu', async () => {
@@ -477,15 +495,15 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Owner: owner-name')).toBeInTheDocument();
+      expect(screen.getByText('owner-name', { selector: 'strong' })).toBeInTheDocument();
     });
-    expect(screen.queryByText('Owner: user1')).not.toBeInTheDocument();
+    expect(screen.queryByText('user1', { selector: 'strong' })).not.toBeInTheDocument();
   });
 
   it('hides the Follow toggle when following is not available', async () => {
     setupMocks();
     renderDetail();
-    await screen.findByText('Test Instance');
+    await screen.findByText('Test Instance', { selector: 'h1' });
     expect(screen.queryByRole('button', { name: 'Follow stack' })).not.toBeInTheDocument();
   });
 
@@ -532,7 +550,7 @@ describe('StackInstances Detail', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(screen.getByText('Failed to load instance details')).toBeInTheDocument();
+      expect(screen.getByText('Failed to load stack details')).toBeInTheDocument();
     });
   });
 
@@ -551,28 +569,59 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
-      expect(screen.getByText(/are you sure you want to delete/i)).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
   });
 
-  it('navigates back when Back to Dashboard is clicked', async () => {
-    const user = userEvent.setup();
-    setupMocks();
-    renderDetail();
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+  describe('header (#755 section 2)', () => {
+    it('has a breadcrumb back to the stack list instead of a Back button', async () => {
+      setupMocks();
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+      expect(within(crumbs).getByRole('link', { name: 'Stacks' })).toHaveAttribute('href', '/');
+      expect(within(crumbs).getByText('Test Instance')).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByRole('button', { name: 'Back to Dashboard' })).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /back to dashboard/i }));
-    expect(mockNavigate).toHaveBeenCalledWith('/');
+    it('names the cluster and links the definition', async () => {
+      setupMocks({ cluster_name: 'dev-west', definition_name: 'Web App' } as Partial<typeof mockInstance>);
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      expect(screen.getByText('dev-west', { selector: 'strong' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Web App' })).toHaveAttribute('href', '/stack-definitions/def1/edit');
+    });
+
+    it('leaves out the cluster and the definition when the names are missing', async () => {
+      setupMocks();
+      renderDetail();
+      await screen.findByText('Test Instance', { selector: 'h1' });
+      expect(screen.queryByText(/^Cluster\b/, { selector: 'span' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Definition\b/, { selector: 'span' })).not.toBeInTheDocument();
+    });
+
+    it('orders the cards: Access URLs, Settings, Resource quota, Cluster Resources', async () => {
+      const k8sStatus = { namespace: 'stack-test', pods: [], services: [], ingresses: [{ url: 'https://a.example' }] };
+      setupMocks({ status: 'running' }, { k8sStatus });
+      renderDetail();
+      const access = await screen.findByTestId('access-urls');
+      const settings = screen.getByRole('region', { name: 'Settings' });
+      const cluster = await screen.findByRole('region', { name: 'Cluster Resources' });
+      expect(within(settings).getByTestId('branch-selector')).toHaveAttribute('data-label', 'Branch');
+      expect(within(settings).getByTestId('ttl-selector')).toBeInTheDocument();
+      expect(within(cluster).getByTestId('pod-status-display')).toBeInTheDocument();
+      const order = [access, settings, screen.getByTestId('instance-quota-section'), cluster];
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(settings.contains(access)).toBe(false);
+    });
   });
 
   it('shows Deploy button for draft instance', async () => {
@@ -580,7 +629,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /deploy/i })).toBeInTheDocument();
   });
@@ -590,7 +639,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: /^stop$/i })).not.toBeInTheDocument();
   });
@@ -600,7 +649,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /stop/i })).toBeInTheDocument();
   });
@@ -610,7 +659,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Redeploy' })).toBeInTheDocument();
@@ -621,7 +670,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /deploy/i })).toBeInTheDocument();
   });
@@ -631,7 +680,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Redeploy' })).toBeInTheDocument();
   });
@@ -648,7 +697,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click Deploy to open preview dialog
@@ -674,13 +723,13 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
 
     // Confirm in the stop dialog
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     expect(instanceService.stop).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
 
@@ -696,16 +745,16 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     expect(within(dialog).getByText(/namespace stays/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /cancel/i }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /stop instance/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: /stop stack/i })).not.toBeInTheDocument();
     });
     expect(instanceService.stop).not.toHaveBeenCalled();
   });
@@ -718,7 +767,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click Deploy to open preview dialog
@@ -741,15 +790,15 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+    const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
     await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to stop instance')).toBeInTheDocument();
+      expect(screen.getByText('Failed to stop stack')).toBeInTheDocument();
     });
   });
 
@@ -763,7 +812,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -778,7 +827,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/Deployment History/)).not.toBeInTheDocument();
@@ -791,7 +840,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -806,7 +855,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText('Cluster Resources')).not.toBeInTheDocument();
@@ -818,7 +867,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -832,7 +881,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Status Lifecycle')).toBeInTheDocument();
@@ -842,16 +891,40 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('running')).toBeInTheDocument();
   });
 
+  it.each(['draft', 'running'])('shows no lifecycle for a %s instance (#755)', async (status) => {
+    setupMocks({ status }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.queryByText('Status Lifecycle')).not.toBeInTheDocument();
+    expect(screen.queryByText('stabilizing')).not.toBeInTheDocument();
+  });
+
+  it('shows the lifecycle stepper for a stabilizing instance', async () => {
+    setupMocks({ status: 'stabilizing' }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.getByText('Status Lifecycle')).toBeInTheDocument();
+    expect(screen.getByText('draft')).toBeInTheDocument();
+  });
+
+  it('shows a queued instance as in progress', async () => {
+    setupMocks({ status: 'queued' }, { deployLogReject: true });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Stack is queued');
+    expect(screen.queryByText('draft')).not.toBeInTheDocument();
+  });
+
   it('shows error alert in lifecycle for error status', async () => {
     setupMocks({ status: 'error' }, { deployLogReject: true });
 
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is error')).toBeInTheDocument();
+    expect(screen.getByText('Stack is error')).toBeInTheDocument();
   });
 
   it('shows warning alert in lifecycle for stopping status', async () => {
@@ -860,10 +933,10 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is stopping')).toBeInTheDocument();
+    expect(screen.getByText('Stack is stopping')).toBeInTheDocument();
   });
 
   it('shows disabled Stopping button for stopping instance', async () => {
@@ -872,7 +945,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const btn = screen.getByRole('button', { name: /stopping/i });
@@ -886,7 +959,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -900,10 +973,10 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is stopped')).toBeInTheDocument();
+    expect(screen.getByText('Stack is stopped')).toBeInTheDocument();
   });
 
   it('shows Clean namespace in the Actions menu for running instance', async () => {
@@ -911,7 +984,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
@@ -922,7 +995,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
@@ -933,7 +1006,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
@@ -946,7 +1019,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -968,7 +1041,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -992,7 +1065,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1013,11 +1086,23 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const btn = screen.getByRole('button', { name: /cleaning/i });
     expect(btn).toBeDisabled();
+  });
+
+  it('shows Deleting when a status message starts the clean of a delete (#755)', async () => {
+    setupMocks({ status: 'running' });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    act(() => {
+      wsState.handler?.({ type: 'deployment.status', payload: { instance_id: '123', status: 'cleaning', log_id: 'c1', delete_after_clean: true } });
+    });
+    expect(await screen.findByRole('button', { name: 'Deleting...' })).toBeDisabled();
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-deleting', 'true');
+    expect(screen.getByText('Stack is deleting')).toBeInTheDocument();
   });
 
   it('shows warning alert in lifecycle for cleaning status', async () => {
@@ -1025,10 +1110,10 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is cleaning')).toBeInTheDocument();
+    expect(screen.getByText('Stack is cleaning')).toBeInTheDocument();
   });
 
   it('shows Clean namespace in the Actions menu for stopped instance', async () => {
@@ -1036,22 +1121,22 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     const menu = await openActionsMenu(userEvent.setup());
     expect(within(menu).getByRole('menuitem', { name: 'Clean namespace' })).toBeInTheDocument();
   });
 
-  it('shows "Using instance branch" chip when no branch override exists', async () => {
+  it('shows "Using stack branch" chip when no branch override exists', async () => {
     setupMocks({ status: 'draft' }, { deployLogReject: true });
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Using instance branch')).toBeInTheDocument();
+      expect(screen.getByText('Using stack branch')).toBeInTheDocument();
     });
   });
 
@@ -1065,7 +1150,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -1078,7 +1163,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(branchOverrideService.list).toHaveBeenCalledWith('123');
@@ -1108,9 +1193,9 @@ describe('StackInstances Detail', () => {
 
     const accessUrls = await screen.findByTestId('access-urls');
     const heading = screen.getByText('Cluster Resources');
-    const lifecycle = screen.getByText('Status Lifecycle');
+    const header = screen.getByText('Test Instance', { selector: 'h1' });
     const pods = screen.getByTestId('pod-status-display');
-    expect(lifecycle.compareDocumentPosition(accessUrls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header.compareDocumentPosition(accessUrls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(accessUrls.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(accessUrls.compareDocumentPosition(pods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -1266,7 +1351,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByTestId('access-urls')).not.toBeInTheDocument();
@@ -1277,7 +1362,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByTestId('access-urls')).not.toBeInTheDocument();
@@ -1294,7 +1379,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText(/Expires in 3h 42m/)).toBeInTheDocument();
@@ -1311,7 +1396,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: /extend/i })).toBeInTheDocument();
@@ -1331,7 +1416,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /extend/i }));
@@ -1377,7 +1462,7 @@ describe('StackInstances Detail', () => {
     });
     expect(await screen.findByText(/^Extended by 4 h\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unfollow stack' })).toHaveTextContent('Following (2)');
-    expect(screen.getByText('Owner: owner-name')).toBeInTheDocument();
+    expect(screen.getByText('owner-name', { selector: 'strong' })).toBeInTheDocument();
   });
 
   it('clears the values drift warning when the extend response has no values_drift', async () => {
@@ -1413,7 +1498,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Expired')).toBeInTheDocument();
@@ -1430,7 +1515,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/Expires in/)).not.toBeInTheDocument();
@@ -1442,14 +1527,14 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     expect(screen.getByTestId('ttl-selector')).toBeInTheDocument();
     expect(screen.getByTestId('ttl-value')).toHaveTextContent('240');
   });
 
-  it('sets the TTL through update when TTL is changed', async () => {
+  it('sets the TTL through update when TTL is changed and saved', async () => {
     const user = userEvent.setup();
     (useCountdown as unknown as MockFn).mockReturnValue(null);
     const inst = setupMocks({ status: 'draft', ttl_minutes: 0 }, { deployLogReject: true });
@@ -1458,10 +1543,11 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('ttl-change'));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.update).toHaveBeenCalledWith('123', { ttl_minutes: 240 });
@@ -1476,18 +1562,18 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     // Click the confirm button inside the dialog
     const dialog = within(screen.getByTestId('confirm-dialog'));
-    await user.click(dialog.getByRole('button', { name: /^delete$/i }));
+    await user.click(dialog.getByRole('button', { name: 'Delete stack and namespace' }));
 
     await waitFor(() => {
       expect(instanceService.delete).toHaveBeenCalledWith('123');
@@ -1502,19 +1588,19 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     const dialog = within(screen.getByTestId('confirm-dialog'));
-    await user.click(dialog.getByRole('button', { name: /^delete$/i }));
+    await user.click(dialog.getByRole('button', { name: 'Delete stack and namespace' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to delete instance')).toBeInTheDocument();
+      expect(screen.getByText('Failed to delete stack')).toBeInTheDocument();
     });
   });
 
@@ -1523,11 +1609,11 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'draft', ttl_minutes: 240 }, { deployLogReject: true });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     expect(within(dialog).getByRole('textbox', { name: /name/i })).toHaveValue('test-instance-copy');
     expect(within(dialog).getByRole('textbox', { name: /branch/i })).toHaveValue('main');
     expect(within(dialog).getByTestId('ttl-value')).toHaveTextContent('240');
@@ -1539,11 +1625,11 @@ describe('StackInstances Detail', () => {
     setupMocks({ status: 'draft' }, { deployLogReject: true });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     const nameInput = within(dialog).getByRole('textbox', { name: /name/i });
 
     await user.clear(nameInput);
@@ -1567,11 +1653,11 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockResolvedValue({ id: 'cloned-123' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     const nameInput = within(dialog).getByRole('textbox', { name: /name/i });
     await user.clear(nameInput);
     await user.type(nameInput, 'my-copy');
@@ -1592,11 +1678,11 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockResolvedValue({ id: 'cloned-123' });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Create Clone' }));
 
     await waitFor(() => {
@@ -1610,11 +1696,11 @@ describe('StackInstances Detail', () => {
     (instanceService.clone as MockFn).mockRejectedValue({ response: { status: 400, data: { error: 'invalid name' } } });
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clone');
-    const dialog = await screen.findByRole('dialog', { name: 'Clone Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Create Clone' }));
 
     expect(await within(dialog).findByText(/invalid name/)).toBeInTheDocument();
@@ -1630,7 +1716,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1652,7 +1738,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1672,7 +1758,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1697,7 +1783,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, /export values/i);
@@ -1708,44 +1794,31 @@ describe('StackInstances Detail', () => {
     });
   });
 
-  it('saves branch changes when Save Changes is clicked', async () => {
+  it('saves a branch change with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks({ branch: 'main' });
-    (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'develop' });
+    (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'feature/new-branch' });
     renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
-    });
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(barSave());
 
-    // Click Save Changes (there may be no actual branch change in this test since
-    // the branch selector is mocked, but we still exercise the handler)
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => {
-      // Save should complete without error - the handler checks if branch changed
-      expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(instanceService.update).toHaveBeenCalledWith('123', { branch: 'feature/new-branch' }));
   });
 
   it('shows error when save fails', async () => {
     const user = userEvent.setup();
-    setupMocks({ branch: 'old-branch' });
+    setupMocks({ branch: 'main' });
     (instanceService.update as MockFn).mockRejectedValue(new Error('Server error'));
     renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
-    });
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(barSave());
 
-    // We need to trigger a branch change for the save to actually call update.
-    // Since BranchSelector is mocked as readOnly, we directly test the save button
-    // which will try to save overrides even without branch change.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    // If no changes, no API call and no error
-    // To trigger actual save failure, we'd need to modify the branch input
-    // But the handler still runs through the save path
+    expect(await screen.findByText(/Failed to save changes/)).toBeInTheDocument();
+    expect(barSave()).toBeInTheDocument();
   });
 
   it('confirms clean dialog and calls instanceService.clean', async () => {
@@ -1759,7 +1832,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1789,7 +1862,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     await waitFor(() => expect(historyCalls()).toHaveLength(1));
     expect(screen.queryByTestId('deployment-history')).not.toBeInTheDocument();
@@ -1820,11 +1893,11 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /stop/i }));
-    await user.click(within(await screen.findByRole('dialog', { name: /stop instance/i })).getByRole('button', { name: /^stop$/i }));
+    await user.click(within(await screen.findByRole('dialog', { name: /stop stack/i })).getByRole('button', { name: /^stop$/i }));
 
     await waitFor(() => {
       expect(instanceService.stop).toHaveBeenCalledWith('123');
@@ -1839,7 +1912,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Click the Extend button (shown next to countdown) and pick an option
@@ -1859,13 +1932,14 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('ttl-change'));
+    await user.click(barSave());
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to update TTL')).toBeInTheDocument();
+      expect(screen.getByText('Failed to save changes')).toBeInTheDocument();
     });
   });
 
@@ -1874,10 +1948,10 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Instance is error')).toBeInTheDocument();
+    expect(screen.getByText('Stack is error')).toBeInTheDocument();
   });
 
   it('shows overrides in YAML editor when they exist', async () => {
@@ -1888,7 +1962,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // Check that the YAML editor shows the override value
@@ -1903,13 +1977,13 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Delete');
 
     await waitFor(() => {
-      expect(screen.getByText('Delete Instance')).toBeInTheDocument();
+      expect(screen.getByText('Delete Test Instance?')).toBeInTheDocument();
     });
 
     // Click Cancel button in the dialog
@@ -1917,7 +1991,7 @@ describe('StackInstances Detail', () => {
     await user.click(dialog.getByRole('button', { name: /^cancel$/i }));
 
     await waitFor(() => {
-      expect(screen.queryByText('Delete Instance')).not.toBeInTheDocument();
+      expect(screen.queryByText('Delete Test Instance?')).not.toBeInTheDocument();
     });
     expect(instanceService.delete).not.toHaveBeenCalled();
   });
@@ -1928,7 +2002,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await clickMenuAction(user, 'Clean namespace');
@@ -1971,7 +2045,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('replicaCount: 1')).toBeInTheDocument();
   });
 
-  it('saves a chart branch override only with Save Changes', async () => {
+  it('saves a chart branch override only with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks();
     (branchOverrideService.set as MockFn).mockResolvedValue({});
@@ -1989,7 +2063,7 @@ describe('StackInstances Detail', () => {
     expect(branchOverrideService.set).not.toHaveBeenCalled();
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(true);
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(branchOverrideService.set).toHaveBeenCalledWith('123', 'chart1', 'feature/new-branch');
@@ -2000,15 +2074,12 @@ describe('StackInstances Detail', () => {
       expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
     });
 
-    // A second save sends nothing.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(screen.getAllByText('Changes saved successfully').length).toBeGreaterThan(0);
-    });
+    // Nothing is left to save.
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(branchOverrideService.set).toHaveBeenCalledTimes(1);
   });
 
-  it('removes a branch override with Save Changes after a reset to the instance branch', async () => {
+  it('removes a branch override with Save after a reset to the instance branch', async () => {
     const user = userEvent.setup();
     setupMocks({}, { branchOverrides: [{ chart_config_id: 'chart1', branch: 'old-branch' }] });
     (branchOverrideService.delete as MockFn).mockResolvedValue(undefined);
@@ -2022,10 +2093,10 @@ describe('StackInstances Detail', () => {
     const clearBtns = screen.getAllByText('clear-branch');
     await user.click(clearBtns[1]);
 
-    expect(screen.getByText('Using instance branch')).toBeInTheDocument();
+    expect(screen.getByText('Using stack branch')).toBeInTheDocument();
     expect(branchOverrideService.delete).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(branchOverrideService.delete).toHaveBeenCalledWith('123', 'chart1');
@@ -2045,11 +2116,7 @@ describe('StackInstances Detail', () => {
     await user.click(screen.getAllByText('change-branch')[1]);
     await user.click(screen.getAllByText('clear-branch')[1]);
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
-
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(branchOverrideService.set).not.toHaveBeenCalled();
     expect(branchOverrideService.delete).not.toHaveBeenCalled();
   });
@@ -2065,7 +2132,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getAllByText('change-branch')[1]);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText(/Failed to save changes/)).toBeInTheDocument();
@@ -2080,12 +2147,12 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(true);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
@@ -2093,7 +2160,7 @@ describe('StackInstances Detail', () => {
     expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
   });
 
-  it('saves override values when Save Changes is clicked with edited overrides', async () => {
+  it('saves edited override values with Save in the bar', async () => {
     const user = userEvent.setup();
     setupMocks();
     (instanceService.setOverride as MockFn).mockResolvedValue({});
@@ -2101,17 +2168,16 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
-    // The save button should exist
-    const saveButton = screen.getByRole('button', { name: /save changes/i });
-    await user.click(saveButton);
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(barSave());
 
-    // Save should complete without error (no overrides to save, no branch change)
     await waitFor(() => {
-      expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
+      expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
+    expect(instanceService.update).not.toHaveBeenCalled();
   });
 
   it('deletes an existing override when its editor is cleared and saved', async () => {
@@ -2128,7 +2194,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.deleteOverride).toHaveBeenCalledWith('123', 'chart1');
@@ -2138,11 +2204,9 @@ describe('StackInstances Detail', () => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
     });
 
-    // A second save does not send the DELETE again.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => {
-      expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
-    });
+    // Nothing is left to save, so the DELETE is not sent again.
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
   });
 
   it('does not send DELETE or PUT for an empty override that never existed', async () => {
@@ -2151,15 +2215,12 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
     expect(instanceService.deleteOverride).not.toHaveBeenCalled();
     expect(instanceService.setOverride).not.toHaveBeenCalled();
   });
@@ -2171,16 +2232,51 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
     expect(instanceService.deleteOverride).not.toHaveBeenCalled();
+  });
+
+  describe('chart tab in the URL (#755)', () => {
+    const twoCharts = () => {
+      setupMocks();
+      (definitionService.get as MockFn).mockResolvedValue({
+        ...mockDefinition,
+        charts: [
+          mockDefinition.charts[0],
+          { ...mockDefinition.charts[0], id: 'chart2', chart_name: 'backend', deploy_order: 2 },
+        ],
+      });
+    };
+
+    it('opens the chart that ?chart= names', async () => {
+      twoCharts();
+      renderDetail('/stack-instances/123?chart=backend');
+      expect(await screen.findByRole('tab', { name: 'backend' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'frontend' })).toHaveAttribute('aria-selected', 'false');
+    });
+
+    it('opens the first chart when ?chart= names no chart', async () => {
+      twoCharts();
+      renderDetail('/stack-instances/123?chart=gone');
+      expect(await screen.findByRole('tab', { name: 'frontend' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('puts the picked chart in the URL', async () => {
+      const user = userEvent.setup();
+      twoCharts();
+      renderDetail();
+      await user.click(await screen.findByRole('tab', { name: 'backend' }));
+      expect(screen.getByRole('tab', { name: 'backend' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('location-search')).toHaveTextContent('?chart=backend');
+    });
   });
 
   it('does not repeat a successful DELETE when a later PUT fails', async () => {
@@ -2211,14 +2307,14 @@ describe('StackInstances Detail', () => {
     const editButtons = screen.getAllByRole('button', { name: 'edit Your Overrides', hidden: true });
     await user.click(clearButtons[0]);
     await user.click(editButtons[1]);
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Failed to save changes (HTTP 500: Internal server error)')).toBeInTheDocument();
     });
     expect(instanceService.deleteOverride).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledTimes(2);
@@ -2237,11 +2333,11 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' });
     });
@@ -2256,7 +2352,7 @@ describe('StackInstances Detail', () => {
     expect(screen.getByText('replicaCount: 7')).toBeInTheDocument();
 
     // The newer edit is still unsaved, so the next save sends it.
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
     await waitFor(() => {
       expect(instanceService.setOverride).toHaveBeenLastCalledWith('123', 'chart1', { values: 'replicaCount: 7' });
     });
@@ -2279,7 +2375,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Changes saved successfully')).toBeInTheDocument();
@@ -2303,7 +2399,7 @@ describe('StackInstances Detail', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await user.click(barSave());
 
     await waitFor(() => {
       expect(screen.getByText('Failed to save changes (HTTP 403: Access denied)')).toBeInTheDocument();
@@ -2317,7 +2413,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     // TtlSelector is mocked — call its onChange callback directly via mock
@@ -2331,7 +2427,7 @@ describe('StackInstances Detail', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
 
     const cleaningButton = screen.getByRole('button', { name: /cleaning/i });
@@ -2357,12 +2453,13 @@ describe('StackInstances Detail', () => {
     const flows: { name: string; status: string; fallback: string; mock: () => MockFn; act: (user: User) => Promise<void> }[] = [
       {
         name: 'delete',
-        status: 'deploying',
-        fallback: 'Failed to delete instance',
+        // A 409 still comes when an operation starts after the page loaded.
+        status: 'running',
+        fallback: 'Failed to delete stack',
         mock: () => instanceService.delete as MockFn,
         act: async (user) => {
           await clickMenuAction(user, 'Delete');
-          await user.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: /^delete$/i }));
+          await user.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: 'Delete stack and namespace' }));
         },
       },
       {
@@ -2378,11 +2475,11 @@ describe('StackInstances Detail', () => {
       {
         name: 'stop',
         status: 'running',
-        fallback: 'Failed to stop instance',
+        fallback: 'Failed to stop stack',
         mock: () => instanceService.stop as MockFn,
         act: async (user) => {
           await user.click(screen.getByRole('button', { name: /stop/i }));
-          const dialog = await screen.findByRole('dialog', { name: /stop instance/i });
+          const dialog = await screen.findByRole('dialog', { name: /stop stack/i });
           await user.click(within(dialog).getByRole('button', { name: /^stop$/i }));
         },
       },
@@ -2400,10 +2497,11 @@ describe('StackInstances Detail', () => {
       {
         name: 'TTL',
         status: 'draft',
-        fallback: 'Failed to update TTL',
+        fallback: 'Failed to save changes',
         mock: () => instanceService.update as MockFn,
         act: async (user) => {
           await user.click(screen.getByTestId('ttl-change'));
+          await user.click(barSave());
         },
       },
     ];
@@ -2413,7 +2511,7 @@ describe('StackInstances Detail', () => {
       setupMocks({ status, ttl_minutes: 60 }, { deployLogReject: true });
       mock().mockRejectedValue({ response: { status: 409, data: { error: 'The stop time has passed. Set a new stop time or a TTL.' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await act(user);
 
@@ -2425,7 +2523,7 @@ describe('StackInstances Detail', () => {
       setupMocks({ status, ttl_minutes: 60 }, { deployLogReject: true });
       mock().mockRejectedValue({ response: { status: 500, data: { error: 'dial tcp 10.0.0.1:3306: connect: refused' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await act(user);
 
@@ -2442,13 +2540,13 @@ describe('StackInstances Detail', () => {
         { ...mockDefinition.charts[0], id: 'chart2', chart_name: 'backend', deploy_order: 2 },
       ],
     };
-    const saveButton = () => screen.getByRole('button', { name: /save changes/i });
+    const saveButton = () => barSave();
 
     it('blocks the save and names the chart while a value is invalid', async () => {
       const user = userEvent.setup();
       setupMocks();
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
 
@@ -2462,7 +2560,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (definitionService.get as MockFn).mockResolvedValue(twoCharts);
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       const buttons = screen.getAllByRole('button', { name: 'invalid Your Overrides', hidden: true });
       await user.click(buttons[0]);
@@ -2476,7 +2574,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (instanceService.setOverride as MockFn).mockResolvedValue({});
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       expect(saveButton()).toBeDisabled();
@@ -2495,7 +2593,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       (instanceService.setOverride as MockFn).mockRejectedValue({ response: { status: 400, data: { error: 'Invalid YAML: mapping key "a" already defined at line 1' } } });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'duplicate Your Overrides' }));
       expect(saveButton()).toBeEnabled();
@@ -2516,12 +2614,8 @@ describe('StackInstances Detail', () => {
 
       expect(await screen.findByText(stored)).toBeInTheDocument();
       expect(screen.queryByTestId('invalid-override-message')).not.toBeInTheDocument();
-      expect(saveButton()).toBeEnabled();
-
-      // Save without a change: the stored value is not sent.
-      await user.click(saveButton());
-      await waitFor(() => expect(saveButton()).toBeEnabled());
-      expect(instanceService.setOverride).not.toHaveBeenCalled();
+      // The stored value alone is not a change.
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
 
       // Another invalid edit blocks; the fix saves.
       await user.click(screen.getByRole('button', { name: 'invalid again Your Overrides' }));
@@ -2539,7 +2633,7 @@ describe('StackInstances Detail', () => {
       setupMocks();
       vi.mocked(instanceService.setOverride).mockRejectedValueOnce(new Error('network'));
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
       await waitFor(() => expect(saveButton()).toBeEnabled());
@@ -2548,7 +2642,7 @@ describe('StackInstances Detail', () => {
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
-      await user.click(await screen.findByRole('button', { name: 'Save and deploy' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save and deploy' }));
 
       expect(await screen.findByTestId('save-refused-message')).toBeInTheDocument();
       expect(screen.queryByText('Failed to save changes')).not.toBeInTheDocument();
@@ -2558,7 +2652,7 @@ describe('StackInstances Detail', () => {
       const user = userEvent.setup();
       setupMocks();
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -2578,16 +2672,16 @@ describe('StackInstances Detail', () => {
     it('shows a plain note for stopped, not an alert', async () => {
       setupMocks({ status: 'stopped' }, { deployLogReject: true });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
-      expect(screen.getByTestId('instance-stopped-note')).toHaveTextContent('Instance is stopped');
+      expect(screen.getByTestId('instance-stopped-note')).toHaveTextContent('Stack is stopped');
       expect(screen.getByTestId('instance-stopped-note').closest('.MuiAlert-root')).toBeNull();
     });
 
     it('keeps the Expired chip of an expired stack', async () => {
       setupMocks({ status: 'stopped', error_message: 'Expired (TTL)' }, { deployLogReject: true });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
       expect(screen.getByText('Expired').closest('.MuiChip-root')).toHaveClass('MuiChip-colorError');
       expect(screen.getByTestId('instance-stopped-note')).toBeInTheDocument();
@@ -2596,9 +2690,9 @@ describe('StackInstances Detail', () => {
     it.each(['stopping', 'cleaning'])('shows %s as in progress', async (status) => {
       setupMocks({ status });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
-      const alert = screen.getByText(`Instance is ${status}`).closest('.MuiAlert-root');
+      const alert = screen.getByText(`Stack is ${status}`).closest('.MuiAlert-root');
       expect(alert).toHaveClass('MuiAlert-colorInfo');
       // The text names the state, so the spinner is hidden from a screen reader.
       expect(within(alert as HTMLElement).getByRole('progressbar', { hidden: true })).toHaveAttribute('aria-hidden', 'true');
@@ -2610,9 +2704,9 @@ describe('StackInstances Detail', () => {
     ])('keeps the alert for %s', async (status, colorClass) => {
       setupMocks({ status });
       renderDetail();
-      await screen.findByText('Test Instance');
+      await screen.findByText('Test Instance', { selector: 'h1' });
 
-      expect(screen.getByText(`Instance is ${status}`, { exact: false }).closest('.MuiAlert-root')).toHaveClass(colorClass);
+      expect(screen.getByText(`Stack is ${status}`, { exact: false }).closest('.MuiAlert-root')).toHaveClass(colorClass);
     });
   });
 });
@@ -2629,10 +2723,10 @@ describe('StackInstances Detail permissions', () => {
 
   const expectModifyControls = async () => {
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'edit Your Overrides' })).toBeInTheDocument();
     expect(screen.getByText('Your Overrides')).toBeInTheDocument();
     expect(screen.queryByText(/Overrides are visible to the owner/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Read-only: you are not the owner/)).not.toBeInTheDocument();
@@ -2669,13 +2763,13 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.getByText('Read-only: you are not the owner of this stack.')).toBeInTheDocument();
-    for (const name of ['Deploy', 'Stop', 'Save Changes', 'Extend']) {
+    for (const name of ['Deploy', 'Stop', 'Extend']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: 'Back to Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
     expect(screen.getByTestId('status-badge')).toHaveTextContent('running');
     expect(screen.getByText('Overrides are visible to the owner, admins and devops users.')).toBeInTheDocument();
     expect(screen.queryByText('Your Overrides')).not.toBeInTheDocument();
@@ -2729,7 +2823,7 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument();
   });
@@ -2740,13 +2834,13 @@ describe('StackInstances Detail permissions', () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
     expect(instanceService.getOverrides).not.toHaveBeenCalled();
     expect(branchOverrideService.list).not.toHaveBeenCalled();
     expect(instanceService.getDeployLogPage).toHaveBeenCalledWith('123', { limit: 10, action: undefined, status: undefined });
     expect(instanceService.getPods).toHaveBeenCalledWith('123', { execHints: true });
-    expect(screen.queryByText('Failed to load instance details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Failed to load stack details')).not.toBeInTheDocument();
   });
 
   it('keeps pods, access URLs and deployment history visible for another user', async () => {
@@ -2800,7 +2894,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
 
   const waitForPage = async () => {
     await waitFor(() => {
-      expect(screen.getByText('Test Instance')).toBeInTheDocument();
+      expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
     });
   };
 
@@ -2842,23 +2936,12 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await user.click(barSave());
 
     const hint = await screen.findByText('Saved. Redeploy to apply.');
     const alert = hint.closest('[role="alert"]') as HTMLElement;
     await user.click(within(alert).getByRole('button', { name: 'Redeploy' }));
     expect(screen.getByTestId('deploy-preview-dialog')).toBeInTheDocument();
-  });
-
-  it('does not show the redeploy hint after a save without changes', async () => {
-    const user = userEvent.setup();
-    setupMocks({ status: 'running' });
-    renderDetail();
-    await waitForPage();
-
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(screen.getByText('Changes saved successfully')).toBeInTheDocument());
-    expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
   });
 
   it('does not show the redeploy hint for a draft instance', async () => {
@@ -2869,7 +2952,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await user.click(barSave());
     await waitFor(() => expect(screen.getByText('Changes saved successfully')).toBeInTheDocument());
     expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
   });
@@ -2906,7 +2989,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     const radios = within(dialog).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     // The current deploy (d3) cannot be selected; the previous one (d2) is the default.
@@ -2926,7 +3009,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByText(/restores the stored values of that deploy, not its images/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Pre-deploy checks do not run for a rollback\. Pre-rollback hooks run\./)).toBeInTheDocument();
   });
@@ -2943,7 +3026,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     const getCalls = (instanceService.get as MockFn).mock.calls.length;
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
     expect(await screen.findByText(
@@ -2964,7 +3047,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
     await screen.findByText('Rollback started. Follow the deployment log.');
 
@@ -3078,7 +3161,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     renderDetail();
     await waitForPage();
 
-    expect(await screen.findByText('Instance is error', { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText('Stack is error', { exact: false })).toBeInTheDocument();
     expect(screen.getByTestId('instance-error-message')).toHaveTextContent(reason);
   });
 
@@ -3108,7 +3191,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('radio', { name: timeOf(8) }));
     expect(within(dialog).getByText(`Roll back "Test Instance" to the deploy of ${timeOf(8)}?`)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
@@ -3124,7 +3207,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
     expect(await screen.findByText(/target is not a successful deploy/)).toBeInTheDocument();
@@ -3143,7 +3226,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     expect(screen.queryByRole('button', { name: 'Roll back to failed' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Roll back to d1' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
 
@@ -3183,10 +3266,36 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
     expect(screen.queryByText('Saved. Redeploy to apply.')).not.toBeInTheDocument();
     (useCountdown as unknown as MockFn).mockReturnValue(null);
   });
+  describe('?deploy=1 from the create form (#755)', () => {
+    it('opens the deploy preview for a draft stack and removes the parameter', async () => {
+      setupMocks({ status: 'draft' });
+      renderDetail('/stack-instances/123?deploy=1');
+      expect(await screen.findByTestId('deploy-preview-dialog')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
+    });
+
+    it('does not open the preview for a user who cannot deploy', async () => {
+      authState.user = { id: 'other', username: 'bob', role: 'user', display_name: 'Bob' };
+      setupMocks({ status: 'draft' });
+      renderDetail('/stack-instances/123?deploy=1');
+      await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+    });
+
+    it('does not open the preview for a running stack', async () => {
+      setupMocks({ status: 'running' });
+      renderDetail('/stack-instances/123?deploy=1');
+      await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('location-search')).toBeEmptyDOMElement());
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+    });
+  });
+
   describe('deploy with unsaved changes', () => {
     const editAndClickRedeploy = async (user: ReturnType<typeof userEvent.setup>) => {
       await waitFor(() => {
-        expect(screen.getByText('Test Instance')).toBeInTheDocument();
+        expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
       });
       await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -3197,7 +3306,7 @@ describe('StackInstances Detail redeploy, rollback and drift', () => {
       setupMocks();
       renderDetail();
       await waitFor(() => {
-        expect(screen.getByText('Test Instance')).toBeInTheDocument();
+        expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument();
       });
 
       await user.click(screen.getByRole('button', { name: 'Redeploy' }));
@@ -3500,7 +3609,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
   const timeOf = (hour: number) => new Date(Date.UTC(2030, 0, 1, hour, 0)).toLocaleString();
 
   const waitForPage = async () => {
-    await waitFor(() => expect(screen.getByText('Test Instance')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Test Instance', { selector: 'h1' })).toBeInTheDocument());
   };
 
   it('loads the first history page and the rollback targets', async () => {
@@ -3520,7 +3629,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getAllByRole('radio')).toHaveLength(3);
   });
 
@@ -3533,7 +3642,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitFor(() => expect(screen.getByTestId('current-log-id')).toHaveTextContent('d2'));
 
     await user.click(await screen.findByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getByRole('radio', { name: new RegExp(timeOf(10).replace(/[()]/g, '.')) })).toBeDisabled();
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
   });
@@ -3563,7 +3672,7 @@ describe('StackInstances Detail deployment history (#626)', () => {
     expect(await screen.findByRole('button', { name: 'Roll back to d1' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Rollback' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
     expect(within(dialog).getByRole('radio', { name: timeOf(8) })).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Roll Back' }));
@@ -3582,24 +3691,24 @@ describe('StackInstances Detail deployment history (#626)', () => {
     await waitForPage();
 
     await user.click(await screen.findByRole('button', { name: 'Roll back to d0' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     const radios = within(dialog).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     // Newest first; the picked deploy is last and selected.
     expect(radios[2]).toHaveAccessibleName(`${timeOf(6)} (branch old)`);
     expect(radios[2]).toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Instance' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Stack' })).not.toBeInTheDocument());
 
     // The header button lists the loaded targets only.
     await user.click(screen.getByRole('button', { name: 'Rollback' }));
-    const again = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const again = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     expect(within(again).getAllByRole('radio')).toHaveLength(2);
     await user.click(within(again).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Instance' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Roll Back Stack' })).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Roll back to d0' }));
-    const third = await screen.findByRole('dialog', { name: 'Roll Back Instance' });
+    const third = await screen.findByRole('dialog', { name: 'Roll Back Stack' });
     await user.click(within(third).getByRole('button', { name: 'Roll Back' }));
     await waitFor(() => expect(instanceService.rollback).toHaveBeenCalledWith('123', 'd0'));
   });
@@ -3817,5 +3926,389 @@ describe('Detail exec hints from getPods and the watcher', () => {
 
     expect(await screen.findByText('platform')).toBeInTheDocument();
     expect(screen.getByText('platform').closest('.MuiChip-root')).toHaveTextContent('Team: platform');
+  });
+});
+
+describe('save bar (#755)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const bar = () => screen.queryByRole('region', { name: 'Page actions' });
+  const openPage = async (instance: Partial<typeof mockInstance> = {}) => {
+    const user = userEvent.setup();
+    setupMocks(instance);
+    renderDetail();
+    await screen.findByRole('tab', { name: 'frontend' });
+    return user;
+  };
+
+  it('shows no Page actions bar and no Save without changes', async () => {
+    await openPage();
+    expect(bar()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^save/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the bar with "Unsaved changes: branch" after a branch edit', async () => {
+    const user = await openPage();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    expect(bar()).toHaveTextContent('Unsaved changes: branch');
+  });
+
+  it('lists "<chart> overrides" and "<chart> branch" for chart edits', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(screen.getAllByText('change-branch')[1]);
+    expect(bar()).toHaveTextContent('Unsaved changes: frontend overrides, frontend branch');
+  });
+
+  it('hides the bar when an empty editor is typed into and cleared', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(bar()).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
+    expect(bar()).not.toBeInTheDocument();
+    expect(useUnsavedChanges).toHaveBeenLastCalledWith(false);
+  });
+
+  it('Discard restores the saved branch, overrides and chart branches', async () => {
+    const user = await openPage();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(screen.getAllByText('change-branch')[1]);
+
+    await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+
+    expect(bar()).not.toBeInTheDocument();
+    expect(within(screen.getAllByTestId('branch-selector')[0]).getByText('main')).toBeInTheDocument();
+    expect(screen.queryByText('replicaCount: 5')).not.toBeInTheDocument();
+    expect(screen.queryByText('Override: feature/new-branch')).not.toBeInTheDocument();
+    expect(instanceService.update).not.toHaveBeenCalled();
+    expect(instanceService.setOverride).not.toHaveBeenCalled();
+  });
+
+  it('Save in the bar saves and hides the bar', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(instanceService.setOverride).toHaveBeenCalledWith('123', 'chart1', { values: 'replicaCount: 5' }));
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('Save and deploy in the bar saves, then opens the deploy preview', async () => {
+    const user = await openPage({ status: 'running' });
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save and deploy' }));
+    await waitFor(() => expect(instanceService.setOverride).toHaveBeenCalled());
+    expect(await screen.findByTestId('deploy-preview-dialog')).toBeInTheDocument();
+  });
+
+  it('hides Save and deploy while the stack is deploying', async () => {
+    const user = await openPage({ status: 'deploying' });
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(within(bar()!).queryByRole('button', { name: 'Save and deploy' })).not.toBeInTheDocument();
+  });
+
+  it('disables Save and Discard while saving', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(bar()!).getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
+    expect(within(bar()!).getByRole('button', { name: 'Discard' })).toBeDisabled();
+  });
+
+  it('moves focus to the page heading after Discard and after Save', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockResolvedValue({});
+    const heading = screen.getByRole('heading', { level: 1, name: 'Test Instance' });
+
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+    expect(heading).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+    expect(heading).toHaveFocus();
+  });
+
+  it('shows a failed save in the bar', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockRejectedValue(new Error('network'));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).toHaveTextContent('Failed to save changes'));
+  });
+
+  it('drops a save error when no change is left', async () => {
+    const user = await openPage();
+    (instanceService.setOverride as MockFn).mockRejectedValue(new Error('network'));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bar()).toHaveTextContent('Failed to save changes'));
+    await user.click(screen.getByRole('button', { name: 'clear Your Overrides' }));
+    expect(bar()).not.toBeInTheDocument();
+    await user.click(screen.getAllByText('change-branch')[0]);
+    expect(bar()).not.toHaveTextContent('Failed to save changes');
+  });
+
+  it('shows the invalid YAML reason in the bar', async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole('button', { name: 'invalid Your Overrides' }));
+    expect(bar()).toHaveTextContent('Invalid YAML in chart "frontend". Fix it before you save.');
+  });
+
+  it('keeps the focus where the user is when a save ends', async () => {
+    const user = await openPage();
+    let finish: (v: unknown) => void = () => {};
+    (instanceService.setOverride as MockFn).mockReturnValue(new Promise((r) => { finish = r; }));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+    const editAgain = screen.getByRole('button', { name: 'edit again Your Overrides' });
+    await user.click(editAgain);
+    finish({});
+    await waitFor(() => expect(within(bar()!).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(editAgain).toHaveFocus();
+  });
+
+  it('disables Save and deploy while a deploy request runs', async () => {
+    const user = await openPage({ status: 'running' });
+    (instanceService.deploy as MockFn).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole('button', { name: 'Redeploy' }));
+    await user.click(within(screen.getByTestId('deploy-preview-dialog')).getByRole('button', { name: 'Deploy' }));
+    await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+    expect(within(bar()!).getByRole('button', { name: 'Save and deploy' })).toBeDisabled();
+  });
+
+  describe('TTL and stop time (#755)', () => {
+    beforeEach(() => {
+      (useCountdown as unknown as MockFn).mockReturnValue({ remaining: '5h 12m', isWarning: false, isCritical: false, isExpired: false });
+    });
+    const save = () => within(bar()!).getByRole('button', { name: 'Save' });
+
+    it('does not call update for a TTL change until Save', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(instanceService.update).not.toHaveBeenCalled();
+      expect(bar()).toHaveTextContent('Unsaved changes: TTL');
+      expect(screen.getByTestId('ttl-value')).toHaveTextContent('240');
+    });
+
+    it('sends the branch and ttl_minutes in one update', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      (instanceService.update as MockFn).mockResolvedValue({ ...mockInstance, branch: 'feature/new-branch', ttl_minutes: 240 });
+      await user.click(screen.getAllByText('change-branch')[0]);
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Unsaved changes: branch, TTL');
+      await user.click(save());
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(instanceService.update).toHaveBeenCalledTimes(1);
+      expect(instanceService.update).toHaveBeenCalledWith('123', { branch: 'feature/new-branch', ttl_minutes: 240 });
+    });
+
+    it('sends expires_at, not ttl_minutes, for a stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      (instanceService.update as MockFn).mockImplementation(async (_id: string, body: { expires_at?: string }) => ({ ...mockInstance, ttl_minutes: 0, expires_at: body.expires_at }));
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).toHaveTextContent('Unsaved changes: stop time');
+      await user.click(save());
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      const body = (instanceService.update as MockFn).mock.calls[0][1];
+      expect(Object.keys(body)).toEqual(['expires_at']);
+      expect(screen.queryByRole('button', { name: 'Save stop time' })).not.toBeInTheDocument();
+    });
+
+    it('warns that a TTL preset restarts the expiry, not for No expiry or a stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Saving restarts the expiry: the stack will stop 4h 0m from the save, not in 5h 12m.');
+      await user.click(screen.getByTestId('ttl-none'));
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+    });
+
+    it('does not warn about a restart for a draft stack', async () => {
+      const user = await openPage({ status: 'draft', ttl_minutes: 60 });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(bar()).toHaveTextContent('Unsaved changes: TTL');
+      expect(bar()).not.toHaveTextContent('Saving restarts the expiry');
+    });
+
+    it('Discard restores the saved TTL and stop time', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+      expect(bar()).not.toBeInTheDocument();
+      expect(screen.getByTestId('ttl-value')).toHaveTextContent('60');
+      expect(screen.getByTestId('ttl-stop')).toBeEmptyDOMElement();
+    });
+
+    it('refuses Save and deploy with an invalid stop time and names the reason', async () => {
+      const user = await openPage({ status: 'running', ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-stop-past'));
+      expect(save()).toBeDisabled();
+      await user.click(within(bar()!).getByRole('button', { name: 'Save and deploy' }));
+      expect(instanceService.update).not.toHaveBeenCalled();
+      expect(bar()).toHaveTextContent('Choose a time after');
+      expect(screen.queryByTestId('deploy-preview-dialog')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('ttl-stop-valid'));
+      expect(bar()).not.toHaveTextContent('Choose a time after');
+      expect(save()).toBeEnabled();
+    });
+
+    it('does not count picking the current TTL again as a change', async () => {
+      const user = await openPage({ ttl_minutes: 60, expires_at: '2026-01-01T12:00:00Z' });
+      await user.click(screen.getByTestId('ttl-change'));
+      await user.click(screen.getByTestId('ttl-60'));
+      expect(bar()).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Edited markers (#755)', () => {
+    const edited = () => screen.queryAllByText('Edited');
+    const rowOf = (el: HTMLElement) => el.parentElement!.parentElement!;
+
+    it('shows no Edited marker without changes', async () => {
+      await openPage();
+      expect(edited()).toHaveLength(0);
+    });
+
+    it('marks the branch field after a branch edit', async () => {
+      const user = await openPage();
+      await user.click(screen.getAllByText('change-branch')[0]);
+      expect(edited()).toHaveLength(1);
+      expect(within(rowOf(screen.getAllByTestId('branch-selector')[0])).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the TTL field after a TTL change', async () => {
+      const user = await openPage({ ttl_minutes: 60 });
+      await user.click(screen.getByTestId('ttl-change'));
+      expect(edited()).toHaveLength(1);
+      expect(within(rowOf(screen.getByTestId('ttl-selector'))).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the chart tab and Your Overrides after an override edit', async () => {
+      const user = await openPage();
+      await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+      expect(screen.getByRole('tab', { name: 'frontend Edited' })).toBeInTheDocument();
+      const editor = screen.getByRole('button', { name: 'edit Your Overrides' }).closest('[data-testid="yaml-editor"]') as HTMLElement;
+      expect(within(editor).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('marks the chart tab and the chart branch field after a chart branch change', async () => {
+      const user = await openPage();
+      await user.click(screen.getAllByText('change-branch')[1]);
+      expect(screen.getByRole('tab', { name: 'frontend Edited' })).toBeInTheDocument();
+      expect(within(rowOf(screen.getAllByTestId('branch-selector')[1])).getByText('Edited')).toBeInTheDocument();
+    });
+
+    it('removes the markers after Save', async () => {
+      const user = await openPage();
+      (instanceService.setOverride as MockFn).mockResolvedValue({});
+      await user.click(screen.getByRole('button', { name: 'edit Your Overrides' }));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(edited()).toHaveLength(0);
+    });
+  });
+});
+
+describe('delete dialog (#755)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const openDelete = async (instance: Partial<typeof mockInstance> = {}) => {
+    const user = userEvent.setup();
+    setupMocks(instance);
+    renderDetail();
+    await screen.findByText(instance.name ?? 'Test Instance', { selector: 'h1' });
+    await clickMenuAction(user, 'Delete');
+    return { user, dialog: screen.getByTestId('confirm-dialog') };
+  };
+
+  it('names the namespace and the cluster and requires the stack name for a running stack', async () => {
+    const { dialog } = await openDelete({ status: 'running', cluster_name: 'dev-west' } as Partial<typeof mockInstance>);
+    expect(dialog).toHaveAttribute('aria-label', 'Delete Test Instance?');
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent(
+      'This uninstalls 1 Helm release and deletes the namespace stack-test on dev-west. It runs in the background and can’t be undone.',
+    );
+    expect(within(screen.getByTestId('confirm-message')).getByText('stack-test').tagName).toBe('CODE');
+    expect(dialog).toHaveAttribute('data-require-text', 'Test Instance');
+    expect(within(dialog).getByRole('button', { name: 'Delete stack and namespace' })).toBeInTheDocument();
+  });
+
+  it('leaves out the release count when the definition has no charts', async () => {
+    const user = userEvent.setup();
+    setupMocks({ status: 'running' });
+    (definitionService.get as MockFn).mockResolvedValue({ ...mockDefinition, charts: [] });
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    await clickMenuAction(user, 'Delete');
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent('This uninstalls the Helm releases and deletes the namespace stack-test.');
+  });
+
+  it('closes the dialog when an operation starts while it is open', async () => {
+    await openDelete({ status: 'running' });
+    act(() => {
+      wsState.handler?.({ type: 'deployment.status', payload: { instance_id: '123', status: 'deploying' } });
+    });
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument());
+  });
+
+  it('leaves out the cluster when the stack has none', async () => {
+    await openDelete({ status: 'stopped' });
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent('deletes the namespace stack-test. It runs');
+  });
+
+  it('says only the record is deleted for a draft, with no typed name', async () => {
+    const { dialog } = await openDelete({ status: 'draft' });
+    expect(screen.getByTestId('confirm-message')).toHaveTextContent(
+      'This draft has nothing on the cluster. Only the stack record and its overrides are deleted.',
+    );
+    expect(dialog).not.toHaveAttribute('data-require-text');
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['deploying', 'Wait for it to finish, or stop the stack.'],
+    ['stabilizing', 'Wait for it to finish, or stop the stack.'],
+    ['stopping', 'Wait for it to finish.'],
+    ['cleaning', 'Wait for it to finish.'],
+    ['queued', 'Wait for it to finish.'],
+  ])('disables Delete and says why while %s', async (status, advice) => {
+    const user = userEvent.setup();
+    setupMocks({ status } as Partial<typeof mockInstance>);
+    renderDetail();
+    await screen.findByText('Test Instance', { selector: 'h1' });
+    const menu = await openActionsMenu(user);
+    // The name keeps the visible reason (WCAG 2.5.3, axe label-content-name-mismatch).
+    const item = within(menu).getByRole('menuitem', { name: /^Delete Unavailable/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription(`Unavailable while ${status}. ${advice}`);
+    await user.click(item);
+    expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the cleanup message after a 202', async () => {
+    (instanceService.delete as MockFn).mockResolvedValue(true);
+    const { user, dialog } = await openDelete({ status: 'running' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete stack and namespace' }));
+    expect(await screen.findByText('Cleanup started. The stack is removed when it finishes.')).toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('shows no cleanup message after a 204', async () => {
+    (instanceService.delete as MockFn).mockResolvedValue(false);
+    const { user, dialog } = await openDelete({ status: 'draft' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
+    expect(screen.queryByText(/Cleanup started/)).not.toBeInTheDocument();
   });
 });

@@ -36,9 +36,10 @@ You are a senior frontend engineer for React, TypeScript, and Material UI (MUI).
 - `AuthContext`: JSON Web Token (JWT) state, login, logout, OpenID Connect (OIDC) callback. `useAuth()` gives `user.role`.
 - `BrandingContext`: title, logo, and favicon from `GET /api/v1/ui-config`.
 - `NotificationContext`: toast messages. `ThemeContext`: light and dark theme.
+- `UnreadCountContext`: the unread notification count that the bell and the Notifications page share.
 - `useWebSocket`: real-time status and deploy log events.
 - `utils/roles.ts`: `hasAtLeastRole`, `canModifyInstance`. Use them to show or hide actions.
-- Components in `src/components/`: `LoadingState`, `EmptyState`, `ErrorBoundary`, `ConfirmDialog`, `StatusBadge`, `YamlEditor`, `BranchSelector`, `TtlSelector`, `NotificationCenter`, `QuickDeployDialog`, `QuotaConfigDialog`, `DeployPreviewDialog`, `InstanceActionsMenu`, `SetupWizard`, `FavoriteButton`, `FollowButton`, `AccessUrls`, `PodStatusDisplay`, `DeploymentHistory`.
+- Components in `src/components/`: `LoadingState`, `EmptyState`, `ErrorBoundary`, `ConfirmDialog`, `StatusChip`, `YamlEditor`, `BranchSelector`, `TtlSelector`, `NotificationCenter`, `QuickDeployDialog`, `QuotaConfigDialog`, `DeployPreviewDialog`, `InstanceActionsMenu`, `SetupWizard`, `FavoriteButton`, `FollowButton`, `AccessUrls`, `PodStatusDisplay`, `DeploymentHistory`.
 
 ## Role rules in the UI
 

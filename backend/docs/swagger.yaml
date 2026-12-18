@@ -189,6 +189,12 @@ definitions:
           definition no longer exists.
         readOnly: true
         type: string
+      delete_after_clean:
+        description: |-
+          DeleteAfterClean is true while a clean runs as the first step of a
+          delete. The stack is deleted when the clean succeeds.
+        readOnly: true
+        type: boolean
       error_message:
         type: string
       expires_at:
@@ -266,6 +272,10 @@ definitions:
         type: string
       is_default:
         type: boolean
+      max_instances_per_user:
+        description: MaxInstancesPerUser is the instance limit per user on this cluster.
+          0 means no limit.
+        type: integer
       name:
         type: string
     type: object
@@ -528,6 +538,12 @@ definitions:
         type: string
       id:
         type: string
+      instance_count:
+        description: |-
+          InstanceCount is the number of stack instances, including those being
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
+        readOnly: true
+        type: integer
       name:
         type: string
       owner_id:
@@ -820,6 +836,11 @@ definitions:
         type: string
       default_branch:
         type: string
+      definition_count:
+        description: |-
+          DefinitionCount is the number of definitions made from the template.
+          Omitted when the count fails.
+        type: integer
       description:
         type: string
       has_unpublished_changes:
@@ -1422,6 +1443,12 @@ definitions:
         type: string
       id:
         type: string
+      instance_count:
+        description: |-
+          InstanceCount is the number of stack instances, including those being
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
+        readOnly: true
+        type: integer
       name:
         type: string
       owner_id:
@@ -1500,6 +1527,13 @@ definitions:
         type: object
       description:
         type: string
+      excluded_charts:
+        description: |-
+          ExcludedCharts are chart names to leave out of the definition (#829).
+          A required chart gives 400; names not in the release are ignored.
+        items:
+          type: string
+        type: array
       name:
         type: string
       team_id:
@@ -2850,6 +2884,12 @@ definitions:
         type: string
       id:
         type: string
+      instance_count:
+        description: |-
+          InstanceCount is the number of stack instances, including those being
+          deleted. It is computed, not stored; the paged list and GET /:id set it.
+        readOnly: true
+        type: integer
       name:
         type: string
       owner_id:
@@ -2909,6 +2949,12 @@ definitions:
           definition no longer exists.
         readOnly: true
         type: string
+      delete_after_clean:
+        description: |-
+          DeleteAfterClean is true while a clean runs as the first step of a
+          delete. The stack is deleted when the clean succeeds.
+        readOnly: true
+        type: boolean
       error_message:
         type: string
       expires_at:
@@ -4588,7 +4634,7 @@ paths:
     get:
       description: Returns all registered clusters. Kubeconfig data is never included
         in responses. Admin/DevOps users receive full cluster details; other roles
-        receive a summary (id, name, is_default, allow_port_forward, allow_exec).
+        receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
       produces:
       - application/json
       responses:
@@ -4693,7 +4739,7 @@ paths:
     get:
       description: Returns a single cluster by ID. Kubeconfig data is never included.
         Admin/DevOps users receive full cluster details; other roles receive a summary
-        (id, name, is_default, allow_port_forward, allow_exec).
+        (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
       parameters:
       - description: Cluster ID
         in: path
@@ -5929,7 +5975,7 @@ paths:
     get:
       description: |-
         List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.
-        owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).
+        owner is "me" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists), chart_count (the number of charts; omitted when the count fails) and instance_count (the number of stack instances, including those being deleted; omitted when the count fails).
         The list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.
       parameters:
       - description: Filter by exact name
@@ -6086,8 +6132,9 @@ paths:
       - stack-definitions
     get:
       description: Get a stack definition by ID, including its chart configurations,
-        owner_username (omitted when the owner no longer exists) and team_name (omitted
-        when the team no longer exists)
+        owner_username (omitted when the owner no longer exists), team_name (omitted
+        when the team no longer exists) and instance_count (the stacks that use it;
+        omitted when the count fails)
       parameters:
       - description: Definition ID
         in: path
@@ -9694,7 +9741,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
+        List published templates for regular users, all templates for devops/admin. Includes definition_count, chart_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
         name filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.
       parameters:
       - description: Filter by exact name
@@ -10187,14 +10234,15 @@ paths:
         Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
         A template that is not published, or has no snapshot, gives 409 "Template has no published version".
         chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
+        excluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.
       parameters:
       - description: Template ID
         in: path
         name: id
         required: true
         type: string
-      - description: Definition name, description and optional chart_overrides (default
-          values per chart) and optional team_id
+      - description: Definition name, description, optional chart_overrides (default
+          values per chart), optional excluded_charts and optional team_id
         in: body
         name: body
         required: true

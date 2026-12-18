@@ -17,6 +17,8 @@ export interface DeploymentStatusPayload {
   /** Operation that runs. Older servers omit it. A rollback reports the status "deploying". */
   action?: 'deploy' | 'rollback' | 'stop' | 'clean';
   error_message?: string;
+  /** True on the cleaning status of a clean that starts a delete (#755). */
+  delete_after_clean?: boolean;
 }
 
 type MessageHandler = (msg: WsMessage) => void;
@@ -153,9 +155,14 @@ function getSharedWs(): ReconnectingWebSocket | null {
     let ws: ReconnectingWebSocket | null = null;
     const state: ReconnectState = { forceRefresh: false };
     ws = new ReconnectingWebSocket(() => nextUrl(() => ws, initialToken, state));
+    let opened = false;
     ws.addEventListener('open', () => {
       state.forceRefresh = false;
-      if (ws && sharedWs === ws) handleOpen(ws);
+      if (!ws || sharedWs !== ws) return;
+      handleOpen(ws);
+      // Messages sent while the socket was down are lost; listeners can reload.
+      if (opened) listeners.forEach((handler) => handler({ type: 'ws.reconnected', payload: {} }));
+      opened = true;
     });
     ws.addEventListener('close', (event) => {
       if (event.code === CLOSE_POLICY_VIOLATION) {

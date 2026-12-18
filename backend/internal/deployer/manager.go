@@ -1909,7 +1909,13 @@ func (m *Manager) startClean(ctx context.Context, instance *models.StackInstance
 	}
 	instance.DeleteAfterClean = forDelete
 
-	m.broadcastStatus(instance.ID, models.StackStatusCleaning, logID)
+	m.sendStatus(deploymentStatusPayload{
+		InstanceID:       instance.ID,
+		Status:           models.StackStatusCleaning,
+		LogID:            logID,
+		Action:           m.logAction(logID, models.StackStatusCleaning),
+		DeleteAfterClean: forDelete,
+	})
 
 	// Sort charts in reverse deploy order for teardown.
 	sortedCharts := make([]ChartDeployInfo, len(charts))

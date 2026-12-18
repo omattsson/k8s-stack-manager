@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -656,6 +657,52 @@ func TestInstantiateTemplate(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
+	// Two charts, "db" required by the template (#829).
+	setupExclude := func(t *testing.T) (http.Handler, *MockStackDefinitionRepository) {
+		tmplRepo := NewMockStackTemplateRepository()
+		chartRepo := NewMockTemplateChartConfigRepository()
+		defRepo := NewMockStackDefinitionRepository()
+		seedTemplate(t, tmplRepo, "t1", "My Template", "owner-1", true)
+		require.NoError(t, chartRepo.Create(context.Background(), &models.TemplateChartConfig{
+			ID: "c1", StackTemplateID: "t1", ChartName: "my-service", DeployOrder: 1,
+		}))
+		require.NoError(t, chartRepo.Create(context.Background(), &models.TemplateChartConfig{
+			ID: "c2", StackTemplateID: "t1", ChartName: "db", DeployOrder: 2, Required: true,
+		}))
+		return setupTemplateRouter(tmplRepo, chartRepo, defRepo, NewMockChartConfigRepository(), "uid-1", "user"), defRepo
+	}
+	instantiate := func(router http.Handler, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodPost, "/api/v1/templates/t1/instantiate", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("excluded_charts leaves those charts out", func(t *testing.T) {
+		t.Parallel()
+		router, _ := setupExclude(t)
+		w := instantiate(router, `{"name":"my-def","excluded_charts":["my-service","not-in-release"]}`)
+
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var resp DefinitionWithChartsResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Len(t, resp.Charts, 1)
+		assert.Equal(t, "db", resp.Charts[0].ChartName)
+	})
+
+	t.Run("excluding a required chart returns 400 and creates nothing", func(t *testing.T) {
+		t.Parallel()
+		router, defRepo := setupExclude(t)
+		w := instantiate(router, `{"name":"my-def","excluded_charts":["db"]}`)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), `Chart \"db\" is required by the template`)
+		defs, err := defRepo.List(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, defs)
+	})
+
 	t.Run("missing name returns 400", func(t *testing.T) {
 		t.Parallel()
 		tmplRepo := NewMockStackTemplateRepository()
@@ -758,4 +805,105 @@ func TestCloneTemplate(t *testing.T) {
 		router.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
+}
+
+// TestListTemplates_ChartCount checks chart_count on the template list (#826):
+// one batch count, 0 for a template without charts, and a failed count keeps
+// the list without chart_count (-1 below).
+func TestListTemplates_ChartCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		countErr error
+		want     map[string]int
+	}{
+		{name: "counts per template", want: map[string]int{"t1": 2, "t2": 0}},
+		{name: "failed count keeps the list", countErr: fmt.Errorf("db down"), want: map[string]int{"t1": -1, "t2": -1}},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gin.SetMode(gin.TestMode)
+			tmplRepo := NewMockStackTemplateRepository()
+			seedTemplate(t, tmplRepo, "t1", "With charts", "uid-1", true)
+			seedTemplate(t, tmplRepo, "t2", "No charts", "uid-1", true)
+			charts := NewMockTemplateChartConfigRepository()
+			for _, id := range []string{"c1", "c2"} {
+				require.NoError(t, charts.Create(context.Background(), &models.TemplateChartConfig{ID: id, StackTemplateID: "t1", ChartName: id}))
+			}
+			if tt.countErr != nil {
+				charts.SetError(tt.countErr)
+			}
+			h := NewTemplateHandler(tmplRepo, charts, NewMockStackDefinitionRepository(), NewMockChartConfigRepository())
+			r := gin.New()
+			r.Use(injectAuthContext("uid-1", "admin"))
+			r.GET("/api/v1/templates", h.ListTemplates)
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/templates", nil))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp templateListResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := map[string]int{}
+			for _, item := range resp.Data {
+				got[item.ID] = -1
+				if item.ChartCount != nil {
+					got[item.ID] = *item.ChartCount
+				}
+			}
+			assert.Equal(t, tt.countErr == nil, strings.Contains(w.Body.String(), `"chart_count"`))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestGetTemplate_DefinitionCount checks definition_count on the template page
+// (#827): the count of definitions made from the template, and no count when
+// the count fails.
+func TestGetTemplate_DefinitionCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		id       string
+		countErr error
+		want     int // -1: no definition_count in the response
+	}{
+		{name: "counts the definitions", id: "t1", want: 2},
+		{name: "0 without definitions", id: "t2", want: 0},
+		{name: "failed count leaves it out", id: "t1", countErr: fmt.Errorf("db down"), want: -1},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := NewMockStackTemplateRepository()
+			seedTemplate(t, repo, "t1", "Used", "owner-1", true)
+			seedTemplate(t, repo, "t2", "Unused", "owner-1", true)
+			defs := NewMockStackDefinitionRepository()
+			for _, id := range []string{"d1", "d2"} {
+				require.NoError(t, defs.Create(context.Background(), &models.StackDefinition{ID: id, Name: id, OwnerID: "owner-1", SourceTemplateID: "t1"}))
+			}
+			if tt.countErr != nil {
+				defs.SetError(tt.countErr)
+			}
+			router := setupTemplateRouter(repo, NewMockTemplateChartConfigRepository(), defs, NewMockChartConfigRepository(), "uid-1", "user")
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/api/v1/templates/"+tt.id, nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp TemplateDetailResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := -1
+			if resp.DefinitionCount != nil {
+				got = *resp.DefinitionCount
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

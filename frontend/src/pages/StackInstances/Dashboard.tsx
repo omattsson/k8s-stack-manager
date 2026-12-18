@@ -1,17 +1,17 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, useId } from 'react';
 import { timeAgo } from '../../utils/timeAgo';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { diffHealth, summarizeHealthChanges, type HealthChange } from './healthSummary';
-import type { WsMessage } from '../../hooks/useWebSocket';
+import { summaryLists } from './summary';
+import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import {
   Box,
   Typography,
   Grid,
   Card,
   CardContent,
-  CardActions,
   Button,
   Alert,
   TextField,
@@ -30,12 +30,13 @@ import {
   CircularProgress,
   LinearProgress,
   Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from '@mui/material';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
-import CancelIcon from '@mui/icons-material/Cancel';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -43,9 +44,14 @@ import StopIcon from '@mui/icons-material/Stop';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import StatusBadge from '../../components/StatusBadge';
+import StatusChip from '../../components/StatusChip';
 import FavoriteButton from '../../components/FavoriteButton';
 import ExpiryChip from './ExpiryChip';
+import PodHealthIcon from './PodHealthIcon';
+import InstanceQuickActions from './InstanceQuickActions';
+import InstanceTable from './InstanceTable';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import DeployPreviewDialog from '../../components/DeployPreviewDialog';
 import DashboardWidgets from './widgets/DashboardWidgets';
 import { instanceService, clusterService, favoriteService, templateService, teamService } from '../../api/client';
 import type { InstanceListFilter } from '../../api/client';
@@ -58,13 +64,34 @@ import { useAuth } from '../../context/AuthContext';
 import { canModifyInstance, hasAtLeastRole } from '../../utils/roles';
 import { isSetupWizardDismissed, dismissSetupWizard } from '../../utils/setupWizard';
 import { describeApiError } from '../../utils/apiError';
+import { DELETE_BLOCKED_STATUSES, CLEANUP_FIRST_STATUSES } from '../../utils/instanceState';
 import TeamBadge from '../../components/TeamBadge';
 
 
 // Delay before the list reloads for an instance that is not in it yet.
 const NEW_INSTANCE_RELOAD_DELAY_MS = 500;
 
-const STATUSES = ['All', 'draft', 'deploying', 'stabilizing', 'running', 'partial', 'stopped', 'error'];
+const STATUSES = ['All', 'draft', 'queued', 'deploying', 'stabilizing', 'running', 'partial', 'stopping', 'stopped', 'cleaning', 'error'];
+
+/** The list filters by ID; each lists only the values of the loaded scope (#754). */
+const ID_FILTERS = [
+  {
+    key: 'cluster', label: 'Cluster', all: 'All clusters',
+    id: (i: StackInstance) => i.cluster_id ?? '',
+    name: (i: StackInstance, clusterNames: Map<string, string>) => i.cluster_name ?? clusterNames.get(i.cluster_id ?? '') ?? i.cluster_id ?? '',
+  },
+  {
+    key: 'definition', label: 'Definition', all: 'All definitions',
+    id: (i: StackInstance) => i.stack_definition_id,
+    name: (i: StackInstance) => i.definition_name ?? i.stack_definition_id,
+  },
+  {
+    key: 'owner', label: 'Owner', all: 'All owners',
+    id: (i: StackInstance) => i.owner_id,
+    name: (i: StackInstance) => i.owner_username ?? i.owner_id,
+  },
+] as const;
+type IdFilterKey = (typeof ID_FILTERS)[number]['key'];
 
 type Scope = 'all' | 'mine' | 'team' | 'following' | 'favorites';
 
@@ -100,6 +127,17 @@ const storeScope = (scope: Scope) => {
   }
 };
 
+type View = 'cards' | 'table';
+const VIEW_STORAGE_KEY = 'stackListView';
+
+const readStoredView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'cards';
+  } catch {
+    return 'cards';
+  }
+};
+
 type BulkAction = 'deploy' | 'stop' | 'clean' | 'delete';
 
 const BULK_ACTION_LABELS: Record<BulkAction, string> = {
@@ -107,6 +145,29 @@ const BULK_ACTION_LABELS: Record<BulkAction, string> = {
   stop: 'Stop',
   clean: 'Clean',
   delete: 'Delete',
+};
+
+const stacks = (n: number) => `${n} ${n === 1 ? 'stack' : 'stacks'}`;
+
+/** Splits a bulk delete selection the way the API treats each stack (#755). */
+const planBulkDelete = (selected: StackInstance[]) => {
+  const drafts: StackInstance[] = [];
+  const cleanup: StackInstance[] = [];
+  const skipped: StackInstance[] = [];
+  for (const inst of selected) {
+    if (DELETE_BLOCKED_STATUSES.has(inst.status)) skipped.push(inst);
+    else if (CLEANUP_FIRST_STATUSES.has(inst.status)) cleanup.push(inst);
+    else drafts.push(inst);
+  }
+  return { drafts, cleanup, skipped, ids: [...drafts, ...cleanup].map((inst) => inst.id) };
+};
+
+const skippedMessage = (skipped: StackInstance[]) => {
+  const pronoun = skipped.length === 1 ? 'it' : 'them';
+  // Only a deploy can be stopped; the other blocked statuses must finish.
+  const canStop = skipped.every((inst) => inst.status === 'deploying' || inst.status === 'stabilizing');
+  return `Skipped: ${skipped.map((inst) => `${inst.name} is ${inst.status}`).join(', ')}. `
+    + `Wait for ${pronoun} to finish${canStop ? `, or stop ${pronoun}` : ''}, then delete ${pronoun}.`;
 };
 
 const getPrimaryUrl = (status: NamespaceStatus): string | null => {
@@ -130,33 +191,6 @@ const getPrimaryUrl = (status: NamespaceStatus): string | null => {
 
 type K8sHealthStatus = NamespaceStatus['status'];
 
-/**
- * A shape for each pod health, so that the state does not depend on colour:
- * warning and error are nearly the same lightness in light mode.
- */
-const POD_HEALTH_ICONS: Record<K8sHealthStatus, { Icon: typeof CheckCircleIcon; color: string }> = {
-  healthy: { Icon: CheckCircleIcon, color: 'success.main' },
-  progressing: { Icon: AutorenewIcon, color: 'info.main' },
-  degraded: { Icon: WarningAmberIcon, color: 'warning.main' },
-  error: { Icon: CancelIcon, color: 'error.main' },
-  not_found: { Icon: HelpOutlineIcon, color: 'text.secondary' },
-};
-
-const PodHealthIcon = ({ status }: { status?: K8sHealthStatus }) => {
-  if (!status) return null;
-  const { Icon, color } = POD_HEALTH_ICONS[status] ?? POD_HEALTH_ICONS.not_found;
-  return (
-    <Tooltip title={`Health: ${status}`} arrow>
-      <Icon
-        role="img"
-        aria-hidden={false}
-        aria-label={`Pod health: ${status}`}
-        sx={{ fontSize: 16, color, ml: 1, flexShrink: 0 }}
-      />
-    </Tooltip>
-  );
-};
-
 interface InstanceCardProps {
   instance: StackInstance;
   isSelected: boolean;
@@ -167,11 +201,15 @@ interface InstanceCardProps {
   url?: string;
   k8sHealth?: K8sHealthStatus;
   onToggleSelect: (id: string) => void;
-  onNavigate: (path: string) => void;
   onFavoriteChange: (id: string, favorited: boolean) => void;
+  canModify: boolean;
+  busy: boolean;
+  onDeploy: (instance: StackInstance) => void;
+  onStop: (instance: StackInstance) => void;
+  onExtended: (id: string, expiresAt: string) => void;
 }
 
-const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onNavigate, onFavoriteChange }: InstanceCardProps) => (
+const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterName, url, k8sHealth, onToggleSelect, onFavoriteChange, canModify, busy, onDeploy, onStop, onExtended }: InstanceCardProps) => (
   <Card
     sx={{
       height: '100%',
@@ -201,18 +239,32 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
             initialFavorited={isFavorite}
             onChange={(favorited) => onFavoriteChange(instance.id, favorited)}
           />
-          <Typography variant="h6" component="h2" noWrap>
-            {instance.name}
+          <Typography variant="h6" component="h2" sx={{ minWidth: 0 }}>
+            {/* The link clips itself: a clipping h2 would cut its focus ring. */}
+            <Link component={RouterLink} to={`/stack-instances/${instance.id}`} color="inherit" underline="hover" noWrap sx={{ display: 'block' }}>
+              {instance.name}
+            </Link>
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <StatusBadge status={instance.status} />
-          {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing') && k8sHealth && (
-            <PodHealthIcon status={k8sHealth} />
-          )}
+          <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
+          <PodHealthIcon status={k8sHealth} instanceStatus={instance.status} />
         </Box>
       </Box>
+      {instance.status === 'error' && instance.error_message && (
+        <Typography
+          variant="body2"
+          color="error"
+          title={instance.error_message}
+          sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', mb: 0.5 }}
+        >
+          {instance.error_message}
+        </Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Branch: {instance.branch}</Typography>
+      {instance.owner_username && (
+        <Typography variant="body2" color="text.secondary">Owner: {instance.owner_username}</Typography>
+      )}
       <Typography variant="body2" color="text.secondary">Namespace: {instance.namespace}</Typography>
       {instance.definition_name && (
         <Typography variant="body2" color="text.secondary">Definition: {instance.definition_name}</Typography>
@@ -241,17 +293,19 @@ const InstanceCard = ({ instance, isSelected, selectable, isFavorite, clusterNam
           </Typography>
         </Tooltip>
       )}
+      <InstanceQuickActions instance={instance} canModify={canModify} sx={{ mt: 1 }} busy={busy} onDeploy={onDeploy} onStop={onStop} onExtended={onExtended} />
     </CardContent>
-    <CardActions>
-      <Button size="small" onClick={() => onNavigate(`/stack-instances/${instance.id}`)}>
-        Details
-      </Button>
-    </CardActions>
   </Card>
 );
 
 const Dashboard = () => {
   const [instances, setInstances] = useState<StackInstance[]>([]);
+  // The expiring list needs the time: a stack enters the 1 h window without a list change.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [templates, setTemplates] = useState<StackTemplate[]>([]);
   const [favorites, setFavorites] = useState<UserFavorite[]>([]);
@@ -268,6 +322,16 @@ const Dashboard = () => {
     return isScope(fromUrl) ? fromUrl : readStoredScope();
   });
   const [scope, setScope] = useState<Scope | null>(initialScope);
+  const [view, setView] = useState<View>(readStoredView);
+  const changeView = (next: View | null) => {
+    if (!next) return;
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // The choice then lasts only for this page.
+    }
+  };
   // My team shows only for a member of a team.
   const [hasTeam, setHasTeam] = useState(false);
   // The resolved scope; null until the first load ends. Never auto.
@@ -288,8 +352,52 @@ const Dashboard = () => {
   // Whether any stack exists, for the setup wizard; null is unknown.
   const [anyStackExists, setAnyStackExists] = useState<boolean | null>(null);
   const { user } = useAuth();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  // The search box has its own state: the router applies URL changes in a transition, and an
+  // input that reads the URL loses keystrokes. For the same reason the `prev` of setSearchParams
+  // can be stale, so URL writes build on the last URL this page wrote (#754).
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const statusParam = searchParams.get('status');
+  const statusFilter = statusParam && STATUSES.includes(statusParam) ? statusParam : 'All';
+  const urlRef = useRef(searchParams.toString());
+  const pendingUrlsRef = useRef<string[]>([]);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const now = searchParams.toString();
+    const own = pendingUrlsRef.current.indexOf(now);
+    if (own >= 0) {
+      pendingUrlsRef.current.splice(0, own + 1);
+      return;
+    }
+    // A link or Back/Forward changed the URL. Keep text being typed unless q changed.
+    const prevQ = new URLSearchParams(urlRef.current).get('q') ?? '';
+    const q = searchParams.get('q') ?? '';
+    pendingUrlsRef.current = [];
+    urlRef.current = now;
+    if (q === prevQ) return;
+    clearTimeout(searchTimerRef.current);
+    setSearch(q);
+  }, [searchParams]);
+  useEffect(() => () => clearTimeout(searchTimerRef.current), []);
+  /** Sets or removes list parameters in the URL; an empty value removes the key. */
+  const setFilterParams = useCallback((values: Record<string, string>) => {
+    const params = new URLSearchParams(urlRef.current);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    const next = params.toString();
+    if (next === urlRef.current) return;
+    urlRef.current = next;
+    pendingUrlsRef.current.push(next);
+    setSearchParams(params, { replace: true });
+  }, [setSearchParams]);
+  // Safari refuses more than 100 history replacements in 10 s, so typing writes the URL late.
+  const changeSearch = useCallback((value: string) => {
+    setSearch(value);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => setFilterParams({ q: value }), 300);
+  }, [setFilterParams]);
+  const statusLabelId = useId();
   const [instanceUrls, setInstanceUrls] = useState<Record<string, string>>({});
   const [instanceHealth, setInstanceHealth] = useState<Record<string, K8sHealthStatus>>({});
   const navigate = useNavigate();
@@ -302,6 +410,9 @@ const Dashboard = () => {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkResultOpen, setBulkResultOpen] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkOperationResponse | null>(null);
+  const [bulkDeleteTyped, setBulkDeleteTyped] = useState('');
+  const draftsHeadingId = useId();
+  const cleanupHeadingId = useId();
 
   // Show a loaded list. An empty server-filtered scope says nothing about other
   // stacks, so the wizard asks the server once whether any stack exists.
@@ -401,7 +512,7 @@ const Dashboard = () => {
         setTemplates(tmplData || []);
         setFavorites(favData || []);
       } catch {
-        if (seq === loadSeqRef.current) setError('Failed to load stack instances');
+        if (seq === loadSeqRef.current) setError('Failed to load stacks');
       } finally {
         if (seq === loadSeqRef.current) {
           setLoading(false);
@@ -417,11 +528,7 @@ const Dashboard = () => {
     scopeRef.current = next;
     setScope(next);
     storeScope(next);
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev);
-      params.set('scope', next);
-      return params;
-    }, { replace: true });
+    setFilterParams({ scope: next });
     setSelectedIds(new Set());
     setScopeError(null);
     setScopeLoading(true);
@@ -448,7 +555,7 @@ const Dashboard = () => {
       setScopeError('Failed to load stacks');
       endScopeLoad();
     });
-  }, [setSearchParams, applyInstances, endScopeLoad, scopeError]);
+  }, [setFilterParams, applyInstances, endScopeLoad, scopeError]);
 
   // Back, Forward or a link can change ?scope= while the page stays mounted.
   // React only to a URL change: a chip click sets scopeRef before the router
@@ -514,7 +621,7 @@ const Dashboard = () => {
     if (finishedReloadTimerRef.current) clearTimeout(finishedReloadTimerRef.current);
   }, []);
 
-  // Track which instance IDs have a confirmed URL (won't retry)
+  // Instance IDs with an answered status request. A URL that comes later arrives by WebSocket.
   const fetchedStatusIdsRef = useRef<Set<string>>(new Set());
   // Track currently in-flight fetches to avoid duplicate requests
   const inFlightIdsRef = useRef<Set<string>>(new Set());
@@ -556,11 +663,9 @@ const Dashboard = () => {
         if ((statusGenerationRef.current.get(id) ?? 0) !== generations[idx]) return;
         inFlightIdsRef.current.delete(id);
         if (r.status === 'fulfilled') {
+          fetchedStatusIdsRef.current.add(id);
           newHealth[id] = r.value.health;
-          if (r.value.url) {
-            fetchedStatusIdsRef.current.add(id);
-            newUrls[id] = r.value.url;
-          }
+          if (r.value.url) newUrls[id] = r.value.url;
         }
       });
       if (Object.keys(newUrls).length > 0) {
@@ -641,7 +746,7 @@ const Dashboard = () => {
       return;
     }
     if (msg.type === 'deployment.status') {
-      const payload = msg.payload as { instance_id?: string; status?: string };
+      const payload = msg.payload as DeploymentStatusPayload;
       if (!payload.instance_id || !payload.status) return;
       const id = payload.instance_id;
       // A deploy where only some charts succeed finishes as partial.
@@ -667,7 +772,15 @@ const Dashboard = () => {
       if (finished) scheduleFinishedReload();
       const withStatus = (prev: StackInstance[]) =>
         prev.map((inst) =>
-          inst.id === payload.instance_id ? { ...inst, status: payload.status as string } : inst
+          inst.id === payload.instance_id
+            ? {
+              ...inst,
+              status: payload.status as string,
+              delete_after_clean: payload.delete_after_clean === true,
+              // The failing list shows this error and its time; the list reload skips a failure.
+              ...(payload.status === 'error' && { error_message: payload.error_message, updated_at: new Date().toISOString() }),
+            }
+            : inst
         );
       setInstances(withStatus);
     }
@@ -685,18 +798,31 @@ const Dashboard = () => {
       });
       return;
     }
+    if (msg.type === 'ws.reconnected') {
+      fetchedStatusIdsRef.current.clear();
+      // A new array runs the status effect again, also when the reload fails.
+      setInstances((prev) => [...prev]);
+      void refreshInstances();
+      return;
+    }
     if (msg.type === 'instance.status') {
       const payload = msg.payload as {
         instance_id?: string;
         status?: string;
-        namespace_status?: { status?: K8sHealthStatus };
+        namespace_status?: NamespaceStatus;
       };
+      const id = payload.instance_id;
       const nextHealth = payload.namespace_status?.status;
-      if (payload.instance_id && nextHealth) {
-        setInstanceHealth((prev) => ({ ...prev, [payload.instance_id!]: nextHealth }));
+      if (id && nextHealth) {
+        setInstanceHealth((prev) => ({ ...prev, [id]: nextHealth }));
+      }
+      // Never clear a known URL on a payload without one.
+      const url = id && payload.namespace_status ? getPrimaryUrl(payload.namespace_status) : null;
+      if (id && url) {
+        setInstanceUrls((prev) => (prev[id] === url ? prev : { ...prev, [id]: url }));
       }
     }
-  }, [scheduleReload, scheduleFinishedReload]);
+  }, [scheduleReload, scheduleFinishedReload, refreshInstances]);
 
   useWebSocket(handleWsMessage);
 
@@ -726,14 +852,16 @@ const Dashboard = () => {
         if (selectedIds.size > 0) {
           setSelectedIds(new Set());
         } else if (search) {
+          clearTimeout(searchTimerRef.current);
           setSearch('');
+          setFilterParams({ q: '' });
         }
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIds.size, search]);
+  }, [selectedIds.size, search, setFilterParams]);
 
   const clusterNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -756,9 +884,37 @@ const Dashboard = () => {
     [scope, instances, favoriteInstanceIds],
   );
 
+  const { failing, expiring } = useMemo(() => summaryLists(scopedInstances, now), [scopedInstances, now]);
+  const handleExtended = useCallback((id: string, expiresAt: string) => {
+    setInstances((prev) => prev.map((inst) => (inst.id === id ? { ...inst, expires_at: expiresAt } : inst)));
+  }, []);
+
+  const filterOptions = useMemo(() => {
+    const lists = {} as Record<IdFilterKey, { value: string; label: string }[]>;
+    for (const f of ID_FILTERS) {
+      const seen = new Map<string, string>();
+      for (const inst of scopedInstances) {
+        const id = f.id(inst);
+        if (id && !seen.has(id)) seen.set(id, f.name(inst, clusterNameMap));
+      }
+      lists[f.key] = [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+    }
+    return lists;
+  }, [scopedInstances, clusterNameMap]);
+  // An ID that is not in the scope counts as no filter.
+  const idFilter = (key: IdFilterKey) => {
+    const value = searchParams.get(key);
+    return value && filterOptions[key].some((o) => o.value === value) ? value : '';
+  };
+
+  const activeIdFilters = ID_FILTERS.map((f) => ({ ...f, value: idFilter(f.key) })).filter((f) => f.value);
+
+  const query = search.toLowerCase();
   const filtered = scopedInstances.filter((inst) => {
     if (statusFilter !== 'All' && inst.status !== statusFilter) return false;
-    if (search && !inst.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (activeIdFilters.some((f) => f.id(inst) !== f.value)) return false;
+    if (query && ![inst.name, inst.branch, inst.namespace, inst.owner_username, inst.definition_name]
+      .some((field) => field?.toLowerCase().includes(query))) return false;
     return true;
   }).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
 
@@ -802,26 +958,34 @@ const Dashboard = () => {
   }, [selectableFiltered]);
 
   const handleClearFilters = useCallback(() => {
+    clearTimeout(searchTimerRef.current);
     setSearch('');
-    setStatusFilter('All');
-  }, []);
+    setFilterParams({ q: '', status: '', cluster: '', definition: '', owner: '' });
+  }, [setFilterParams]);
 
   const selectedInstances = useMemo(() => {
     return instances.filter((inst) => selectedIds.has(inst.id));
   }, [instances, selectedIds]);
 
+  const bulkDeletePlan = useMemo(() => planBulkDelete(selectedInstances), [selectedInstances]);
+  // A status update can change what a bulk delete sends; the typed confirmation then no longer covers it.
+  const bulkDeleteIdsKey = bulkDeletePlan.ids.join(',');
+  useEffect(() => setBulkDeleteTyped(''), [bulkDeleteIdsKey]);
+
   const handleBulkActionClick = useCallback((action: BulkAction) => {
     setBulkAction(action);
+    setBulkDeleteTyped('');
     setBulkConfirmOpen(true);
   }, []);
 
   const handleBulkConfirm = useCallback(async () => {
-    if (!bulkAction || selectedIds.size === 0) return;
+    // A bulk delete sends only the stacks the API accepts; the dialog lists the skipped ones.
+    const ids = bulkAction === 'delete' ? bulkDeletePlan.ids : Array.from(selectedIds);
+    if (!bulkAction || ids.length === 0) return;
 
     setBulkConfirmOpen(false);
     setBulkLoading(true);
 
-    const ids = Array.from(selectedIds);
     try {
       let result: BulkOperationResponse;
       switch (bulkAction) {
@@ -855,7 +1019,31 @@ const Dashboard = () => {
     } finally {
       setBulkLoading(false);
     }
-  }, [bulkAction, selectedIds, showSuccess, showError, refreshInstances]);
+  }, [bulkAction, bulkDeletePlan, selectedIds, showSuccess, showError, refreshInstances]);
+
+  // The target outlives the open flag, so a closing dialog keeps its text.
+  const [deployTarget, setDeployTarget] = useState<StackInstance | null>(null);
+  const [deployOpen, setDeployOpen] = useState(false);
+  const [stopTarget, setStopTarget] = useState<StackInstance | null>(null);
+  const [stopOpen, setStopOpen] = useState(false);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const openDeploy = useCallback((inst: StackInstance) => { setDeployTarget(inst); setDeployOpen(true); }, []);
+  const openStop = useCallback((inst: StackInstance) => { setStopTarget(inst); setStopOpen(true); }, []);
+  const runQuickAction = useCallback(async (action: 'deploy' | 'stop', inst: StackInstance) => {
+    setBusyIds((prev) => new Set(prev).add(inst.id));
+    const done = () => setBusyIds((prev) => { const next = new Set(prev); next.delete(inst.id); return next; });
+    try {
+      await (action === 'deploy' ? instanceService.deploy(inst.id) : instanceService.stop(inst.id));
+      showSuccess(action === 'deploy' ? `Deployment started for ${inst.name}` : `Stop started for ${inst.name}`);
+    } catch (err) {
+      showError(await describeApiError(err, action === 'deploy' ? `Failed to start deployment of ${inst.name}` : `Failed to stop ${inst.name}`));
+      done();
+      return;
+    }
+    // Stay busy until the list shows the new status.
+    await refreshInstances();
+    done();
+  }, [showSuccess, showError, refreshInstances]);
 
   const handleBulkResultClose = useCallback(() => {
     setBulkResultOpen(false);
@@ -864,9 +1052,9 @@ const Dashboard = () => {
     setBulkAction(null);
   }, []);
 
+  // The action stays until the next click, so the dialog keeps its content while it fades out.
   const handleBulkConfirmCancel = useCallback(() => {
     setBulkConfirmOpen(false);
-    setBulkAction(null);
   }, []);
 
   const handleDismissWizard = useCallback(() => {
@@ -876,7 +1064,7 @@ const Dashboard = () => {
   }, []);
 
   if (loading) {
-    return <LoadingState label="Loading instances..." />;
+    return <LoadingState label="Loading stacks..." />;
   }
 
   if (error) {
@@ -911,7 +1099,7 @@ const Dashboard = () => {
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" component="h1">
-          Stack Instances
+          Stacks
         </Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Button
@@ -927,27 +1115,12 @@ const Dashboard = () => {
         </Box>
       </Box>
 
-      <DashboardWidgets />
-
-      <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-        {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (
-          <Chip
-            key={s.value}
-            label={s.label}
-            onClick={() => handleScopeChange(s.value)}
-            aria-pressed={scope === s.value}
-            color={scope === s.value ? 'primary' : 'default'}
-            variant={scope === s.value ? 'filled' : 'outlined'}
-          />
-        ))}
-      </Box>
-
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'center', flexWrap: 'wrap' }}>
+      <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <TextField
           size="small"
-          placeholder="Search instances..."
+          placeholder="Search stacks..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => changeSearch(e.target.value)}
           inputRef={searchRef}
           slotProps={{
             input: {
@@ -958,23 +1131,66 @@ const Dashboard = () => {
               ),
             },
           }}
-          sx={{ minWidth: 250 }}
+          sx={{ flex: 1, minWidth: 250 }}
         />
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5, display: { xs: 'none', md: 'inline' } }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', md: 'inline' } }}>
           Press <Box component="kbd" sx={{ fontFamily: 'monospace', px: 0.5, border: '1px solid', borderRadius: 3, fontSize: '0.75rem' }}>/</Box> to search
         </Typography>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {STATUSES.map((s) => (
+        <Box ref={scopeGroupRef} role="group" aria-label="Stack scope" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {SCOPES.filter((s) => s.value !== 'team' || hasTeam).map((s) => (
             <Chip
-              key={s}
-              label={s === 'All' ? 'All Statuses' : s}
-              onClick={() => setStatusFilter(s)}
-              color={statusFilter === s ? 'primary' : 'default'}
-              variant={statusFilter === s ? 'filled' : 'outlined'}
+              key={s.value}
+              label={s.label}
+              onClick={() => handleScopeChange(s.value)}
+              aria-pressed={scope === s.value}
+              color={scope === s.value ? 'primary' : 'default'}
+              variant={scope === s.value ? 'filled' : 'outlined'}
             />
           ))}
         </Box>
+        <FormControl size="small" sx={{ minWidth: 160 }}>
+          <InputLabel id={statusLabelId}>Status</InputLabel>
+          <Select
+            labelId={statusLabelId}
+            value={statusFilter}
+            label="Status"
+            onChange={(e) => setFilterParams({ status: e.target.value === 'All' ? '' : e.target.value })}
+          >
+            {STATUSES.map((s) => (
+              <MenuItem key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        {/* An active filter keeps its dropdown, so it can be removed. */}
+        {ID_FILTERS.filter((f) => filterOptions[f.key].length > 1 || idFilter(f.key)).map((f) => (
+          <FormControl key={f.key} size="small" sx={{ minWidth: 140, flex: { xs: '1 1 140px', sm: '0 0 auto' } }}>
+            <InputLabel id={`${statusLabelId}-${f.key}`}>{f.label}</InputLabel>
+            <Select
+              labelId={`${statusLabelId}-${f.key}`}
+              value={idFilter(f.key) || 'All'}
+              label={f.label}
+              onChange={(e) => setFilterParams({ [f.key]: e.target.value === 'All' ? '' : e.target.value })}
+            >
+              <MenuItem value="All">{f.all}</MenuItem>
+              {filterOptions[f.key].map((o) => (
+                <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ))}
       </Box>
+
+      <DashboardWidgets
+        failing={failing}
+        expiring={expiring}
+        onExtended={handleExtended}
+        trailing={(
+          <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, next: View | null) => changeView(next)} aria-label="View">
+            <ToggleButton value="cards">Cards</ToggleButton>
+            <ToggleButton value="table">Table</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+      />
 
       {/* Bulk Action Toolbar */}
       {selectedIds.size > 0 && (
@@ -1055,8 +1271,8 @@ const Dashboard = () => {
       {!scopeLoading && !scopeError && scopedInstances.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} aria-live="polite">
           {filtered.length === scopedInstances.length
-            ? `${scopedInstances.length} instance${scopedInstances.length === 1 ? '' : 's'}`
-            : `Showing ${filtered.length} of ${scopedInstances.length} instances`}
+            ? stacks(scopedInstances.length)
+            : `Showing ${filtered.length} of ${scopedInstances.length} stacks`}
         </Typography>
       )}
 
@@ -1089,11 +1305,11 @@ const Dashboard = () => {
         />
       ) : filtered.length === 0 ? (
         <EmptyState
-          title="No stack instances found"
-          description="Create a new instance to get started."
+          title="No stacks found"
+          description="Create a new stack to get started."
           action={
             <Button variant="outlined" onClick={() => navigate('/stack-instances/new')}>
-              Create your first instance
+              Create your first stack
             </Button>
           }
         />
@@ -1106,7 +1322,7 @@ const Dashboard = () => {
                 checked={allFilteredSelected}
                 indeterminate={someFilteredSelected}
                 onChange={toggleSelectAll}
-                slotProps={{ input: { 'aria-label': 'Select all instances' } }}
+                slotProps={{ input: { 'aria-label': 'Select all stacks' } }}
                 size="small"
               />
               <Typography variant="body2" color="text.secondary">
@@ -1114,67 +1330,158 @@ const Dashboard = () => {
               </Typography>
             </Box>
           )}
-          <Grid container spacing={3}>
-            {filtered.map((instance) => (
-              <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
-                <InstanceCard
-                  instance={instance}
-                  isSelected={selectedIds.has(instance.id)}
-                  selectable={selectableIds.has(instance.id)}
-                  isFavorite={favoriteInstanceIds.has(instance.id)}
-                  clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
-                  url={instanceUrls[instance.id]}
-                  k8sHealth={instanceHealth[instance.id]}
-                  onToggleSelect={toggleSelect}
-                  onNavigate={navigate}
-                  onFavoriteChange={handleFavoriteChange}
-                />
-              </Grid>
-            ))}
-          </Grid>
+          {view === 'table' ? (
+            <InstanceTable
+              instances={filtered}
+              selectedIds={selectedIds}
+              selectableIds={selectableIds}
+              clusterNames={clusterNameMap}
+              urls={instanceUrls}
+              canModify={(inst) => canModifyInstance(user, inst)}
+              busyIds={busyIds}
+              favoriteIds={favoriteInstanceIds}
+              health={instanceHealth}
+              onFavoriteChange={handleFavoriteChange}
+              onToggleSelect={toggleSelect}
+              onDeploy={openDeploy}
+              onStop={openStop}
+              onExtended={handleExtended}
+            />
+          ) : (
+            <Grid container spacing={3}>
+              {filtered.map((instance) => (
+                <Grid key={instance.id} size={{ xs: 12, sm: 6, md: 4 }}>
+                  <InstanceCard
+                    instance={instance}
+                    isSelected={selectedIds.has(instance.id)}
+                    selectable={selectableIds.has(instance.id)}
+                    isFavorite={favoriteInstanceIds.has(instance.id)}
+                    clusterName={instance.cluster_id ? clusterNameMap.get(instance.cluster_id) : undefined}
+                    url={instanceUrls[instance.id]}
+                    k8sHealth={instanceHealth[instance.id]}
+                    onToggleSelect={toggleSelect}
+                    onFavoriteChange={handleFavoriteChange}
+                    canModify={canModifyInstance(user, instance)}
+                    busy={busyIds.has(instance.id)}
+                    onDeploy={openDeploy}
+                    onStop={openStop}
+                    onExtended={handleExtended}
+                  />
+                </Grid>
+              ))}
+            </Grid>
+          )}
         </Box>
       )}
 
+      <DeployPreviewDialog
+        open={deployOpen}
+        instanceId={deployTarget?.id ?? ''}
+        instanceName={deployTarget?.name ?? ''}
+        onConfirm={() => { if (deployTarget) void runQuickAction('deploy', deployTarget); setDeployOpen(false); }}
+        onClose={() => setDeployOpen(false)}
+      />
+      <ConfirmDialog
+        open={stopOpen}
+        title={`Stop ${stopTarget?.name ?? ''}?`}
+        message="This uninstalls all Helm releases of the stack. The namespace stays. You can deploy the stack again later."
+        onConfirm={() => { if (stopTarget) void runQuickAction('stop', stopTarget); setStopOpen(false); }}
+        onCancel={() => setStopOpen(false)}
+        confirmText="Stop"
+      />
+
       {/* Bulk Confirm Dialog */}
       <Dialog open={bulkConfirmOpen} onClose={handleBulkConfirmCancel} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          Confirm Bulk {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''}
-        </DialogTitle>
-        <DialogContent>
-          {bulkAction === 'delete' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This action cannot be undone. Selected instances will be permanently deleted.
-            </Alert>
-          )}
-          {bulkAction === 'stop' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This uninstalls all Helm releases of the selected instances. The namespaces stay.
-            </Alert>
-          )}
-          <Typography variant="body1" sx={{ mb: 1 }}>
-            {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {selectedInstances.length} instance{selectedInstances.length === 1 ? '' : 's'}:
-          </Typography>
-          <List dense>
-            {selectedInstances.map((inst) => (
-              <ListItem key={inst.id}>
-                <ListItemText
-                  primary={inst.name}
-                  secondary={`Status: ${inst.status}`}
-                />
-              </ListItem>
-            ))}
-          </List>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
-          <Button
-            onClick={handleBulkConfirm}
-            variant="contained"
-            color={bulkAction === 'delete' ? 'error' : bulkAction === 'stop' ? 'warning' : 'primary'}
-          >
-            {bulkAction ? BULK_ACTION_LABELS[bulkAction] : 'Confirm'}
-          </Button>
-        </DialogActions>
+        {bulkAction === 'delete' ? (
+          <>
+            <DialogTitle>
+              {bulkDeletePlan.skipped.length === 0
+                ? `Delete ${stacks(bulkDeletePlan.ids.length)}?`
+                : `Delete ${bulkDeletePlan.ids.length} of ${stacks(selectedInstances.length)}?`}
+            </DialogTitle>
+            <DialogContent>
+              {bulkDeletePlan.drafts.length > 0 && (
+                <>
+                  <Typography id={draftsHeadingId} variant="subtitle2" component="h3">Removed at once (draft, nothing deployed)</Typography>
+                  <List dense aria-labelledby={draftsHeadingId}>
+                    {bulkDeletePlan.drafts.map((inst) => <ListItem key={inst.id}>{inst.name}</ListItem>)}
+                  </List>
+                </>
+              )}
+              {bulkDeletePlan.cleanup.length > 0 && (
+                <>
+                  <Typography id={cleanupHeadingId} variant="subtitle2" component="h3">Uninstalled, then removed</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Helm releases and namespaces are deleted in the background. Each stack disappears when its cleanup finishes.
+                  </Typography>
+                  <List dense aria-labelledby={cleanupHeadingId}>
+                    {bulkDeletePlan.cleanup.map((inst) => (
+                      <ListItem key={inst.id}>{inst.name}, namespace <code>{inst.namespace}</code></ListItem>
+                    ))}
+                  </List>
+                </>
+              )}
+              {bulkDeletePlan.skipped.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>{skippedMessage(bulkDeletePlan.skipped)}</Alert>
+              )}
+              <TextField
+                label='Type "delete" to confirm'
+                value={bulkDeleteTyped}
+                onChange={(e) => setBulkDeleteTyped(e.target.value)}
+                fullWidth
+                size="small"
+                autoComplete="off"
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
+              <Button
+                onClick={handleBulkConfirm}
+                variant="contained"
+                color="error"
+                disabled={bulkDeleteTyped !== 'delete' || bulkDeletePlan.ids.length === 0}
+              >
+                Delete {stacks(bulkDeletePlan.ids.length)}
+              </Button>
+            </DialogActions>
+          </>
+        ) : (
+          <>
+            <DialogTitle>
+              Confirm Bulk {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''}
+            </DialogTitle>
+            <DialogContent>
+              {bulkAction === 'stop' && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  This uninstalls all Helm releases of the selected stacks. The namespaces stay.
+                </Alert>
+              )}
+              <Typography variant="body1" sx={{ mb: 1 }}>
+                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : ''} {stacks(selectedInstances.length)}:
+              </Typography>
+              <List dense>
+                {selectedInstances.map((inst) => (
+                  <ListItem key={inst.id}>
+                    <ListItemText
+                      primary={inst.name}
+                      secondary={`Status: ${inst.status}`}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleBulkConfirmCancel}>Cancel</Button>
+              <Button
+                onClick={handleBulkConfirm}
+                variant="contained"
+                color={bulkAction === 'stop' ? 'warning' : 'primary'}
+              >
+                {bulkAction ? BULK_ACTION_LABELS[bulkAction] : 'Confirm'}
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
       {/* Bulk Results Dialog */}

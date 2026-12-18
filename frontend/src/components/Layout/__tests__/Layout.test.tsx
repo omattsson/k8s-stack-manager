@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Layout from '../index';
 import { StaticBrandingProvider } from '../../../context/BrandingContext';
@@ -8,8 +9,18 @@ vi.mock('../../../context/AuthContext', () => ({
   useAuth: vi.fn(),
 }));
 
+vi.mock('../../../api/client', () => ({
+  notificationService: { countUnread: vi.fn(() => new Promise(() => {})) },
+}));
+
+vi.mock('../../../hooks/useWebSocket', () => ({
+  useWebSocket: vi.fn(),
+}));
+
 vi.mock('../../NotificationCenter', () => ({
-  default: () => <div data-testid="notification-center">NotificationCenter</div>,
+  default: ({ variant }: { variant?: string }) => (
+    <div data-testid="notification-center" data-variant={variant}>NotificationCenter</div>
+  ),
 }));
 
 vi.mock('../../../context/ThemeContext', () => ({
@@ -114,10 +125,10 @@ describe('Layout', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Stacks' })).toBeInTheDocument();
     expect(screen.getByText('Templates')).toBeInTheDocument();
     expect(screen.getByText('Definitions')).toBeInTheDocument();
-    expect(screen.getByText('Audit Log')).toBeInTheDocument();
+    expect(screen.getByText('Audit log')).toBeInTheDocument();
   });
 
   it.each([
@@ -211,7 +222,7 @@ describe('Layout', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Cluster Health')).toBeInTheDocument();
+    expect(screen.getByText('Cluster health')).toBeInTheDocument();
     expect(screen.getByText('Analytics')).toBeInTheDocument();
   });
 
@@ -219,7 +230,7 @@ describe('Layout', () => {
     ['user', false],
     ['devops', true],
     ['admin', true],
-  ])('shows the Audit Log nav item for role %s: %s', (role, visible) => {
+  ])('shows the Audit log nav item for role %s: %s', (role, visible) => {
     (useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
       user: { ...authenticatedUser, role },
       isAuthenticated: true,
@@ -236,12 +247,12 @@ describe('Layout', () => {
       </MemoryRouter>,
     );
 
-    // The Dashboard item has no role limit and is always present.
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    // The Stacks item has no role limit and is always present.
+    expect(screen.getByRole('link', { name: 'Stacks' })).toBeInTheDocument();
     if (visible) {
-      expect(screen.getByText('Audit Log')).toBeInTheDocument();
+      expect(screen.getByText('Audit log')).toBeInTheDocument();
     } else {
-      expect(screen.queryByText('Audit Log')).not.toBeInTheDocument();
+      expect(screen.queryByText('Audit log')).not.toBeInTheDocument();
     }
   });
 
@@ -263,11 +274,102 @@ describe('Layout', () => {
     );
 
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    for (const heading of ['Main', 'Operations', 'Administration']) {
-      const el = screen.getByText(heading);
+    const headings = Array.from(nav.querySelectorAll('.MuiListSubheader-root'));
+    expect(headings.map((el) => el.textContent)).toEqual(['Stacks', 'Operations', 'Admin']);
+    for (const el of headings) {
       expect(el.tagName).toBe('DIV');
     }
     expect(nav.querySelector(':scope > li')).toBeNull();
+  });
+
+  const signIn = (role: string) =>
+    (useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
+      user: { ...authenticatedUser, role },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    });
+
+  const renderShell = () =>
+    render(
+      <MemoryRouter>
+        <Layout>
+          <div>Content</div>
+        </Layout>
+      </MemoryRouter>,
+    );
+
+  const navLinks = () =>
+    within(screen.getByRole('navigation', { name: 'Main navigation' }))
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label') ?? link.textContent);
+
+  it.each([
+    ['user', ['Stacks', 'Templates', 'Definitions']],
+    ['devops', ['Stacks', 'Templates', 'Definitions', 'Audit log', 'Cluster health', 'Analytics', 'Notification channels']],
+    ['admin', [
+      'Stacks', 'Templates', 'Definitions', 'Audit log',
+      'Cluster health', 'Analytics', 'Notification channels',
+      'Users', 'Teams', 'Clusters', 'Shared values', 'Cleanup policies', 'Orphaned namespaces',
+    ]],
+  ])('lists the nav items for role %s in order', (role, expected) => {
+    signIn(role);
+    renderShell();
+    expect(navLinks()).toEqual(expected);
+  });
+
+  it('says "Sign out", not "Logout", and has no "Dashboard" item', () => {
+    signIn('admin');
+    renderShell();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(screen.queryByText('Logout')).not.toBeInTheDocument();
+    expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'row');
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
+
+  it('names each link of the collapsed rail and the sign out button', () => {
+    localStorage.setItem('sidebar-open', 'false');
+    signIn('admin');
+    renderShell();
+    expect(navLinks()).toContain('Orphaned namespaces');
+    expect(navLinks().every((name) => name)).toBe(true);
+    expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'rail');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  describe('below md', () => {
+    let restore: () => void;
+    beforeEach(() => {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+      restore = () => { window.matchMedia = original; };
+    });
+    afterEach(() => restore());
+
+    it('opens the drawer from "Open navigation", closes it with Escape and returns focus', async () => {
+      const user = userEvent.setup();
+      signIn('user');
+      renderShell();
+      expect(screen.getByTestId('notification-center')).toHaveAttribute('data-variant', 'bar');
+      const opener = screen.getByRole('button', { name: 'Open navigation' });
+      await user.click(opener);
+      expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+      await user.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(screen.queryByRole('navigation', { name: 'Main navigation' })).not.toBeInTheDocument(),
+      );
+      expect(opener).toHaveFocus();
+    });
   });
 
   it('renders the username when authenticated', () => {

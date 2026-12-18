@@ -1,4 +1,24 @@
 import '@testing-library/jest-dom/vitest';
+import { StrictMode, createElement, isValidElement, type ComponentType, type ReactNode } from 'react';
+import { vi } from 'vitest';
+
+// The app always renders inside the app theme, and the design A parts read
+// `theme.palette.tokens`. Every `render` gets that theme (`renderHook` does not); a test's own ThemeProvider still wins.
+vi.mock('@testing-library/react', async (importOriginal) => {
+  const rtl = await importOriginal<typeof import('@testing-library/react')>();
+  const { ThemeProvider } = await import('@mui/material/styles');
+  const { createAppTheme } = await import('../theme');
+  const theme = createAppTheme('light');
+  const render = ((ui: Parameters<typeof rtl.render>[0], options?: Parameters<typeof rtl.render>[1]) => {
+    const Inner = options?.wrapper as ComponentType<{ children: ReactNode }> | undefined;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(ThemeProvider, { theme }, Inner ? createElement(Inner, null, children) : children);
+    // React runs effects twice only for a strict root. The test's own StrictMode stays in `ui`, so rerender keeps the tree.
+    const strictRoot = isValidElement(ui) && ui.type === StrictMode;
+    return rtl.render(ui, { ...options, wrapper, ...(strictRoot ? { reactStrictMode: true } : {}) });
+  }) as typeof rtl.render;
+  return { ...rtl, render };
+});
 
 /**
  * Node.js 22+ ships a built-in `localStorage` (via `--localstorage-file`) that

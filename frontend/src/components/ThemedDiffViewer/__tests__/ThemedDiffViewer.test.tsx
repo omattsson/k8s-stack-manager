@@ -6,7 +6,7 @@ import ThemedDiffViewer from '../index';
 
 interface ViewerProps {
   useDarkTheme?: boolean;
-  styles?: { gutter?: { pre?: { opacity?: number } } };
+  styles?: { gutter?: { pre?: { opacity?: number } }; titleBlock?: { height?: string; pre?: { margin?: number } } };
 }
 
 const captured: ViewerProps[] = [];
@@ -36,5 +36,9 @@ describe('ThemedDiffViewer', () => {
 
   it.each(['light', 'dark'] as const)('draws line numbers at full opacity in %s mode', (mode) => {
     expect(renderIn(mode).styles?.gutter?.pre?.opacity).toBe(1);
+  });
+
+  it('removes the pre margin in the column titles, so they are not clipped (#755)', () => {
+    expect(renderIn('light').styles?.titleBlock).toEqual({ height: 'auto', pre: { margin: 0 } });
   });
 });

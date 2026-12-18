@@ -1,6 +1,6 @@
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { Box, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useThemeMode } from '../../context/ThemeContext';
 import { checkYamlValues } from '../../utils/yamlValidation';
 
@@ -10,6 +10,8 @@ interface YamlEditorProps {
   value: string;
   onChange: (value: string) => void;
   label?: string;
+  /** Shown after the label, for example a status tag. */
+  labelEnd?: ReactNode;
   height?: string | number;
   readOnly?: boolean;
   error?: string;
@@ -22,7 +24,7 @@ interface YamlEditorProps {
   onValidationChange?: (error: string | null) => void;
 }
 
-const YamlEditor = ({ value, onChange, label, height = '300px', readOnly = false, error, onValidationChange }: YamlEditorProps) => {
+const YamlEditor = ({ value, onChange, label, labelEnd, height = '300px', readOnly = false, error, onValidationChange }: YamlEditorProps) => {
   const { mode } = useThemeMode();
   // iOS Safari zooms on focus below 16px: use 16px on phones.
   const theme = useTheme();
@@ -50,7 +52,7 @@ const YamlEditor = ({ value, onChange, label, height = '300px', readOnly = false
     <Box>
       {label && (
         <Typography variant="subtitle2" component="div" sx={{ mb: 0.5 }}>
-          {label}
+          {label}{labelEnd}
         </Typography>
       )}
       <Box

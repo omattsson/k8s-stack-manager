@@ -28,6 +28,11 @@ describe('ExtendTtlMenu', () => {
     vi.clearAllMocks();
   });
 
+  it('takes an accessible name that keeps the visible label', () => {
+    renderMenu({ ariaLabel: 'Extend my-stack' });
+    expect(screen.getByRole('button', { name: 'Extend my-stack' })).toHaveTextContent('Extend');
+  });
+
   it('lists +1 h, +4 h, +24 h and Custom...', async () => {
     const user = userEvent.setup();
     renderMenu();

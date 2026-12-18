@@ -1,4 +1,4 @@
-import { Chip } from '@mui/material';
+import { Chip, type SxProps, type Theme } from '@mui/material';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import useCountdown from '../../hooks/useCountdown';
 import { formatStopTimeWhen, hasFixedStopTime } from '../../utils/stopTime';
@@ -6,9 +6,10 @@ import type { StackInstance } from '../../types';
 
 interface ExpiryChipProps {
   instance: StackInstance;
+  sx?: SxProps<Theme>;
 }
 
-const ExpiryChip = ({ instance }: ExpiryChipProps) => {
+const ExpiryChip = ({ instance, sx = { mt: 0.5 } }: ExpiryChipProps) => {
   const countdown = useCountdown(instance.expires_at);
 
   const isExpiredByTtl = instance.status === 'stopped' && (
@@ -17,7 +18,7 @@ const ExpiryChip = ({ instance }: ExpiryChipProps) => {
   );
 
   if (isExpiredByTtl) {
-    return <Chip label="Expired" color="error" size="small" sx={{ mt: 0.5 }} />;
+    return <Chip label="Expired" color="error" size="small" sx={sx} />;
   }
 
   if (!countdown || countdown.isExpired) return null;
@@ -37,7 +38,7 @@ const ExpiryChip = ({ instance }: ExpiryChipProps) => {
         title={`Stops in ${countdown.remaining}`}
         size="small"
         color={isDeployed ? color : 'default'}
-        sx={{ mt: 0.5 }}
+        sx={sx}
       />
     );
   }
@@ -50,7 +51,7 @@ const ExpiryChip = ({ instance }: ExpiryChipProps) => {
       icon={<AccessTimeIcon />}
       size="small"
       color={color}
-      sx={{ mt: 0.5 }}
+      sx={sx}
     />
   );
 };

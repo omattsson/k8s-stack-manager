@@ -87,6 +87,10 @@ var templateChartRepoCalls = []struct {
 		_, err := r.ListByTemplate(ctx, "t-1")
 		return err
 	}},
+	{name: "CountByTemplateIDs", call: func(ctx context.Context, r models.TemplateChartConfigRepository) error {
+		_, err := r.CountByTemplateIDs(ctx, []string{"t-1"})
+		return err
+	}},
 }
 
 // TestTemplateRepoCalls_CoverInterface checks both guard tables against their

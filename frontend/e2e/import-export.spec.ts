@@ -61,7 +61,7 @@ test.describe('Import / Export Stack Definitions', () => {
     await instantiateTemplate(page, templateId, defName);
 
     // We should be on the edit page after instantiation
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -74,7 +74,7 @@ test.describe('Import / Export Stack Definitions', () => {
     const defName = uniqueName('def-dl');
     await instantiateTemplate(page, templateId, defName);
 
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -127,7 +127,7 @@ test.describe('Import / Export Stack Definitions', () => {
 
     // Should navigate to the edit page after successful import
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
-    await expect(page.getByRole('heading', { level: 1, name: /Edit Stack Definition/ })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /Edit definition/ })).toBeVisible({
       timeout: 10_000,
     });
   });

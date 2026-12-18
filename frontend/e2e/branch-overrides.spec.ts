@@ -160,7 +160,7 @@ test.describe('Per-chart branch overrides (UI)', () => {
 
     // The per-chart section renders once the chart tab is available.
     await expect(page.getByRole('tab', { name: chartName })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Using instance branch')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Using stack branch')).toBeVisible({ timeout: 10_000 });
 
     // Type a new branch into the per-chart selector.
     const overrideBranch = uniqueName('uioverride');
@@ -169,14 +169,14 @@ test.describe('Per-chart branch overrides (UI)', () => {
     await branchInput.fill('');
     await branchInput.pressSequentially(overrideBranch, { delay: 20 });
     // Typing does not change the override. Enter commits the typed text.
-    await expect(page.getByText('Using instance branch')).toBeVisible();
+    await expect(page.getByText('Using stack branch')).toBeVisible();
     await page.keyboard.press('Enter');
 
     // The chip reflects the override immediately (local state).
     await expect(page.getByText(`Override: ${overrideBranch}`)).toBeVisible({ timeout: 10_000 });
 
-    // Save Changes persists it — confirm via the API.
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    // Save in the save bar persists it — confirm via the API.
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
     await expect
       .poll(
         async () => {
@@ -187,17 +187,17 @@ test.describe('Per-chart branch overrides (UI)', () => {
       )
       .toBe(overrideBranch);
 
-    // Reset via the chip delete icon ("Reset to instance branch").
+    // Reset via the chip delete icon ("Reset to stack branch").
     await page
       .locator('.MuiChip-root')
       .filter({ hasText: `Override: ${overrideBranch}` })
       .locator('.MuiChip-deleteIcon')
       .click();
 
-    await expect(page.getByText('Using instance branch')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Using stack branch')).toBeVisible({ timeout: 10_000 });
 
-    // Save Changes removes it — confirm via the API.
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    // Save in the save bar removes it — confirm via the API.
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
     await expect
       .poll(
         async () => (await listBranchOverrides(page.request, token, instId)).length,

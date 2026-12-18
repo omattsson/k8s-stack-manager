@@ -116,9 +116,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   // Monaco keeps the Tab key until its tab-focus toggle is pressed (#760).
 
   const EDITOR_PAGES: [string, () => PageSetup, string?, string?][] = [
-    ['new stack definition', () => setup('new stack definition'), 'Add Chart'],
+    ['new stack definition', () => setup('new stack definition'), 'Add chart'],
     ['edit stack definition', () => setup('edit stack definition')],
-    ['template builder', () => setup('template builder'), 'Add Chart'],
+    ['template builder', () => setup('template builder'), 'Add chart'],
     ['template instantiate', () => setup('template instantiate')],
     // The first editor here is read-only, and a read-only editor does not keep Tab.
     ['stack instance', () => setup('stack instance'), undefined, 'Your Overrides'],
@@ -175,7 +175,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     }));
     await checkPage(page, 'light', {
       path: '/',
-      heading: 'Stack Instances',
+      heading: 'Stacks',
       onSocket: (ws) => { socket = ws; },
       before: async (p) => {
         await p.route(/\/api\/v1\/stack-instances(\?.*)?$/, (route) => (
@@ -306,7 +306,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar).toBeVisible();
           // The toolbar is dark in light mode, so the primary ring does not show on it.
@@ -370,7 +370,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().hover();
+          // The expanded sidebar shows the bell as a row with text; the rail bell has the tooltip.
+          await p.getByRole('button', { name: 'Collapse sidebar' }).click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().hover();
           await expectTooltipContrast(p, `bell tooltip (${mode})`);
         },
       });
@@ -379,7 +381,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`tooltip of a pod health icon (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           await p.getByRole('img', { name: 'Pod health: degraded' }).hover();
@@ -395,7 +397,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`pod health: a shape and a name per state (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           const shapes = new Set<string>();
@@ -459,7 +461,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
           })
         )),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const list = p.locator('.MuiPopover-paper ul');
           await expect(list.getByRole('button', { name: /, unread/ })).toBeVisible();
           const overflow = await list.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -473,7 +475,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('dashboard'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           await expectUnreadSignal(p);
@@ -489,8 +491,14 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('notifications'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await expectUnreadSignal(p);
-          await runAxe({ selector: 'main', checked: p.getByRole('button', { name: /Unread notification\s*,\s*unread/ }) });
+          // The page shows rows, not buttons: the word "Unread" and a bolder title (#825).
+          const unread = p.getByRole('row', { name: /Unread notification\s*,\s*unread/ });
+          const read = p.getByRole('row', { name: /^Read notification/ });
+          await expect(unread.getByText('Unread', { exact: true }), 'an unread row says so in a word').toBeVisible();
+          await expect(read.getByText('Unread', { exact: true }), 'a read row does not').toHaveCount(0);
+          const weight = (row: typeof read) => row.getByRole('cell').first().locator('p').first().evaluate((el) => Number(getComputedStyle(el).fontWeight));
+          expect(await weight(unread), 'an unread title is bolder than a read title').toBeGreaterThan(await weight(read));
+          await runAxe({ selector: 'main', checked: unread });
         },
       });
     });

@@ -54,6 +54,9 @@ jobs:
               # The browser YAML check is tested against the deploy parser's cases.
               - 'backend/internal/helm/testdata/**'
               - 'backend/internal/helm/values_generator.go'
+              # The namespace preview is tested against buildNamespace's cases.
+              - 'backend/internal/api/handlers/testdata/namespace_preview_cases.json'
+              - 'backend/internal/api/handlers/stack_instances.go'
             helm:
               - 'helm/**'
               # The render checks call the backup test scripts.

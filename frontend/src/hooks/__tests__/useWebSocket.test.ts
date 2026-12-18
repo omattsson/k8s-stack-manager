@@ -203,6 +203,20 @@ describe('useWebSocket', () => {
       expect(ws.send).toHaveBeenLastCalledWith(subscribeMsg('inst-1'));
     });
 
+    it('tells the listeners after a reconnect, not on the first open', () => {
+      const handler = vi.fn();
+      renderHook(() => useWebSocketModule.useWebSocket(handler));
+      const ws = mockWsInstance;
+
+      act(() => ws.emit('open', {}));
+      expect(handler).not.toHaveBeenCalled();
+
+      act(() => ws.emit('close', { code: 1006 }));
+      act(() => ws.emit('open', {}));
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith({ type: 'ws.reconnected', payload: {} });
+    });
+
     it('subscribes on the new socket after reconnectWebSocket', () => {
       const { result } = renderHook(() => useWebSocketModule.useWebSocket(vi.fn()));
       act(() => {

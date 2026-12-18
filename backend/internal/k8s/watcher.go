@@ -267,9 +267,32 @@ func statusDetailsChanged(prev, curr *NamespaceStatus) bool {
 	}
 
 	// Check ready replica counts on deployments.
-	prevReady := countReadyReplicas(prev)
-	currReady := countReadyReplicas(curr)
-	return prevReady != currReady
+	if countReadyReplicas(prev) != countReadyReplicas(curr) {
+		return true
+	}
+
+	// An ingress or a load balancer IP can appear after the pods are ready (#754).
+	return urlDigest(prev) != urlDigest(curr)
+}
+
+// urlDigest joins the ingress URLs and the sorted load balancer IPs.
+// The charts come from a map, so their order changes between polls.
+func urlDigest(ns *NamespaceStatus) string {
+	var b strings.Builder
+	for _, ing := range ns.Ingresses {
+		fmt.Fprintf(&b, "%s|%t;", ing.URL, ing.Primary)
+	}
+	var ips []string
+	for _, c := range ns.Charts {
+		for _, svc := range c.Services {
+			if svc.Type == "LoadBalancer" {
+				ips = append(ips, svc.ExternalIP)
+			}
+		}
+	}
+	sort.Strings(ips)
+	b.WriteString(strings.Join(ips, ";"))
+	return b.String()
 }
 
 // countPodStates builds a map of "phase:ready" -> count for quick comparison.

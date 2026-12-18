@@ -84,7 +84,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
     test(`list of an autocomplete field (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/stack-instances/compare',
-        heading: 'Compare Stack Instances',
+        heading: 'Compare stacks',
         ready: async (p, runAxe) => {
           await p.getByRole('combobox').first().click();
           const option = p.getByRole('listbox').getByRole('option').first();
@@ -100,7 +100,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
     test(`notification popover, rows on hover (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
         before: async (p) => {
           const notifications: Notification[] = [
@@ -115,7 +115,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
           await p.route(/\/api\/v1\/notifications\/count$/, (route) => route.fulfill({ json: { unread_count: 1 } satisfies UnreadNotificationCount }));
         },
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           const scope = '.MuiPopover-paper';

@@ -1138,11 +1138,14 @@ export const instanceService = {
   /**
    * Delete a stack instance.
    * @param id - Instance ID
+   * @returns True when a cleanup started first (202), false when the stack is gone (204)
    * @see DELETE /api/v1/stack-instances/:id
    */
-  delete: async (id: string): Promise<void> => {
+  delete: async (id: string): Promise<boolean> => {
     try {
-      await api.delete(`/api/v1/stack-instances/${id}`);
+      // 202: the stack has cluster resources, and a cleanup runs before the delete.
+      const response = await api.delete(`/api/v1/stack-instances/${id}`);
+      return response.status === 202;
     } catch (error) {
       console.error('Failed to delete instance:', error);
       throw error;

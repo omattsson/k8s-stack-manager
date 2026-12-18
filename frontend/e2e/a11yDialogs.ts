@@ -133,6 +133,11 @@ export const openActions = async (page: Page, item: string | RegExp) => {
 
 const clickButton = (name: string | RegExp) => (page: Page) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
 
+const fromMore = (item: string) => async (page: Page) => {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item, exact: true }).click();
+};
+
 /** Paths of the admin pages, for the dialog table. */
 const adminPage = (path: string, heading: string, extra?: Partial<PageSetup>): PageSetup => ({ path, heading, ...extra });
 
@@ -217,8 +222,12 @@ export const DIALOGS: DialogState[] = [
   {
     name: 'instance: delete',
     setup: () => instancePage('running'),
-    open: (page) => openActions(page, 'Delete'),
-    hover: (d) => d.getByRole('button', { name: 'Delete' }),
+    // The typed name enables the delete button, so it can be hovered.
+    open: async (page) => {
+      await openActions(page, 'Delete');
+      await page.getByRole('dialog').getByLabel(`Type "${seed.instanceName}" to confirm`).fill(seed.instanceName);
+    },
+    hover: (d) => d.getByRole('button', { name: 'Delete stack and namespace' }),
   },
   {
     name: 'instance: stop',
@@ -257,9 +266,20 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'instance: deploy preview',
-    setup: () => instancePage('draft'),
+    // Previous values make it a diff; a first deploy shows only the values (#755).
+    setup: () => instancePage('draft', {}, (p) => p.route(new RegExp(`/api/v1/stack-instances/${seed.instanceId}/deploy-preview$`), (route) => route.fulfill({ json: {
+      instance_id: seed.instanceId,
+      instance_name: seed.instanceName,
+      charts: [{ chart_name: 'app', previous_values: 'replicaCount: 1\n', pending_values: 'replicaCount: 2\n', has_changes: true }],
+    } }))),
     open: clickButton('Deploy'),
     checked: diffLineNumber,
+  },
+  {
+    name: 'instance: deploy preview, first deploy',
+    setup: () => instancePage('draft'),
+    open: clickButton('Deploy'),
+    checked: (dialog) => dialog.locator('pre').first(),
   },
   {
     name: 'instance: unsaved changes',
@@ -345,7 +365,7 @@ export const DIALOGS: DialogState[] = [
     name: 'definition: template link',
     setup: () => ({
       path: `/stack-definitions/${seed.definitionId}/edit`,
-      heading: 'Edit Stack Definition',
+      heading: 'Edit definition',
       // A real link needs a published template with charts; the dialog only needs the current link.
       before: (p) => p.route(new RegExp(`/api/v1/stack-definitions/${seed.definitionId}(\\?.*)?$`), async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
@@ -353,7 +373,7 @@ export const DIALOGS: DialogState[] = [
         return route.fulfill({ response: res, json: { ...(await res.json()), ...linkedToTemplate() } });
       }),
     }),
-    open: clickButton('Change Link'),
+    open: fromMore('Change link'),
     checked: (d) => d.getByRole('button', { name: 'Remove link' }),
     hover: (d) => d.getByRole('button', { name: 'Remove link' }),
   },
@@ -361,7 +381,7 @@ export const DIALOGS: DialogState[] = [
     name: 'definition: template upgrade',
     setup: () => ({
       path: `/stack-definitions/${seed.definitionId}/edit`,
-      heading: 'Edit Stack Definition',
+      heading: 'Edit definition',
       before: async (p) => {
         await p.route(new RegExp(`/api/v1/stack-definitions/${seed.definitionId}(\\?.*)?$`), async (route) => {
           if (route.request().method() !== 'GET') return route.continue();
@@ -379,7 +399,7 @@ export const DIALOGS: DialogState[] = [
         }));
       },
     }),
-    open: clickButton('Check for Upgrades'),
+    open: clickButton('Review upgrade'),
     checked: diffLineNumber,
     phoneChecked: (d) => d.locator('h2').first(),
   },
@@ -415,14 +435,18 @@ export const DIALOGS: DialogState[] = [
     open: clickButton(/^Import/),
   },
   // Templates
-  { name: 'template: publish', setup: publishedPreview, open: clickButton('Publish') },
+  { name: 'template: publish', setup: publishedPreview, open: fromMore('Publish') },
   {
     name: 'template: publish, from the builder',
-    setup: () => ({ path: `/templates/${seed.templateId}/edit`, heading: 'Edit Template' }),
-    open: clickButton('Save and Publish'),
+    setup: () => ({ path: `/templates/${seed.templateId}/edit`, heading: 'Edit template' }),
+    // The save bar shows from the first edit.
+    open: async (page) => {
+      await page.getByLabel('Description').fill(`Changed ${Date.now()}`);
+      await clickButton('Save and publish')(page);
+    },
   },
-  { name: 'template: clone', setup: publishedPreview, open: clickButton('Clone as Template') },
-  { name: 'template: unpublish', setup: publishedPreview, open: clickButton('Unpublish') },
+  { name: 'template: clone', setup: publishedPreview, open: fromMore('Clone as template') },
+  { name: 'template: unpublish', setup: publishedPreview, open: fromMore('Unpublish') },
   {
     name: 'template: changes since the release',
     setup: () => ({
@@ -436,7 +460,7 @@ export const DIALOGS: DialogState[] = [
     name: 'template: version comparison',
     setup: () => ({ ...publishedPreview(), before: (p) => mockTemplateVersions(p) }),
     open: async (page) => {
-      await page.getByRole('tab', { name: 'Version History' }).click();
+      await page.getByRole('tab', { name: /^Versions/ }).click();
       await page.getByRole('checkbox', { name: /version 1\.0\.0/ }).check();
       await page.getByRole('checkbox', { name: /version 2\.0\.0/ }).check();
       await page.getByRole('button', { name: 'Compare Selected Versions' }).click();
@@ -445,23 +469,23 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'gallery: quick deploy',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.locator('.MuiCard-root').filter({ hasText: seed.publishedTemplateName }).getByRole('button', { name: 'Quick Deploy' }).click();
     },
   },
   {
     name: 'gallery: bulk delete',
-    setup: () => adminPage('/templates', 'Template Gallery'),
+    setup: () => adminPage('/templates', 'Templates'),
     open: async (page) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
     },
   },
   {
     name: 'gallery: bulk result',
-    setup: () => adminPage('/templates', 'Template Gallery', {
+    setup: () => adminPage('/templates', 'Templates', {
       before: (p) => p.route(/\/api\/v1\/templates\/bulk\/delete$/, (route) => route.fulfill({
         json: { total: 2, succeeded: 1, failed: 1, results: [
           { template_id: seed.templateId, template_name: 'Worked', status: 'success' },
@@ -472,7 +496,7 @@ export const DIALOGS: DialogState[] = [
     open: async (page, dialog) => {
       await page.getByRole('tab', { name: 'My Templates' }).click();
       await page.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
+      await page.getByRole('region', { name: 'Bulk actions' }).getByRole('button', { name: /^Delete/ }).click();
       await dialog.getByRole('button', { name: /^(Confirm|Delete)/ }).click();
       await expect(dialog.getByText('Forced error')).toBeVisible();
     },
@@ -481,15 +505,24 @@ export const DIALOGS: DialogState[] = [
   // Dashboard
   {
     name: 'dashboard: bulk confirm',
-    setup: () => adminPage('/', 'Stack Instances', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    setup: () => adminPage('/', 'Stacks', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
     open: async (page) => {
-      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Stop', exact: true }).click();
     },
   },
   {
+    name: 'dashboard: bulk delete',
+    setup: () => adminPage('/', 'Stacks', { allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/] }),
+    open: async (page, dialog) => {
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
+      await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Delete', exact: true }).click();
+      await dialog.getByLabel('Type "delete" to confirm').fill('delete');
+    },
+  },
+  {
     name: 'dashboard: bulk result',
-    setup: () => adminPage('/', 'Stack Instances', {
+    setup: () => adminPage('/', 'Stacks', {
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
       before: (p) => p.route(/\/api\/v1\/stack-instances\/bulk\/stop$/, (route) => route.fulfill({
         json: { total: 2, succeeded: 1, failed: 1, results: [
@@ -499,7 +532,7 @@ export const DIALOGS: DialogState[] = [
       })),
     }),
     open: async (page, dialog) => {
-      await page.getByRole('checkbox', { name: 'Select all instances' }).check();
+      await page.getByRole('checkbox', { name: 'Select all stacks' }).check();
       await page.getByRole('toolbar', { name: 'Bulk actions' }).getByRole('button', { name: 'Stop', exact: true }).click();
       await dialog.getByRole('button', { name: /Stop/ }).click();
       await expect(dialog.getByText('Forced error')).toBeVisible();

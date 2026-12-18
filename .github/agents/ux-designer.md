@@ -49,7 +49,7 @@ The theme is in `src/theme/`:
 
 - `palette.ts`: colors (primary, secondary, error, warning, info, success, background).
 - `typography.ts`: font sizes, weights, and line heights.
-- `components.ts`: default props and style overrides of MUI components.
+- `components.ts`: default props and style overrides of MUI components. Below md, the theme makes controls 44 px; do not set a smaller height in `sx`.
 - `index.ts`: builds the MUI theme.
 - Light and dark mode: `ThemeContext` (`src/context/ThemeContext.tsx`).
 - Branding (title, logo, favicon): `BrandingContext` and `BrandLogo`.
@@ -57,13 +57,13 @@ The theme is in `src/theme/`:
 ### Components (`src/components/`)
 
 - `Layout`: AppBar, navigation (items have `minRole`), user section, content container.
-- `StatusBadge`: status to `Chip` color (draft, deploying, stabilizing, running, partial, stopped, stopping, cleaning, error).
+- `StatusChip`: status to a word and a design A tone (ok, error, warning, info, neutral); `kind="deploy"` for deploy log statuses.
 - `ConfirmDialog`: confirmation modal for destructive actions.
 - `YamlEditor`: Monaco-based YAML editor with validation.
 - `DeploymentHistory`, `PodStatusDisplay`, `BranchSelector`, `TtlSelector`, `ExtendTtlMenu`, `FavoriteButton`, `FollowButton`, `EntityLink`, `AccessUrls`, `InstanceActionsMenu`, `JsonResultView`, `ChartDiffList`, `TemplateFieldDiffList`.
 - `ProtectedRoute`: login and role guard (`requiredRole`).
 - `LoadingState`, `EmptyState`, `ErrorBoundary`: shared states.
-- `NotificationCenter`: bell menu with unread badge.
+- `NotificationCenter`: bell menu; "3 new" as text in the sidebar row and the phone bar, a badge in the collapsed rail.
 - `QuickDeployDialog`, `QuotaConfigDialog`, `DeployPreviewDialog`: task dialogs.
 - `SetupWizard`: first-run checklist (cluster, template, instance), dismissible.
 

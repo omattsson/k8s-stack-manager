@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import type { WsMessage, DeploymentStatusPayload } from '../../hooks/useWebSocket';
 import { useDeployHistory, useRollbackTargets } from '../../hooks/useDeployHistory';
@@ -32,7 +32,7 @@ import {
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CloseIcon from '@mui/icons-material/Close';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
-import StatusBadge from '../../components/StatusBadge';
+import StatusChip from '../../components/StatusChip';
 import BranchSelector from '../../components/BranchSelector';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import DeployPreviewDialog from '../../components/DeployPreviewDialog';
@@ -48,6 +48,7 @@ import { instanceService, definitionService, branchOverrideService, clusterServi
 import type { RollbackResponse, StackInstance, ChartConfig, ValueOverride, ChartBranchOverride, DeploymentLog, NamespaceStatus } from '../../types';
 import YamlEditor from '../../components/YamlEditor';
 import TtlSelector from '../../components/TtlSelector';
+import BottomBar from '../../components/BottomBar';
 import useCountdown from '../../hooks/useCountdown';
 import { useNotification } from '../../context/NotificationContext';
 import LoadingState from '../../components/LoadingState';
@@ -60,21 +61,21 @@ import { downloadBlob } from '../../utils/download';
 import ExtendTtlMenu from '../../components/ExtendTtlMenu';
 import { useBranding } from '../../context/BrandingContext';
 import { formatStopTime, hasFixedStopTime, stopTimeBounds, stopTimeError } from '../../utils/stopTime';
+import { formatDurationShort } from '../../utils/expiry';
 import { useInstanceActions, actionSecondaryText, ActionsIncompleteItem } from '../../components/InstanceActionsMenu';
 import { successfulDeploys, currentDeployLogId, defaultRollbackTarget } from '../../utils/deployHistory';
-import { mergeInstanceUpdate } from '../../utils/instanceState';
+import { mergeInstanceUpdate, DELETE_BLOCKED_STATUSES } from '../../utils/instanceState';
 import CloneDialog from './CloneDialog';
 import RollbackDialog from './RollbackDialog';
 import TeamBadge from '../../components/TeamBadge';
+import EntityLink from '../../components/EntityLink';
+import { PageBreadcrumbs } from '../../components/PageHeader';
+import EditedTag, { FieldEditedTag, editedFieldSx, editedRowSx } from '../../components/EditedTag';
 
 /** Statuses in which releases run, so a deploy is a redeploy and a rollback is possible. */
 const DEPLOYED_STATUSES = new Set(['running', 'partial', 'error']);
 
-/** True when both records have the same keys with the same values. */
-const sameRecord = (a: Record<string, string>, b: Record<string, string>): boolean => {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => b[k] === a[k]);
-};
+const metaValueSx = { color: 'text.primary', fontWeight: 600 } as const;
 
 const Detail = () => {
   const { id } = useParams<{ id: string }>();
@@ -88,18 +89,23 @@ const Detail = () => {
   const [, setOverrides] = useState<ValueOverride[]>([]);
   const [branch, setBranch] = useState('');
   const [branchOverrides, setBranchOverrides] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Set on a click, so the second of two charts with one name stays reachable; else ?chart=<name> (#755).
+  const [pickedTab, setPickedTab] = useState<number | null>(null);
   const [editedOverrides, setEditedOverrides] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Stop time in the TTL field: undefined (a preset), null (incomplete
   // input) or the ISO time. It starts with the saved fixed stop time.
   const [stopDraft, setStopDraft] = useState<string | null | undefined>(undefined);
+  // TTL preset picked in the TTL field and not yet saved.
+  const [ttlDraft, setTtlDraft] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   /** Set when an instance.deleted message for this instance arrives. */
   const [deletedRemotely, setDeletedRemotely] = useState(false);
   const { showSuccess, showError: showErrorToast } = useNotification();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const deleteBlockedId = useId();
   const [exportMenuAnchor, setExportMenuAnchor] = useState<HTMLElement | null>(null);
   /** Anchor of the header "Actions" menu (custom actions, export, clone, clean, delete). */
   const [actionsMenuAnchor, setActionsMenuAnchor] = useState<HTMLElement | null>(null);
@@ -124,6 +130,9 @@ const Detail = () => {
   const [streamingLines, setStreamingLines] = useState<Record<string, string[]>>({});
   const streamingBufferRef = useRef<Record<string, string[]>>({});
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Takes the focus when the save bar goes away, so it does not fall to the body.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [k8sStatus, setK8sStatus] = useState<NamespaceStatus | null>(null);
   // Mirror of k8sStatus for the WebSocket handler, which compares the old and the new pod set.
   const k8sStatusRef = useRef<NamespaceStatus | null>(null);
@@ -184,16 +193,49 @@ const Detail = () => {
   const initialOverridesRef = useRef<Record<string, string>>({});
   const initialBranchRef = useRef('');
   const initialBranchOverridesRef = useRef<Record<string, string>>({});
+  // Show the saved fixed stop time in the TTL field after a load or a save.
+  const savedStopTime = hasFixedStopTime(instance) ? instance?.expires_at : undefined;
+  useEffect(() => {
+    setStopDraft(savedStopTime);
+  }, [savedStopTime]);
+
+  const { maxTtlDays, portForwardEnabled, execEnabled, streamApiKeysAllowed } = useBranding();
+  const stopDraftChanged = stopDraft !== undefined && stopDraft !== savedStopTime;
+  const stopDraftError = stopDraftChanged ? stopTimeError(stopDraft, stopTimeBounds(maxTtlDays)) : null;
+  // A preset restarts the expiry from the save; a stop time or No expiry does not.
+  const expiryDirty = stopDraftChanged || (stopDraft === undefined && ttlDraft !== undefined
+    && (hasFixedStopTime(instance) || ttlDraft !== (instance?.ttl_minutes ?? 0)));
+
   // Changes after each save, so isDirty compares with the saved state again.
   const [saveCount, setSaveCount] = useState(0);
-  const isDirty = useMemo(() =>
-    branch !== initialBranchRef.current
-    || JSON.stringify(editedOverrides) !== JSON.stringify(initialOverridesRef.current)
-    || !sameRecord(branchOverrides, initialBranchOverridesRef.current),
+  // What is unsaved. A cleared editor equals no override, as handleSave sends it.
+  const dirty = useMemo(() => {
+    const overrideOf = (values: string | undefined) => (values?.trim() ? values : '');
+    return {
+      branch: branch !== initialBranchRef.current,
+      overrides: new Set(charts.filter((c) => (
+        overrideOf(editedOverrides[c.id]) !== overrideOf(initialOverridesRef.current[c.id])
+      )).map((c) => c.id)),
+      chartBranches: new Set(charts.filter((c) => (
+        (branchOverrides[c.id] ?? '') !== (initialBranchOverridesRef.current[c.id] ?? '')
+      )).map((c) => c.id)),
+    };
     // saveCount: the saved state is in refs; a save changes them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [branch, editedOverrides, branchOverrides, saveCount]
-  );
+  }, [charts, branch, editedOverrides, branchOverrides, saveCount]);
+  // The same, in the words of the save bar.
+  const dirtyParts = [
+    ...(dirty.branch ? ['branch'] : []),
+    ...(expiryDirty ? [stopDraftChanged ? 'stop time' : 'TTL'] : []),
+    ...charts.flatMap((c) => [
+      ...(dirty.overrides.has(c.id) ? [`${c.chart_name} overrides`] : []),
+      ...(dirty.chartBranches.has(c.id) ? [`${c.chart_name} branch`] : []),
+    ]),
+  ];
+  const isDirty = dirtyParts.length > 0;
+  useEffect(() => {
+    if (!isDirty) setSaveError(null);
+  }, [isDirty]);
 
   useUnsavedChanges(isDirty);
 
@@ -288,7 +330,7 @@ const Detail = () => {
           finally { if (!stale) setStatusLoading(false); }
         }
       } catch {
-        if (!stale) setError('Failed to load instance details');
+        if (!stale) setError('Failed to load stack details');
       } finally {
         if (!stale) setLoading(false);
       }
@@ -313,7 +355,7 @@ const Detail = () => {
     const fetched = await instanceService.get(instanceId);
     const inst = adjust ? adjust(fetched) : fetched;
     setInstance((prev) => (prev && wsStatusSeqRef.current !== seq
-      ? { ...inst, status: prev.status, error_message: prev.error_message }
+      ? { ...inst, status: prev.status, error_message: prev.error_message, delete_after_clean: prev.delete_after_clean }
       : inst));
   }, []);
 
@@ -336,7 +378,9 @@ const Detail = () => {
       wsStatusSeqRef.current += 1;
       // The status message carries the error message of the instance (empty
       // when the operation clears it).
-      setInstance((prev) => prev ? { ...prev, status: newStatus, error_message: payload.error_message || undefined } : prev);
+      setInstance((prev) => prev
+        ? { ...prev, status: newStatus, error_message: payload.error_message || undefined, delete_after_clean: payload.delete_after_clean === true }
+        : prev);
 
       // Clear stale K8s status at the start of any operation or when resources are gone.
       // The watcher will push fresh status via instance.status messages as pods come up.
@@ -452,8 +496,18 @@ const Detail = () => {
     return subscribeInstance(id);
   }, [id, subscribeInstance]);
 
+  const activeTab = pickedTab ?? Math.max(0, charts.findIndex((c) => c.chart_name === searchParams.get('chart')));
+  const handleTabChange = (index: number) => {
+    setPickedTab(index);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('chart', charts[index].chart_name);
+      return next;
+    }, { replace: true });
+  };
+
   /**
-   * Set the branch override of a chart in the page state. Save Changes stores
+   * Set the branch override of a chart in the page state. Save in the save bar stores
    * it. An empty branch or the instance branch removes the override.
    */
   const handleChartBranchChange = (chartId: string, newBranch: string) => {
@@ -475,24 +529,35 @@ const Detail = () => {
   const handleSave = async (): Promise<boolean> => {
     if (!id || !instance) return false;
     // "Save and deploy" also comes here, while the Save button is disabled.
-    // The button is at the top of the page, so the message shows there too.
     if (invalidOverrideMessage) {
       setError(null);
+      setSaveError(null);
       setSaveRefused(true);
       return false;
     }
+    // The bar shows the reason.
+    if (stopDraftError) return false;
     setSaving(true);
     setError(null);
-    const hadChanges = isDirty;
+    setSaveError(null);
+    // The expiry is not part of the deployed values; dirtyParts has at most one expiry item.
+    const hadChanges = dirtyParts.length > (expiryDirty ? 1 : 0);
     // The chart of the override request that runs, for the error message.
     let savingChartId: string | undefined;
     try {
-      // Update branch if changed
-      if (branch !== instance.branch) {
-        const updated = await instanceService.update(id, { branch });
+      // One update for the branch and the expiry. ttl_minutes > 0 restarts
+      // the expiry from now and 0 clears it; expires_at sets a fixed stop time.
+      const submittedTtl = ttlDraft;
+      const changes: Partial<StackInstance> = {};
+      if (branch !== instance.branch) changes.branch = branch;
+      if (stopDraftChanged && stopDraft) changes.expires_at = stopDraft;
+      else if (expiryDirty && submittedTtl !== undefined) changes.ttl_minutes = submittedTtl;
+      if (Object.keys(changes).length > 0) {
+        const updated = await instanceService.update(id, changes);
         setInstance((prev) => mergeInstanceUpdate(prev, updated));
       }
       initialBranchRef.current = branch;
+      setTtlDraft((prev) => (prev === submittedTtl ? undefined : prev));
 
       // Save changed overrides. A cleared editor deletes an existing
       // override instead of storing an empty one. The saved state is
@@ -566,6 +631,9 @@ const Detail = () => {
         return next;
       });
       showSuccess('Changes saved successfully');
+      // Only from the bar or from nothing (a disabled Save can drop the focus): an edit made while the request ran keeps its focus.
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest('[role="region"][aria-label="Page actions"]')) headingRef.current?.focus();
       if (hadChanges && DEPLOYED_STATUSES.has(instance.status)) setSavedPendingRedeploy(true);
       return true;
     } catch (err) {
@@ -574,7 +642,8 @@ const Detail = () => {
       const refusedChart = getApiErrorInfo(err).status === 400
         ? charts.find((c) => c.id === savingChartId)
         : undefined;
-      setError(await describeApiError(err, refusedChart
+      // The save bar stays while changes are unsaved, so the message shows there, next to Save.
+      setSaveError(await describeApiError(err, refusedChart
         ? `Failed to save the overrides of chart "${refusedChart.chart_name}"`
         : 'Failed to save changes'));
       return false;
@@ -582,6 +651,18 @@ const Detail = () => {
       setSaving(false);
       setSaveCount((n) => n + 1);
     }
+  };
+
+  const handleDiscard = () => {
+    setBranch(initialBranchRef.current);
+    setStopDraft(savedStopTime);
+    setTtlDraft(undefined);
+    setEditedOverrides({ ...initialOverridesRef.current });
+    setBranchOverrides({ ...initialBranchOverridesRef.current });
+    setSaveRefused(false);
+    setError(null);
+    setSaveError(null);
+    headingRef.current?.focus();
   };
 
   /**
@@ -609,10 +690,11 @@ const Detail = () => {
   const handleDelete = async () => {
     if (!id) return;
     try {
-      await instanceService.delete(id);
+      const cleanupStarted = await instanceService.delete(id);
+      if (cleanupStarted) showSuccess('Cleanup started. The stack is removed when it finishes.');
       navigate('/');
     } catch (err) {
-      setError(await describeApiError(err, 'Failed to delete instance'));
+      setError(await describeApiError(err, 'Failed to delete stack'));
     }
     setDeleteOpen(false);
   };
@@ -662,7 +744,7 @@ const Detail = () => {
       await instanceService.stop(id);
       showSuccess('Stop initiated');
     } catch (err) {
-      setError(await describeApiError(err, 'Failed to stop instance'));
+      setError(await describeApiError(err, 'Failed to stop stack'));
       setStopping(false);
       return;
     }
@@ -745,54 +827,6 @@ const Detail = () => {
     refreshDeployLogs();
   };
 
-  // Show the saved fixed stop time in the TTL field after a load or a save.
-  const savedStopTime = hasFixedStopTime(instance) ? instance?.expires_at : undefined;
-  useEffect(() => {
-    setStopDraft(savedStopTime);
-  }, [savedStopTime]);
-
-  const { maxTtlDays, portForwardEnabled, execEnabled, streamApiKeysAllowed } = useBranding();
-  const stopDraftChanged = stopDraft !== undefined && stopDraft !== savedStopTime;
-  const stopDraftError = stopDraftChanged ? stopTimeError(stopDraft, stopTimeBounds(maxTtlDays)) : null;
-
-  const handleStopTimeSave = async () => {
-    if (!id || !stopDraft || stopDraftError) return;
-    setSaving(true);
-    setError(null);
-    try {
-      // A fixed stop time: ttl_minutes becomes 0, and a deploy keeps the time.
-      const updated = await instanceService.update(id, { expires_at: stopDraft });
-      setInstance((prev) => mergeInstanceUpdate(prev, updated));
-      showSuccess(`Stop time set: ${formatStopTime(updated.expires_at)}`);
-    } catch (err) {
-      setError(await describeApiError(err, 'Failed to set the stop time'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTtlChange = async (ttlMinutes: number) => {
-    if (!id || !instance) return;
-    // Back from an unsaved stop time to the current TTL: nothing to save
-    // (a PUT would restart the TTL).
-    if (!hasFixedStopTime(instance) && ttlMinutes === (instance.ttl_minutes ?? 0)) return;
-    setSaving(true);
-    setError(null);
-    try {
-      // The update is partial. ttl_minutes > 0 sets the TTL and restarts the
-      // expiry from now; 0 clears the expiry (also a fixed stop time).
-      const updated: StackInstance = await instanceService.update(id, { ttl_minutes: ttlMinutes });
-      // Keep the follow state if the response does not have it.
-      setInstance((prev) => mergeInstanceUpdate(prev, updated));
-      showSuccess('TTL updated');
-    } catch (err) {
-      setStopDraft(savedStopTime);
-      setError(await describeApiError(err, 'Failed to update TTL'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   // Source repository of the first chart that has one. The first chart can
   // be a chart without a source repository (for example an OCI chart).
   const getRepoUrl = (): string => charts.find((c) => c.source_repo_url)?.source_repo_url ?? '';
@@ -840,6 +874,17 @@ const Detail = () => {
 
   const canDeploy = instance?.status === 'draft' || instance?.status === 'stopped';
   const canRedeploy = DEPLOYED_STATUSES.has(instance?.status ?? '');
+
+  // ?deploy=1 comes from "Create and deploy". Remove it at once, so a reload does not open the preview again.
+  useEffect(() => {
+    if (!instance || searchParams.get('deploy') !== '1') return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('deploy');
+      return next;
+    }, { replace: true });
+    if (canDeploy && canModify) setDeployPreviewOpen(true);
+  }, [instance, searchParams, setSearchParams, canDeploy, canModify]);
   const deploys = rollbackTargets.deploys;
   // An older server sends no highlights: then find the current deploy in the loaded rows.
   const currentLogId = useMemo(
@@ -860,6 +905,9 @@ const Detail = () => {
     : deploys.length >= 2);
   const canStop = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'deploying' || instance?.status === 'stabilizing';
   const canClean = instance?.status === 'running' || instance?.status === 'partial' || instance?.status === 'stopped' || instance?.status === 'error';
+  const deleteBlocked = !!instance && DELETE_BLOCKED_STATUSES.has(instance.status);
+  // A status update can start an operation while the dialog is open; its text and name check would be wrong.
+  useEffect(() => { if (deleteBlocked) setDeleteOpen(false); }, [deleteBlocked]);
 
   const renderStatusActions = (status: string) => (
     <>
@@ -877,7 +925,7 @@ const Detail = () => {
         <Button variant="contained" color="warning" disabled>Stopping...</Button>
       )}
       {status === 'cleaning' && (
-        <Button variant="outlined" color="error" disabled>Cleaning...</Button>
+        <Button variant="outlined" color="error" disabled>{instance?.delete_after_clean ? 'Deleting...' : 'Cleaning...'}</Button>
       )}
       {canStop && (
         <Button variant="contained" color="warning" onClick={() => setStopDialogOpen(true)} disabled={stopping}>
@@ -939,11 +987,20 @@ const Detail = () => {
           </MenuItem>,
         );
       }
-      items.push(
+      // The API refuses a delete during an operation (409). The item stays focusable, so the reason is read.
+      items.push(deleteBlocked ? (
+        <MenuItem key="delete" aria-disabled="true" aria-describedby={deleteBlockedId} sx={{ cursor: 'not-allowed' }}>
+          <ListItemText
+            primary="Delete"
+            secondary={`Unavailable while ${instance?.status}. ${canStop ? 'Wait for it to finish, or stop the stack.' : 'Wait for it to finish.'}`}
+            slotProps={{ primary: { color: 'text.disabled' }, secondary: { id: deleteBlockedId, sx: { whiteSpace: 'normal' } } }}
+          />
+        </MenuItem>
+      ) : (
         <MenuItem key="delete" onClick={fromActionsMenu(() => setDeleteOpen(true))} sx={{ color: 'error.main' }}>
           Delete
-        </MenuItem>,
-      );
+        </MenuItem>
+      ));
     }
     return items;
   };
@@ -951,13 +1008,15 @@ const Detail = () => {
   const LIFECYCLE_STEPS = ['draft', 'deploying', 'stabilizing', 'running'];
 
   /**
-   * Render the status lifecycle. For an error or a partial deploy the alert
-   * also shows the error message of the instance (for example the reason of
-   * a pre-deploy hook that denied the deploy).
+   * Render the status lifecycle, or null for draft and running: the status
+   * chip covers those (#755). For an error or a partial deploy the alert also
+   * shows the error message of the instance (for example the reason of a
+   * pre-deploy hook that denied the deploy).
    */
   const renderLifecycle = (status: string, errorMessage?: string) => {
+    if (status === 'draft' || status === 'running') return null;
     const activeStep = status === 'partial' ? LIFECYCLE_STEPS.indexOf('running') : LIFECYCLE_STEPS.indexOf(status);
-    const isInProgress = status === 'stopping' || status === 'cleaning';
+    const isInProgress = status === 'queued' || status === 'stopping' || status === 'cleaning';
     const isProblem = status === 'error' || status === 'partial';
     const showError = isProblem && !!errorMessage;
 
@@ -967,7 +1026,7 @@ const Detail = () => {
         {status === 'stopped' ? (
           // A normal state that the user chose or the TTL caused, not a problem.
           <Typography variant="body2" color="text.secondary" data-testid="instance-stopped-note">
-            Instance is stopped
+            Stack is stopped
           </Typography>
         ) : isProblem || isInProgress ? (
           <Alert
@@ -975,7 +1034,7 @@ const Detail = () => {
             icon={isInProgress ? <CircularProgress size={20} color="inherit" aria-hidden="true" /> : undefined}
             sx={{ py: 0.5 }}
           >
-            Instance is {status}
+            Stack is {status === 'cleaning' && instance?.delete_after_clean ? 'deleting' : status}
             {showError && (
               <Typography
                 variant="body2"
@@ -1012,7 +1071,7 @@ const Detail = () => {
   }
 
   if (loading) {
-    return <LoadingState label="Loading instance..." />;
+    return <LoadingState label="Loading stack..." />;
   }
 
   if (error && !instance) {
@@ -1021,8 +1080,20 @@ const Detail = () => {
 
   if (!instance) return null;
 
+  // The label stays "Save" while saving: BottomBar keys its buttons by label, and a new key would drop the focus.
+  const saveAction = { label: 'Save', onClick: handleSave, disabled: saving || invalidOverrideMessage !== null || stopDraftError !== null };
+  // A draft or stopped stack gets its expiry from the deploy, not from the save.
+  const restartWarning = expiryDirty && !stopDraftChanged && ttlDraft && DEPLOYED_STATUSES.has(instance.status)
+    ? `Saving restarts the expiry: the stack will stop ${formatDurationShort(ttlDraft)} from the save${countdown ? `, not in ${countdown.remaining}` : ''}.`
+    : undefined;
+  const discardAction = { label: 'Discard', onClick: handleDiscard, disabled: saving };
+  const canDeployNow = canDeploy || canRedeploy;
+
+  const lifecycle = renderLifecycle(instance.status, instance.error_message);
+
   return (
     <Box>
+      <PageBreadcrumbs items={[{ label: 'Stacks', to: '/' }, { label: instance.name }]} />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {saveRefused && invalidOverrideMessage && (
         <Alert severity="error" sx={{ mb: 2 }} data-testid="save-refused-message">{invalidOverrideMessage}</Alert>
@@ -1034,7 +1105,7 @@ const Detail = () => {
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 1 }}>
-              <Typography variant="h4" component="h1">
+              <Typography variant="h4" component="h1" ref={headingRef} tabIndex={-1} sx={{ '&:focus': { outline: 'none' } }}>
                 {instance.name}
               </Typography>
               <FavoriteButton entityType="instance" entityId={instance.id} size="medium" />
@@ -1048,44 +1119,49 @@ const Detail = () => {
                 onError={showErrorToast}
               />
               <Box component="span" aria-live="polite">
-                <StatusBadge status={instance.status} />
+                <StatusChip status={instance.status} deleting={instance.delete_after_clean} />
               </Box>
               {isExpiredByTtl && (
                 <Chip label="Expired" color="error" size="small" />
               )}
             </Box>
-            <Typography variant="body2" color="text.secondary">
-              Namespace: {instance.namespace}
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="body2" color="text.secondary">
-                Owner: {instance.owner_username || instance.owner_id}
-              </Typography>
-              <TeamBadge teamName={instance.team_name} />
-            </Box>
-            {countdown && !countdown.isExpired && (
-              (instance.status === 'running' || instance.status === 'partial') ||
-              (hasFixedStopTime(instance) && instance.status !== 'stopped')
-            ) && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-                <Chip
-                  label={hasFixedStopTime(instance)
-                    ? `Stops at ${formatStopTime(instance.expires_at)}`
-                    : `Expires in ${countdown.remaining}`}
-                  size="small"
-                  color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
-                  icon={<AccessTimeIcon />}
-                />
-                {canModify && (
-                  <ExtendTtlMenu
-                    instanceId={instance.id}
-                    expiresAt={instance.expires_at}
-                    onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
-                    onError={setError}
-                  />
-                )}
+            <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 2.5, rowGap: 0.5, flexWrap: 'wrap', typography: 'body2', color: 'text.secondary' }}>
+              {instance.cluster_name && (
+                <span>Cluster <Box component="strong" sx={metaValueSx}>{instance.cluster_name}</Box></span>
+              )}
+              {/* The API omits the name when the definition is gone: no link to a deleted page. */}
+              {instance.definition_name && (
+                <span>Definition <EntityLink entityType="stack_definition" entityId={instance.stack_definition_id} entityName={instance.definition_name} /></span>
+              )}
+              <span>Namespace <Box component="code" sx={{ fontFamily: (t) => t.typography.fontFamilyMono, color: 'text.primary' }}>{instance.namespace}</Box></span>
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                <span>Owner <Box component="strong" sx={metaValueSx}>{instance.owner_username || instance.owner_id}</Box></span>
+                <TeamBadge teamName={instance.team_name} />
               </Box>
-            )}
+              {countdown && !countdown.isExpired && (
+                (instance.status === 'running' || instance.status === 'partial') ||
+                (hasFixedStopTime(instance) && instance.status !== 'stopped')
+              ) && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Chip
+                    label={hasFixedStopTime(instance)
+                      ? `Stops at ${formatStopTime(instance.expires_at)}`
+                      : `Expires in ${countdown.remaining}`}
+                    size="small"
+                    color={countdown.isCritical ? 'error' : countdown.isWarning ? 'warning' : 'success'}
+                    icon={<AccessTimeIcon />}
+                  />
+                  {canModify && (
+                    <ExtendTtlMenu
+                      instanceId={instance.id}
+                      expiresAt={instance.expires_at}
+                      onExtended={(updated) => setInstance((prev) => mergeInstanceUpdate(prev, updated))}
+                      onError={setError}
+                    />
+                  )}
+                </Box>
+              )}
+            </Box>
           </Box>
           <Box
             sx={{
@@ -1114,7 +1190,8 @@ const Detail = () => {
               anchorEl={actionsMenuAnchor}
               open={Boolean(actionsMenuAnchor)}
               onClose={() => setActionsMenuAnchor(null)}
-              slotProps={{ list: { 'aria-labelledby': 'instance-actions-button' } }}
+              // An unavailable item says why, so the keyboard must reach it.
+              slotProps={{ list: { 'aria-labelledby': 'instance-actions-button', disabledItemsFocusable: true } }}
             >
               {renderActionsMenuItems()}
             </Menu>
@@ -1162,69 +1239,62 @@ const Detail = () => {
           </Alert>
         )}
 
-        <Divider sx={{ my: 2 }} />
+        {lifecycle && <><Divider sx={{ my: 2 }} />{lifecycle}</>}
+      </Paper>
 
-        {renderLifecycle(instance.status, instance.error_message)}
+      {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
+      {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
+        <AccessUrls
+          status={k8sStatus}
+          showPortForward={hasAtLeastRole(user?.role, 'devops')}
+          portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
+          execEnabled={needExecFlag && clusterAllowsExec}
+          instanceName={instance.name}
+          streamApiKeysAllowed={streamApiKeysAllowed}
+        />
+      )}
 
-        {/* Access URLs first: users mostly open this page to reach the stack, and one pod card per chart pushes it down (#718). */}
-        {k8sStatus && (instance.status === 'running' || instance.status === 'partial') && (
-          <AccessUrls
-            status={k8sStatus}
-            showPortForward={hasAtLeastRole(user?.role, 'devops')}
-            portForwardEnabled={needPortForwardFlag && clusterAllowsPortForward}
-            execEnabled={needExecFlag && clusterAllowsExec}
-            instanceName={instance.name}
-            streamApiKeysAllowed={streamApiKeysAllowed}
-          />
-        )}
-
-        {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
-          <Box sx={{ mb: 2 }}>
-            <Typography variant="subtitle2" component="h2" gutterBottom>Cluster Resources</Typography>
-            <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
-          </Box>
-        )}
-
+      <Paper component="section" aria-labelledby="instance-settings-heading" sx={{ p: 3, mb: 3 }}>
+        <Typography variant="h6" component="h2" id="instance-settings-heading" sx={{ mb: 2 }}>Settings</Typography>
         {/* The fields have their own labels ("Branch", "TTL (Time to Live)"). */}
-        <Box sx={{ maxWidth: 400, mt: 1 }}>
-          <BranchSelector
-            repoUrl={allRepoUrls}
-            value={branch}
-            onChange={setBranch}
-            disabled={!canModify}
-          />
-        </Box>
-
-        <Box sx={{ mt: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-            <TtlSelector
-              value={instance.ttl_minutes ?? 0}
-              onChange={handleTtlChange}
-              stopTime={stopDraft}
-              onStopTimeChange={setStopDraft}
-              acceptStopTime={savedStopTime}
-              disabled={saving || !canModify}
-            />
-            {stopDraftChanged && canModify && (
-              <Button
-                variant="contained"
-                size="small"
-                onClick={handleStopTimeSave}
-                disabled={saving || !stopDraft || stopDraftError !== null}
-                sx={{ mt: 0.5 }}
-              >
-                Save stop time
-              </Button>
-            )}
+        <Box sx={{ ...editedRowSx, columnGap: 4 }}>
+          <Box sx={{ ...editedRowSx, flex: '1 1 300px' }}>
+            <Box sx={{ maxWidth: 400, flex: '1 1 240px', minWidth: 0, ...(dirty.branch && editedFieldSx) }}>
+              <BranchSelector
+                repoUrl={allRepoUrls}
+                value={branch}
+                onChange={setBranch}
+                disabled={!canModify}
+              />
+            </Box>
+            {dirty.branch && <FieldEditedTag />}
+          </Box>
+          <Box sx={editedRowSx}>
+            <Box sx={expiryDirty ? editedFieldSx : undefined}>
+              <TtlSelector
+                value={ttlDraft ?? instance.ttl_minutes ?? 0}
+                onChange={setTtlDraft}
+                stopTime={stopDraft}
+                onStopTimeChange={setStopDraft}
+                acceptStopTime={savedStopTime}
+                disabled={saving || !canModify}
+              />
+            </Box>
+            {expiryDirty && <FieldEditedTag />}
           </Box>
         </Box>
       </Paper>
 
       {charts.length > 0 && (
         <Paper sx={{ mb: 3 }}>
-          <Tabs value={activeTab} onChange={(_e, v: number) => setActiveTab(v)} variant="scrollable">
+          <Tabs value={activeTab} onChange={(_e, v: number) => handleTabChange(v)} variant="scrollable">
             {charts.map((chart) => (
-              <Tab key={chart.id} label={chart.chart_name} />
+              <Tab
+                key={chart.id}
+                label={dirty.overrides.has(chart.id) || dirty.chartBranches.has(chart.id)
+                  ? <span>{chart.chart_name}<EditedTag /></span>
+                  : chart.chart_name}
+              />
             ))}
           </Tabs>
           <Box sx={{ p: 3 }}>
@@ -1238,7 +1308,7 @@ const Detail = () => {
 
                 {/* On a phone the chip goes below the field, so the helper text keeps its width. */}
                 <Box sx={{ mb: 2, display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-                  <Box sx={{ maxWidth: 300, flex: '1 1 240px', minWidth: 0 }}>
+                  <Box sx={{ maxWidth: 300, flex: '1 1 240px', minWidth: 0, ...(dirty.chartBranches.has(chart.id) && editedFieldSx) }}>
                     <BranchSelector
                       repoUrl={chart.source_repo_url || getRepoUrl()}
                       value={branchOverrides[chart.id] || branch}
@@ -1247,6 +1317,7 @@ const Detail = () => {
                       disabled={!canModify}
                     />
                   </Box>
+                  {dirty.chartBranches.has(chart.id) && <FieldEditedTag />}
                   {branchOverrides[chart.id] ? (
                     <Chip
                       label={`Override: ${branchOverrides[chart.id]}`}
@@ -1255,13 +1326,13 @@ const Detail = () => {
                       sx={{ mt: 1 }}
                       onDelete={canModify ? () => handleChartBranchChange(chart.id, '') : undefined}
                       deleteIcon={canModify ? (
-                        <Tooltip title="Reset to instance branch">
+                        <Tooltip title="Reset to stack branch">
                           <CloseIcon />
                         </Tooltip>
                       ) : undefined}
                     />
                   ) : (
-                    <Chip label="Using instance branch" size="small" variant="outlined" sx={{ mt: 1 }} />
+                    <Chip label="Using stack branch" size="small" variant="outlined" sx={{ mt: 1 }} />
                   )}
                 </Box>
 
@@ -1279,6 +1350,7 @@ const Detail = () => {
                     {canModify ? (
                       <YamlEditor
                         label="Your Overrides"
+                        labelEnd={dirty.overrides.has(chart.id) ? <EditedTag /> : undefined}
                         value={editedOverrides[chart.id] || ''}
                         onChange={(val) => setEditedOverrides({ ...editedOverrides, [chart.id]: val })}
                         onValidationChange={(message) => handleOverrideValidation(chart.id, message)}
@@ -1298,6 +1370,13 @@ const Detail = () => {
       )}
 
       <InstanceQuotaSection key={`quota-${instance.id}`} instanceId={instance.id} />
+
+      {(instance.status === 'running' || instance.status === 'partial' || instance.status === 'deploying' || instance.status === 'stabilizing' || instance.status === 'error' || instance.status === 'stopping' || instance.status === 'cleaning') && (
+        <Paper component="section" aria-labelledby="cluster-resources-heading" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" component="h2" id="cluster-resources-heading" gutterBottom>Cluster Resources</Typography>
+          <PodStatusDisplay status={k8sStatus} loading={statusLoading} />
+        </Paper>
+      )}
 
       <DeploymentHistory
         key={id ?? instance.id}
@@ -1324,30 +1403,37 @@ const Detail = () => {
         </Alert>
       )}
 
-      <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        <Button variant="outlined" onClick={() => navigate('/')}>
-          Back to Dashboard
-        </Button>
-        {canModify && (
-          <Button variant="contained" onClick={handleSave} disabled={saving || invalidOverrideMessage !== null}>
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
-        )}
-      </Box>
+      {canModify && isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={`Unsaved changes: ${dirtyParts.join(', ')}`}
+          warning={stopDraftError ?? invalidOverrideMessage ?? saveError ?? restartWarning}
+          actions={canDeployNow ? [discardAction, saveAction] : [discardAction]}
+          mainAction={canDeployNow
+            ? { label: 'Save and deploy', onClick: handleSaveAndDeploy, disabled: saving || deploying || rollingBack }
+            : saveAction}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Delete Instance"
-        message={`Are you sure you want to delete "${instance.name}"? This action cannot be undone.`}
+        title={`Delete ${instance.name}?`}
+        message={canClean ? (
+          <>
+            This uninstalls {charts.length === 0 ? 'the Helm releases' : `${charts.length} Helm ${charts.length === 1 ? 'release' : 'releases'}`} and deletes the namespace <code>{instance.namespace}</code>
+            {instance.cluster_name && <> on <strong>{instance.cluster_name}</strong></>}. It runs in the background and can’t be undone.
+          </>
+        ) : 'This draft has nothing on the cluster. Only the stack record and its overrides are deleted.'}
         onConfirm={handleDelete}
         onCancel={() => setDeleteOpen(false)}
-        confirmText="Delete"
+        confirmText={canClean ? 'Delete stack and namespace' : 'Delete'}
+        requireText={canClean ? instance.name : undefined}
       />
 
       <ConfirmDialog
         open={stopDialogOpen}
-        title="Stop Instance?"
-        message="This uninstalls all Helm releases of the instance. The namespace stays. You can deploy the instance again later."
+        title="Stop Stack?"
+        message="This uninstalls all Helm releases of the stack. The namespace stays. You can deploy the stack again later."
         onConfirm={() => { setStopDialogOpen(false); handleStop(); }}
         onCancel={() => setStopDialogOpen(false)}
         confirmText="Stop"
@@ -1356,7 +1442,7 @@ const Detail = () => {
       <ConfirmDialog
         open={cleanDialogOpen}
         title="Clean Namespace?"
-        message="This will uninstall all Helm releases and delete the Kubernetes namespace. The instance will return to draft status. This action cannot be undone."
+        message="This will uninstall all Helm releases and delete the Kubernetes namespace. The stack will return to draft status. This action cannot be undone."
         onConfirm={() => { setCleanDialogOpen(false); handleClean(); }}
         onCancel={() => setCleanDialogOpen(false)}
         confirmText="Clean"
