@@ -5,7 +5,7 @@ import {
   Alert,
   Card,
   CardContent,
-  Grid,
+  CardActionArea,
   Chip,
   Table,
   TableBody,
@@ -16,14 +16,12 @@ import {
   Paper,
   Button,
   LinearProgress,
-  Breadcrumbs,
-  Link as MuiLink,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import { analyticsService } from '../../api/client';
 import type { OverviewStats, TemplateStats, UserStats } from '../../types';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { scrollBoxFocusSx } from '../../utils/visuallyHidden';
@@ -45,6 +43,22 @@ const formatRelativeTime = (dateStr: string | null): string => {
   } catch {
     return 'N/A';
   }
+};
+
+/** One overview number. With `to`, the whole card links to the list behind the number. */
+const StatCard = ({ label, value, sub, to }: { label: string; value: number; sub?: string; to?: string }) => {
+  const body = (
+    <CardContent>
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      <Typography variant="h5" component="div" sx={{ fontWeight: 700 }}>{value.toLocaleString('en-US')}</Typography>
+      {sub && <Typography variant="caption" color="text.secondary">{sub}</Typography>}
+    </CardContent>
+  );
+  return (
+    <Card sx={{ flex: '1 1 160px' }}>
+      {to ? <CardActionArea component={Link} to={to} sx={{ height: '100%' }}>{body}</CardActionArea> : body}
+    </Card>
+  );
 };
 
 const successRateColor = (rate: number): 'success' | 'warning' | 'error' => {
@@ -112,25 +126,26 @@ const Analytics = () => {
     fetchData();
   }, [fetchData]);
 
+  const retention = overview?.deploy_log_retention_days ?? 0;
+  let purpose = 'Usage of templates, stacks and deploys.';
+  if (overview) {
+    purpose = retention > 0
+      ? `Usage of templates, stacks and deploys over the last ${retention} days. Older deploy logs are deleted.`
+      : 'Usage of templates, stacks and deploys. Deploy logs are kept without limit.';
+  }
+  const drafts = templates.filter((t) => !t.is_published).length;
+
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Analytics</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Analytics
-        </Typography>
-        <Button
-          variant="outlined"
-          startIcon={<RefreshIcon />}
-          onClick={fetchData}
-          disabled={loading}
-        >
-          Refresh
-        </Button>
-      </Box>
+      <PageHeader
+        title="Analytics"
+        description={purpose}
+        actions={
+          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={fetchData} disabled={loading}>
+            Refresh
+          </Button>
+        }
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -138,88 +153,15 @@ const Analytics = () => {
 
       {!loading && !allFailed && (
         <>
-          {/* Overview Cards */}
-          {(overview?.deploy_log_retention_days ?? 0) > 0 && (
-            <Alert severity="info" sx={{ mb: 2 }}>
-              The deploy counts on this page cover the last {overview?.deploy_log_retention_days} days. Older deploy
-              logs are deleted (deploy log retention).
-            </Alert>
-          )}
           {overview && (
-            <Grid container spacing={2} sx={{ mb: 4 }}>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Templates
-                    </Typography>
-                    <Typography variant="h4" component="div">{overview.total_templates}</Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Definitions
-                    </Typography>
-                    <Typography variant="h4" component="div">{overview.total_definitions}</Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Instances
-                    </Typography>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Typography variant="h4" component="div">{overview.total_instances}</Typography>
-                      <Chip
-                        label={`${overview.running_instances} running`}
-                        size="small"
-                        color="success"
-                      />
-                    </Box>
-                  </CardContent>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Running Instances
-                    </Typography>
-                    <Typography variant="h4" component="div">{overview.running_instances}</Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Total Deploys
-                    </Typography>
-                    <Typography variant="h4" component="div">{overview.total_deploys}</Typography>
-                    {(overview.deploy_log_retention_days ?? 0) > 0 && (
-                      <Typography variant="caption" color="text.secondary">
-                        Last {overview.deploy_log_retention_days} days
-                      </Typography>
-                    )}
-                  </CardContent>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card>
-                  <CardContent>
-                    <Typography color="text.secondary" gutterBottom>
-                      Users
-                    </Typography>
-                    <Typography variant="h4" component="div">{overview.total_users}</Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            </Grid>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 4 }}>
+              <StatCard label="Stacks" value={overview.total_instances} sub={`${overview.running_instances.toLocaleString('en-US')} running`} to="/?scope=all" />
+              <StatCard label="Deploys" value={overview.total_deploys} />
+              <StatCard label="Definitions" value={overview.total_definitions} to="/stack-definitions" />
+              <StatCard label="Templates" value={overview.total_templates} sub={drafts > 0 ? `${drafts} draft${drafts === 1 ? '' : 's'}` : undefined} to="/templates" />
+              {/* /admin/users is admin only. */}
+              <StatCard label="Users" value={overview.total_users} to={isAdmin ? '/admin/users' : undefined} />
+            </Box>
           )}
 
           {/* Template Usage Table */}

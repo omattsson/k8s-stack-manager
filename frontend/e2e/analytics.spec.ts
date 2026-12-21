@@ -15,11 +15,15 @@ test.describe('Analytics Page', () => {
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
   });
 
-  test('shows overview cards', async ({ page }) => {
-    // Wait for data to load — overview cards should show stats
-    await expect(page.getByRole('paragraph').filter({ hasText: 'Templates' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('paragraph').filter({ hasText: 'Definitions' })).toBeVisible();
-    await expect(page.getByRole('paragraph').filter({ hasText: /^Instances$/ })).toBeVisible();
+  test('shows overview cards that link to their lists', async ({ page }) => {
+    const main = page.locator('#main-content');
+    await expect(main.getByRole('link', { name: /^Stacks/ })).toHaveAttribute('href', '/?scope=all', { timeout: 10_000 });
+    await expect(main.getByRole('link', { name: /^Definitions/ })).toHaveAttribute('href', '/stack-definitions');
+    await expect(main.getByRole('link', { name: /^Templates/ })).toHaveAttribute('href', '/templates');
+    await expect(main.getByRole('link', { name: /^Users/ })).toHaveAttribute('href', '/admin/users');
+    await expect(main.getByRole('paragraph').filter({ hasText: /^Deploys$/ })).toBeVisible();
+    await expect(main.getByRole('link', { name: /^Deploys/ })).toHaveCount(0);
+    await expect(page.getByText(/^Usage of templates, stacks and deploys/)).toBeVisible();
   });
 
   test('shows template statistics section', async ({ page }) => {
@@ -42,13 +46,13 @@ test.describe('Analytics Page', () => {
 
   test('refresh button reloads data', async ({ page }) => {
     // Wait for initial load — use #main-content to avoid matching the nav sidebar link
-    await expect(page.locator('#main-content').getByText('Templates')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#main-content').getByRole('link', { name: /^Templates/ })).toBeVisible({ timeout: 10_000 });
 
     // Click refresh
     await page.getByRole('button', { name: 'Refresh' }).click();
 
     // Page should still show data after refresh (no errors)
-    await expect(page.locator('#main-content').getByText('Templates')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#main-content').getByRole('link', { name: /^Templates/ })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Template Usage')).toBeVisible();
     await expect(page.getByText('User Activity')).toBeVisible();
   });

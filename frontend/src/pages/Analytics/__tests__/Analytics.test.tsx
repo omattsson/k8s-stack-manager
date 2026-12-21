@@ -77,44 +77,54 @@ describe('Analytics Page', () => {
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 
-  it('says that the deploy counts cover the retention period', async () => {
-    (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockOverview, deploy_log_retention_days: 180 });
-    (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplates);
+  const load = (overview: object = mockOverview, templates: object[] = mockTemplates) => {
+    (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue(overview);
+    (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(templates);
     (analyticsService.getUserStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
-    render(
-      <MemoryRouter>
-        <Analytics />
-      </MemoryRouter>
-    );
-    expect(await screen.findByText(/The deploy counts on this page cover the last 180 days/)).toBeInTheDocument();
-    expect(screen.getByText('Last 180 days')).toBeInTheDocument();
+    render(<MemoryRouter><Analytics /></MemoryRouter>);
+  };
+
+  it('states the deploy log retention in the header', async () => {
+    load({ ...mockOverview, deploy_log_retention_days: 180 });
+    expect(await screen.findByText('Usage of templates, stacks and deploys over the last 180 days. Older deploy logs are deleted.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Analytics' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeInTheDocument();
   });
 
-  it('shows no retention note without a deploy log retention', async () => {
-    (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mockOverview, deploy_log_retention_days: 0 });
-    (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplates);
-    (analyticsService.getUserStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
-    render(
-      <MemoryRouter>
-        <Analytics />
-      </MemoryRouter>
-    );
-    expect(await screen.findByText('42')).toBeInTheDocument();
-    expect(screen.queryByText(/cover the last/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Last \d+ days$/)).not.toBeInTheDocument();
+  it('says deploy logs are kept without limit when the retention is 0', async () => {
+    load({ ...mockOverview, deploy_log_retention_days: 0 });
+    expect(await screen.findByText('Usage of templates, stacks and deploys. Deploy logs are kept without limit.')).toBeInTheDocument();
+  });
+
+  it('shows the five numbers as links to their lists', async () => {
+    load({ ...mockOverview, total_deploys: 1284 }, [
+      ...mockTemplates,
+      { ...mockTemplates[0], template_id: '2', template_name: 'Kafka', is_published: false },
+      { ...mockTemplates[0], template_id: '3', template_name: 'Redis', is_published: false },
+    ]);
+    const stacks = await screen.findByRole('link', { name: /^Stacks/ });
+    expect(stacks).toHaveAttribute('href', '/?scope=all');
+    expect(stacks).toHaveTextContent('8');
+    expect(stacks).toHaveTextContent('3 running');
+    expect(screen.getByRole('link', { name: /^Definitions/ })).toHaveAttribute('href', '/stack-definitions');
+    const templates = screen.getByRole('link', { name: /^Templates/ });
+    expect(templates).toHaveAttribute('href', '/templates');
+    expect(templates).toHaveTextContent('2 drafts');
+    expect(screen.getByRole('link', { name: /^Users/ })).toHaveAttribute('href', '/admin/users');
+    // No deploy list exists, so the Deploys number is not a link.
+    expect(screen.queryByRole('link', { name: /^Deploys/ })).not.toBeInTheDocument();
+    expect(screen.getByText('1,284')).toBeInTheDocument();
+  });
+
+  it('shows no drafts line without drafts', async () => {
+    load();
+    const templates = await screen.findByRole('link', { name: /^Templates/ });
+    expect(templates).not.toHaveTextContent(/draft/);
   });
 
   it('renders overview cards and tables on success', async () => {
-    (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue(mockOverview);
-    (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplates);
-    (analyticsService.getUserStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
-    render(
-      <MemoryRouter>
-        <Analytics />
-      </MemoryRouter>
-    );
+    load();
     await waitFor(() => {
-      expect(screen.getAllByText('5').length).toBeGreaterThanOrEqual(1); // total_templates (also in table)
       expect(screen.getByText('12')).toBeInTheDocument(); // total_definitions
       expect(screen.getByText('42')).toBeInTheDocument(); // total_deploys
       expect(screen.getByText('3 running')).toBeInTheDocument();
@@ -176,7 +186,10 @@ describe('Analytics Page', () => {
     expect(await screen.findByText('Web App')).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(analyticsService.getUserStats).not.toHaveBeenCalled();
-    expect(screen.queryByText('User Activity')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /User activity/i })).not.toBeInTheDocument();
+    // /admin/users is admin only: the Users number is text for devops.
+    expect(screen.queryByRole('link', { name: /^Users/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Users')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
