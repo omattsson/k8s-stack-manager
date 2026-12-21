@@ -44,7 +44,6 @@ const emptyCreateForm: CreateClusterRequest = {
   region: '',
   max_namespaces: 0,
   max_instances_per_user: 0,
-  is_default: false,
   use_in_cluster: false,
   allow_port_forward: false,
   allow_exec: false,
@@ -143,7 +142,6 @@ const Clusters = () => {
       region: cluster.region,
       max_namespaces: cluster.max_namespaces,
       max_instances_per_user: cluster.max_instances_per_user,
-      is_default: cluster.is_default,
       use_in_cluster: cluster.use_in_cluster ?? false,
       allow_port_forward: cluster.allow_port_forward ?? false,
       allow_exec: cluster.allow_exec ?? false,
@@ -296,8 +294,9 @@ const Clusters = () => {
               clusters.map((cluster) => {
                 const health = HEALTH[cluster.health_status] ?? UNKNOWN_HEALTH;
                 const inCluster = cluster.use_in_cluster && !cluster.api_server_url;
-                const subLine = [cluster.region, cluster.use_in_cluster && 'in-cluster'].filter(Boolean).join(', ');
+                const subLine = [cluster.region, cluster.use_in_cluster && !inCluster && 'in-cluster'].filter(Boolean).join(', ');
                 const access = accessLabel(cluster);
+                const noAccess = !cluster.allow_exec && !cluster.allow_port_forward;
                 return (
                 <TableRow key={cluster.id} hover ref={(el) => { rowRefs.current[cluster.id] = el; }}>
                   <TableCell>
@@ -320,7 +319,7 @@ const Clusters = () => {
                     )}
                   </TableCell>
                   <TableCell>{cluster.max_instances_per_user > 0 ? cluster.max_instances_per_user : 'No limit'}</TableCell>
-                  <TableCell sx={access === 'None' ? { color: 'text.secondary' } : undefined}>{access}</TableCell>
+                  <TableCell sx={noAccess ? { color: 'text.secondary' } : undefined}>{access}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <RowAction label="Test" rowName={cluster.name} onClick={() => handleTestConnection(cluster)} />
                     <RowAction label="Quotas" rowName={cluster.name} onClick={() => setQuotaTarget(cluster)} />

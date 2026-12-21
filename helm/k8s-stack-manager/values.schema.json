@@ -732,7 +732,7 @@
           "type": "object",
           "properties": {
             "enabled": {
-              "description": "Allow `stackctl stack exec` through the backend. Each cluster also needs \"Allow exec\"; only containers in allowedContainers can be used.",
+              "description": "Allow `stackctl stack exec` through the backend. Each cluster also needs \"Allow exec into pods\"; only containers in allowedContainers can be used.",
               "type": "boolean",
               "default": false
             },

@@ -20,9 +20,11 @@ test.describe('Clusters', () => {
 
   test('cluster table shows correct column headers', async ({ page }) => {
     const table = page.getByRole('region', { name: 'Clusters' });
-    for (const name of ['Cluster', 'Health', 'API server', 'Stacks per user', 'Access', 'Actions']) {
-      await expect(table.getByRole('columnheader', { name, exact: true })).toBeAttached();
+    for (const name of ['Cluster', 'Health', 'API server', 'Stacks per user', 'Access']) {
+      await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
     }
+    // Visually hidden, so only present.
+    await expect(table.getByRole('columnheader', { name: 'Actions', exact: true })).toBeAttached();
   });
 
   test('create cluster via dialog', async ({ page }) => {

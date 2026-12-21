@@ -181,8 +181,6 @@ describe('Clusters Page', () => {
     });
     expect(screen.queryByRole('button', { name: 'Make default production' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete production' })).toBeNull();
-    await waitFor(() => {
-    });
   });
 
   it('opens create dialog when Add Cluster button is clicked', async () => {
@@ -655,7 +653,7 @@ describe('Clusters Page', () => {
     const rows = [
       { ...mockClusters[0], use_in_cluster: false, allow_exec: true, allow_port_forward: true },
       { ...mockClusters[1], health_status: 'degraded', allow_exec: true, allow_port_forward: false },
-      { ...mockClusters[1], id: 'c3', name: 'local', api_server_url: '', use_in_cluster: true, region: 'westeurope', health_status: 'unreachable', allow_port_forward: true },
+      { ...mockClusters[1], id: 'c3', name: 'local', api_server_url: 'https://local.example.com:6443', use_in_cluster: true, region: 'westeurope', health_status: 'unreachable', allow_port_forward: true },
       { ...mockClusters[1], id: 'c4', name: 'edge', api_server_url: '', use_in_cluster: true, region: '', health_status: '', max_instances_per_user: 4 },
     ];
     const renderPage = async () => {
@@ -701,7 +699,8 @@ describe('Clusters Page', () => {
       expect(within(rowOf('staging')).queryByText('Default')).toBeNull();
       expect(within(rowOf('production')).getByText('westeurope')).toBeInTheDocument();
       expect(within(rowOf('local')).getByText('westeurope, in-cluster')).toBeInTheDocument();
-      expect(within(rowOf('edge')).getAllByText('in-cluster')).toHaveLength(2);
+      // The API server column already says in-cluster, so the sub-line does not repeat it.
+      expect(within(rowOf('edge')).getAllByText('in-cluster')).toHaveLength(1);
       expect(within(rowOf('production')).getByText('https://prod.example.com:6443')).toBeInTheDocument();
     });
 
@@ -766,6 +765,13 @@ describe('Clusters Page', () => {
       expect(within(dialog).queryByRole('checkbox', { name: /default/i })).toBeNull();
       expect(within(dialog).queryByRole('button', { name: 'Delete cluster' })).toBeNull();
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+      (clusterService.create as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      await user.type(within(dialog).getByRole('textbox', { name: /^name/i }), 'new');
+      await user.click(within(dialog).getByRole('checkbox', { name: /in-cluster configuration/i }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
+      await waitFor(() => expect(clusterService.create).toHaveBeenCalled());
+      expect((clusterService.create as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty('is_default');
     });
 
     it('titles the edit dialog with the name and keeps the stored kubeconfig', async () => {

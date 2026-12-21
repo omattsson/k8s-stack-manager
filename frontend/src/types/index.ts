@@ -550,7 +550,7 @@ export interface CreateClusterRequest {
   region: string;
   max_namespaces: number;
   max_instances_per_user?: number;
-  is_default: boolean;
+  is_default?: boolean;
   use_in_cluster?: boolean;
   allow_port_forward?: boolean;
   allow_exec?: boolean;
