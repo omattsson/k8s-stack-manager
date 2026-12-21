@@ -157,9 +157,7 @@ describe('Clusters Page', () => {
     );
 
     await waitFor(() => {
-      // The table header also contains "Default", so find the Chip specifically.
-      const chips = screen.getAllByText('Default');
-      expect(chips.length).toBeGreaterThanOrEqual(2); // header + chip
+      expect(screen.getAllByText('Default')).toHaveLength(1);
     });
   });
 
@@ -175,12 +173,15 @@ describe('Clusters Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Resource quotas for production')).toBeTruthy();
-      expect(screen.getByLabelText('Resource quotas for staging')).toBeTruthy();
-      expect(screen.getByLabelText('Test connection for production')).toBeTruthy();
-      expect(screen.getByLabelText('Edit production')).toBeTruthy();
-      expect(screen.getByLabelText('Delete production')).toBeTruthy();
-      expect(screen.getByLabelText('Set staging as default')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Quotas production' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Quotas staging' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Test production' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Edit production' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Delete production' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Make default staging' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Make default production' })).toBeNull();
+    await waitFor(() => {
     });
   });
 
@@ -372,7 +373,7 @@ describe('Clusters Page', () => {
       expect(screen.getByText('production')).toBeTruthy();
     });
 
-    await user.click(screen.getByLabelText('Test connection for production'));
+    await user.click(screen.getByRole('button', { name: 'Test production' }));
 
     await waitFor(() => {
       expect(clusterService.testConnection).toHaveBeenCalledWith('c1');
@@ -396,13 +397,21 @@ describe('Clusters Page', () => {
       expect(screen.getByText('staging')).toBeTruthy();
     });
 
-    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
+    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...mockClusters[0], is_default: false },
+      { ...mockClusters[1], is_default: true },
+    ]);
 
-    await user.click(screen.getByLabelText('Set staging as default'));
+    await user.click(screen.getByRole('button', { name: 'Make default staging' }));
 
     await waitFor(() => {
       expect(clusterService.setDefault).toHaveBeenCalledWith('c2');
     });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Edit staging' })).toHaveFocus();
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'Clusters' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make default staging' })).toBeNull();
   });
 
   it('updates an existing cluster via edit dialog', async () => {
@@ -633,6 +642,84 @@ describe('Clusters Page', () => {
       expect(clusterService.create).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'remote', use_in_cluster: true, kubeconfig_data: '', kubeconfig_path: '' }),
       );
+    });
+  });
+  describe('design A table (#836)', () => {
+    const rows = [
+      { ...mockClusters[0], use_in_cluster: false, allow_exec: true, allow_port_forward: true },
+      { ...mockClusters[1], health_status: 'degraded', allow_exec: true, allow_port_forward: false },
+      { ...mockClusters[1], id: 'c3', name: 'local', api_server_url: '', use_in_cluster: true, region: 'westeurope', health_status: 'unreachable', allow_port_forward: true },
+      { ...mockClusters[1], id: 'c4', name: 'edge', api_server_url: '', use_in_cluster: true, region: '', health_status: '', max_instances_per_user: 4 },
+    ];
+    const renderPage = async () => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(rows);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Clusters />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText('production');
+    };
+    const rowOf = (name: string) => screen.getByText(name, { selector: 'p, span' }).closest('tr') as HTMLElement;
+
+    it('shows the page header without a breadcrumb', async () => {
+      await renderPage();
+      expect(screen.getByRole('heading', { level: 1, name: 'Clusters' })).toBeInTheDocument();
+      expect(screen.getByText('Where stacks run. Each cluster has its own limits and access rules.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add cluster' })).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull();
+    });
+
+    it('shows the columns in a labelled region', async () => {
+      await renderPage();
+      const region = screen.getByRole('region', { name: 'Clusters' });
+      const headers = within(region).getAllByRole('columnheader').map((h) => h.textContent);
+      expect(headers).toEqual(['Cluster', 'Health', 'API server', 'Stacks per user', 'Access', 'Actions']);
+    });
+
+    it('shows health as a word with a tone', async () => {
+      await renderPage();
+      const chip = (name: string, word: string) => within(rowOf(name)).getByText(word).closest('[data-tone]');
+      expect(chip('production', 'Healthy')).toHaveAttribute('data-tone', 'ok');
+      expect(chip('staging', 'Degraded')).toHaveAttribute('data-tone', 'warning');
+      expect(chip('local', 'Unreachable')).toHaveAttribute('data-tone', 'error');
+      expect(chip('edge', 'Unknown')).toHaveAttribute('data-tone', 'neutral');
+    });
+
+    it('shows the default tag, the sub-line and the API server', async () => {
+      await renderPage();
+      expect(within(rowOf('production')).getByText('Default')).toBeInTheDocument();
+      expect(within(rowOf('staging')).queryByText('Default')).toBeNull();
+      expect(within(rowOf('production')).getByText('westeurope')).toBeInTheDocument();
+      expect(within(rowOf('local')).getByText('westeurope, in-cluster')).toBeInTheDocument();
+      expect(within(rowOf('edge')).getAllByText('in-cluster')).toHaveLength(2);
+      expect(within(rowOf('production')).getByText('https://prod.example.com:6443')).toBeInTheDocument();
+    });
+
+    it('shows stacks per user and access in words', async () => {
+      await renderPage();
+      expect(within(rowOf('production')).getByText('10')).toBeInTheDocument();
+      expect(within(rowOf('staging')).getByText('No limit')).toBeInTheDocument();
+      expect(within(rowOf('edge')).getByText('4')).toBeInTheDocument();
+      expect(within(rowOf('production')).getByText('Exec, port-forward')).toBeInTheDocument();
+      expect(within(rowOf('staging')).getByText('Exec')).toBeInTheDocument();
+      expect(within(rowOf('local')).getByText('Port-forward')).toBeInTheDocument();
+      expect(within(rowOf('edge')).getByText('None')).toBeInTheDocument();
+    });
+
+    it('keeps the header when the list fails to load', async () => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Clusters />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Failed to load clusters')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Clusters' })).toBeInTheDocument();
     });
   });
 });

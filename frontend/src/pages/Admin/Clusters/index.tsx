@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -8,13 +8,9 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
-  Paper,
-  IconButton,
   Chip,
-  Tooltip,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -24,22 +20,17 @@ import {
   Checkbox,
   Switch,
   FormHelperText,
-  Breadcrumbs,
-  Link as MuiLink,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import StarIcon from '@mui/icons-material/Star';
-import StarBorderIcon from '@mui/icons-material/StarBorder';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
-import TuneIcon from '@mui/icons-material/Tune';
 import { clusterService } from '../../../api/client';
 import type { Cluster, CreateClusterRequest, UpdateClusterRequest, ClusterTestResult } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
 import QuotaConfigDialog from '../../../components/QuotaConfigDialog';
-import { Link } from 'react-router-dom';
+import PageHeader from '../../../components/PageHeader';
+import TableScrollBox from '../../../components/TableScrollBox';
+import RowAction from '../../../components/RowAction';
+import { toneChipProps, type Tone } from '../../../components/StatusChip';
+import { visuallyHidden } from '../../../utils/visuallyHidden';
 import { useNotification } from '../../../context/NotificationContext';
 
 const emptyCreateForm: CreateClusterRequest = {
@@ -57,17 +48,16 @@ const emptyCreateForm: CreateClusterRequest = {
   allow_exec: false,
 };
 
-const healthColor = (status: string): 'success' | 'warning' | 'error' | 'default' => {
-  if (status === 'healthy') return 'success';
-  if (status === 'degraded') return 'warning';
-  if (status === 'unreachable') return 'error';
-  return 'default';
+const HEALTH: Record<string, { label: string; tone: Tone }> = {
+  healthy: { label: 'Healthy', tone: 'ok' },
+  degraded: { label: 'Degraded', tone: 'warning' },
+  unreachable: { label: 'Unreachable', tone: 'error' },
 };
+const UNKNOWN_HEALTH = { label: 'Unknown', tone: 'neutral' as Tone };
 
-const healthLabel = (status: string): string => {
-  if (!status || status === '') return 'unknown';
-  return status;
-};
+const accessLabel = (c: Cluster): string =>
+  [c.allow_exec && 'Exec', c.allow_port_forward && (c.allow_exec ? 'port-forward' : 'Port-forward')]
+    .filter(Boolean).join(', ') || 'None';
 
 const isValidClusterUrl = (url: string): boolean => {
   if (!url.trim()) return true; // empty is handled by required check
@@ -92,8 +82,11 @@ const Clusters = () => {
   const [quotaTarget, setQuotaTarget] = useState<Cluster | null>(null);
   const { showSuccess, showError } = useNotification();
 
+  // Rows stay mounted on a refresh, so focus can move to a row after an action.
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const [focusEditId, setFocusEditId] = useState<string | null>(null);
+
   const fetchClusters = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const data = await clusterService.list();
@@ -108,6 +101,12 @@ const Clusters = () => {
   useEffect(() => {
     fetchClusters();
   }, [fetchClusters]);
+
+  useEffect(() => {
+    if (!focusEditId) return;
+    rowRefs.current[focusEditId]?.querySelector<HTMLElement>('button[aria-label^="Edit "]')?.focus();
+    setFocusEditId(null);
+  }, [clusters, focusEditId]);
 
   const openCreateDialog = () => {
     setEditingCluster(null);
@@ -228,44 +227,41 @@ const Clusters = () => {
       await clusterService.setDefault(cluster.id);
       showSuccess(`${cluster.name} set as default`);
       await fetchClusters();
+      setFocusEditId(cluster.id);
     } catch {
       showError('Failed to set default cluster');
     }
   };
 
-  if (loading) {
-    return <LoadingState label="Loading clusters..." />;
-  }
-
-  if (error) {
-    return <Alert severity="error">{error}</Alert>;
-  }
-
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Clusters</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Cluster Management
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
-          Add Cluster
-        </Button>
-      </Box>
+      <PageHeader
+        title="Clusters"
+        description="Where stacks run. Each cluster has its own limits and access rules."
+        actions={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+            Add cluster
+          </Button>
+        )}
+      />
 
-      <TableContainer component={Paper}>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+
+      {loading ? (
+        <LoadingState label="Loading clusters..." />
+      ) : !error && (
+      <TableScrollBox label="Clusters">
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Region</TableCell>
-              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>API Server URL</TableCell>
-              <TableCell>Health Status</TableCell>
-              <TableCell>Default</TableCell>
-              <TableCell align="right">Actions</TableCell>
+              <TableCell>Cluster</TableCell>
+              <TableCell>Health</TableCell>
+              <TableCell>API server</TableCell>
+              <TableCell>Stacks per user</TableCell>
+              <TableCell>Access</TableCell>
+              <TableCell align="right">
+                <Box component="span" sx={visuallyHidden}>Actions</Box>
+              </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -278,70 +274,51 @@ const Clusters = () => {
                 </TableCell>
               </TableRow>
             ) : (
-              clusters.map((cluster) => (
-                <TableRow key={cluster.id}>
+              clusters.map((cluster) => {
+                const health = HEALTH[cluster.health_status] ?? UNKNOWN_HEALTH;
+                const inCluster = cluster.use_in_cluster && !cluster.api_server_url;
+                const subLine = [cluster.region, cluster.use_in_cluster && 'in-cluster'].filter(Boolean).join(', ');
+                const access = accessLabel(cluster);
+                return (
+                <TableRow key={cluster.id} hover ref={(el) => { rowRefs.current[cluster.id] = el; }}>
                   <TableCell>
-                    <Typography sx={{ fontWeight: 'medium' }}>{cluster.name}</Typography>
-                    {cluster.description && (
-                      <Typography variant="body2" color="text.secondary">{cluster.description}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{cluster.name}</Typography>
+                      {cluster.is_default && <Chip label="Default" size="small" {...toneChipProps('info')} />}
+                    </Box>
+                    {subLine && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{subLine}</Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{cluster.region || '—'}</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                    {cluster.use_in_cluster && !cluster.api_server_url ? (
-                      <Chip label="in-cluster" size="small" variant="outlined" />
-                    ) : (
+                  <TableCell>
+                    <Chip label={health.label} size="small" {...toneChipProps(health.tone)} />
+                  </TableCell>
+                  <TableCell>
+                    {inCluster ? 'in-cluster' : (
                       <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
                         {cluster.api_server_url}
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell>
-                    <Chip
-                      label={healthLabel(cluster.health_status)}
-                      color={healthColor(cluster.health_status)}
-                      size="small"
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {cluster.is_default ? (
-                      <Chip label="Default" icon={<StarIcon />} color="primary" size="small" variant="outlined" />
-                    ) : (
-                      <Tooltip title="Set as default">
-                        <IconButton size="small" aria-label={`Set ${cluster.name} as default`} onClick={() => handleSetDefault(cluster)}>
-                          <StarBorderIcon />
-                        </IconButton>
-                      </Tooltip>
+                  <TableCell>{cluster.max_instances_per_user > 0 ? cluster.max_instances_per_user : 'No limit'}</TableCell>
+                  <TableCell sx={access === 'None' ? { color: 'text.secondary' } : undefined}>{access}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <RowAction label="Test" rowName={cluster.name} onClick={() => handleTestConnection(cluster)} />
+                    <RowAction label="Quotas" rowName={cluster.name} onClick={() => setQuotaTarget(cluster)} />
+                    <RowAction label="Edit" rowName={cluster.name} onClick={() => openEditDialog(cluster)} />
+                    {!cluster.is_default && (
+                      <RowAction label="Make default" rowName={cluster.name} onClick={() => handleSetDefault(cluster)} />
                     )}
-                  </TableCell>
-                  <TableCell align="right">
-                    <Tooltip title="Resource Quotas">
-                      <IconButton size="small" aria-label={`Resource quotas for ${cluster.name}`} onClick={() => setQuotaTarget(cluster)}>
-                        <TuneIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Test Connection">
-                      <IconButton size="small" aria-label={`Test connection for ${cluster.name}`} onClick={() => handleTestConnection(cluster)}>
-                        <CheckCircleIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Edit">
-                      <IconButton size="small" aria-label={`Edit ${cluster.name}`} onClick={() => openEditDialog(cluster)}>
-                        <EditIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton size="small" aria-label={`Delete ${cluster.name}`} onClick={() => setDeleteTarget(cluster)} color="error">
-                        <DeleteIcon />
-                      </IconButton>
-                    </Tooltip>
+                    <RowAction label="Delete" rowName={cluster.name} destructive onClick={() => setDeleteTarget(cluster)} />
                   </TableCell>
                 </TableRow>
-              ))
+                );
+              })
             )}
           </TableBody>
         </Table>
-      </TableContainer>
+      </TableScrollBox>
+      )}
 
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
