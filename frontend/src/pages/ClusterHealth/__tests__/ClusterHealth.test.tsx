@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ClusterHealth from '../index';
 
@@ -83,6 +83,63 @@ const mockUtilization = {
 describe('ClusterHealth Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  const mockLoad = (summary: object = mockSummary) => {
+    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
+    (clusterService.getHealthSummary as ReturnType<typeof vi.fn>).mockResolvedValue(summary);
+    (clusterService.getNodes as ReturnType<typeof vi.fn>).mockResolvedValue(mockNodes);
+    (clusterService.getNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockNamespaces);
+    (clusterService.getUtilization as ReturnType<typeof vi.fn>).mockResolvedValue({ namespaces: [] });
+  };
+
+  it('shows the header with the time of the last successful load', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    mockLoad();
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeInTheDocument();
+    expect(await screen.findByText('Nodes, capacity and namespaces of one cluster. Updated 0 s ago.')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(screen.getByText(/Updated 20 s ago\./)).toBeInTheDocument();
+    expect(clusterService.getHealthSummary).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(100_000); });
+    expect(screen.getByText(/Updated 2 min ago\./)).toBeInTheDocument();
+  });
+
+  it('keeps the time of the last successful load when a refresh fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    mockLoad();
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText(/Updated 0 s ago/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Refresh every 30 s' }));
+    (clusterService.getHealthSummary as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(await screen.findByText('Failed to load cluster health data')).toBeInTheDocument();
+    expect(screen.getByText(/Updated 30 s ago/)).toBeInTheDocument();
+  });
+
+  it('shows the four summary numbers with the board wording', async () => {
+    mockLoad({ ...mockSummary, ready_node_count: 2, requested_cpu: '3600m', requested_memory: '14.25Gi' });
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    expect(await screen.findByText('2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Nodes ready')).toBeInTheDocument();
+    expect(screen.getByText('Degraded')).toBeInTheDocument();
+    expect(screen.getByText('CPU requested')).toBeInTheDocument();
+    expect(screen.getByText('3.6 of 7.2 cores')).toBeInTheDocument();
+    expect(screen.getByText('Memory requested')).toBeInTheDocument();
+    expect(screen.getByText('Stack namespaces')).toBeInTheDocument();
+    expect(screen.queryByText(/Above 90%/)).not.toBeInTheDocument();
+  });
+
+  it('says in words when a resource is requested above 90%', async () => {
+    mockLoad({ ...mockSummary, requested_cpu: '6840m', requested_memory: '25.65Gi' });
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    // CPU is 95%: the text shows. Memory is 90% exactly: no text.
+    expect(await screen.findByText('Above 90%: new stacks may not schedule')).toBeInTheDocument();
+    expect(screen.getAllByText('Above 90%: new stacks may not schedule')).toHaveLength(1);
+    expect(screen.getByRole('progressbar', { name: 'CPU requested 95%' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Memory requested 90%' })).toBeInTheDocument();
   });
 
   it('renders loading spinner initially', () => {
@@ -94,7 +151,7 @@ describe('ClusterHealth Page', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Cluster Health')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 
@@ -112,7 +169,7 @@ describe('ClusterHealth Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('3 / 3')).toBeInTheDocument();
+      expect(screen.getByText('3 of 3')).toBeInTheDocument();
     });
 
     expect(screen.getByText('node-1')).toBeInTheDocument();
@@ -219,10 +276,10 @@ describe('ClusterHealth Page', () => {
     expect(screen.getByText('247 GiB')).toBeInTheDocument();
     expect(screen.queryByText('259033492Ki')).not.toBeInTheDocument();
     // Summary shows requests against allocatable, not allocatable against capacity.
-    expect(screen.getByText('Requested 10% of allocatable. Capacity 192 cores.')).toBeInTheDocument();
-    expect(screen.getByText('19.2 cores / 192 cores')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'CPU requested 10% of allocatable' })).toHaveAttribute('aria-valuenow', '10');
-    expect(screen.getByRole('progressbar', { name: 'Memory requested 10% of allocatable' })).toHaveAttribute('aria-valuenow', '10');
+    expect(screen.getByText('19.2 of 192 cores')).toBeInTheDocument();
+    expect(screen.getByText('74 of 741 GiB')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'CPU requested 10%' })).toHaveAttribute('aria-valuenow', '10');
+    expect(screen.getByRole('progressbar', { name: 'Memory requested 10%' })).toHaveAttribute('aria-valuenow', '10');
   });
 
   it('shows allocatable without a bar when the API sends no requests', async () => {
@@ -240,7 +297,7 @@ describe('ClusterHealth Page', () => {
 
     expect(await screen.findByText('7.2 cores')).toBeInTheDocument();
     expect(screen.getByText('Allocatable. Capacity 8 cores.')).toBeInTheDocument();
-    expect(screen.getByText('CPU', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('CPU allocatable', { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole('progressbar', { name: /requested/ })).not.toBeInTheDocument();
   });
 });

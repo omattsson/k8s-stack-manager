@@ -537,7 +537,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       });
       await checkPage(page, mode, {
         path: '/admin/cluster-health',
-        heading: 'Cluster Health',
+        heading: 'Cluster health',
         before: async (p) => {
           const json = (path: RegExp, body: unknown) => p.route(path, (route) => route.fulfill({ json: body }));
           // The page reads only these fields of a cluster.
@@ -562,6 +562,8 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ready: async (p, runAxe) => {
           // Each mock reached the page.
           await expect(p.getByRole('progressbar', { name: /^CPU requested 95%/ }), 'the summary').toBeVisible();
+          // Above 90% is said in words, not by the colour of the bar alone.
+          await expect(p.getByText('Above 90%: new stacks may not schedule')).toBeVisible();
           await expect(p.getByText('a11y-node'), 'the nodes').toBeVisible();
           for (const [namespace, percent] of [['stack-low', '50%'], ['stack-mid', '80%'], ['stack-high', '95%']]) {
             const row = p.getByRole('row', { name: new RegExp(namespace) });

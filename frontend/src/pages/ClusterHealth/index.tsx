@@ -32,6 +32,7 @@ import type {
   NamespaceResourceUsage,
 } from '../../types';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
 import { formatCpuCores, formatMemoryQuantity, quantityPercent } from '../../utils/quantity';
 
 const AUTO_REFRESH_INTERVAL = 30000;
@@ -46,6 +47,24 @@ const ResourceBar = ({ label, percent, used, limit, minLabelWidth }: { label: st
     </Typography>
   </Box>
 );
+
+/** "11.2 of 15 cores" when both values share a unit, else "128 MiB of 1 GiB". */
+const ofPair = (a: string, b: string): string => {
+  const unit = (v: string) => v.slice(v.lastIndexOf(' ') + 1);
+  return unit(a) === unit(b) && a.includes(' ') ? `${a.slice(0, a.lastIndexOf(' '))} of ${b}` : `${a} of ${b}`;
+};
+
+/** Seconds, then minutes, since a time. Only this text re-renders each second. */
+const UpdatedAgo = ({ at }: { at: number }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [at]);
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  return <>Updated {s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`} ago.</>;
+};
 
 interface SummaryResourceCardProps {
   title: string;
@@ -63,28 +82,34 @@ interface SummaryResourceCardProps {
 const SummaryResourceCard = ({ title, requested, allocatable, capacity, format }: SummaryResourceCardProps) => {
   const percent = requested ? quantityPercent(requested, allocatable) : 0;
   return (
-    <Card>
+    <Card sx={{ height: '100%' }}>
       <CardContent>
         <Typography color="text.secondary" gutterBottom>
-          {title}
+          {requested ? `${title} requested` : `${title} allocatable`}
         </Typography>
         <Typography variant="h5" component="div">
-          {requested ? `${format(requested)} / ${format(allocatable)}` : format(allocatable)}
+          {requested ? ofPair(format(requested), format(allocatable)) : format(allocatable)}
         </Typography>
-        {requested && (
-          <LinearProgress
-            variant="determinate"
-            value={Math.min(percent, 100)}
-            color={getUsageColor(percent)}
-            aria-label={`${title} requested ${percent}% of allocatable`}
-            sx={{ mt: 1 }}
-          />
+        {requested ? (
+          <>
+            <LinearProgress
+              variant="determinate"
+              value={Math.min(percent, 100)}
+              color={getUsageColor(percent)}
+              aria-label={`${title} requested ${percent}%`}
+              sx={{ mt: 1 }}
+            />
+            {percent > 90 && (
+              <Typography variant="caption" component="div" sx={{ color: (t) => t.palette.tokens.warnInk, mt: 0.5 }}>
+                Above 90%: new stacks may not schedule
+              </Typography>
+            )}
+          </>
+        ) : (
+          <Typography variant="caption" color="text.secondary">
+            Allocatable. Capacity {format(capacity)}.
+          </Typography>
         )}
-        <Typography variant="caption" color="text.secondary">
-          {requested
-            ? `Requested ${percent}% of allocatable. Capacity ${format(capacity)}.`
-            : `Allocatable. Capacity ${format(capacity)}.`}
-        </Typography>
       </CardContent>
     </Card>
   );
@@ -157,6 +182,7 @@ const ClusterHealth = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Fetch cluster list
@@ -195,6 +221,7 @@ const ClusterHealth = () => {
       setNodes(nodesData ?? []);
       setNamespaces(namespacesData ?? []);
       setUtilization(utilizationData.namespaces ?? []);
+      setLoadedAt(Date.now());
     } catch {
       setError('Failed to load cluster health data');
     } finally {
@@ -250,12 +277,12 @@ const ClusterHealth = () => {
     );
   };
 
+  const purpose = 'Nodes, capacity and namespaces of one cluster.';
+
   if (clusters.length === 0 && !loading && !error) {
     return (
       <Box>
-        <Typography variant="h4" component="h1" gutterBottom>
-          Cluster Health
-        </Typography>
+        <PageHeader title="Cluster health" description={purpose} />
         <Alert severity="info">No clusters registered. Add a cluster first.</Alert>
       </Box>
     );
@@ -263,20 +290,10 @@ const ClusterHealth = () => {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Cluster Health
-        </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-              />
-            }
-            label="Auto-refresh"
-          />
+      <PageHeader
+        title="Cluster health"
+        description={<>{purpose}{loadedAt !== null && <> <UpdatedAgo at={loadedAt} /></>}</>}
+        actions={<>
           {clusters.length > 0 && (
             <FormControl size="small" sx={{ minWidth: { xs: 160, sm: 200 } }}>
               <InputLabel id="cluster-select-label">Cluster</InputLabel>
@@ -294,8 +311,17 @@ const ClusterHealth = () => {
               </Select>
             </FormControl>
           )}
-        </Box>
-      </Box>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={autoRefresh}
+                onChange={(e) => setAutoRefresh(e.target.checked)}
+              />
+            }
+            label="Refresh every 30 s"
+          />
+        </>}
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -306,14 +332,14 @@ const ClusterHealth = () => {
           {/* Summary Cards */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <Card>
+              <Card sx={{ height: '100%' }}>
                 <CardContent>
                   <Typography color="text.secondary" gutterBottom>
-                    Nodes
+                    Nodes ready
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <Typography variant="h5" component="div">
-                      {summary.ready_node_count} / {summary.node_count}
+                      {summary.ready_node_count} of {summary.node_count}
                     </Typography>
                     <Chip
                       label={summary.ready_node_count === summary.node_count ? 'Healthy' : 'Degraded'}
@@ -343,10 +369,10 @@ const ClusterHealth = () => {
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <Card>
+              <Card sx={{ height: '100%' }}>
                 <CardContent>
                   <Typography color="text.secondary" gutterBottom>
-                    Namespaces
+                    Stack namespaces
                   </Typography>
                   <Typography variant="h5" component="div">
                     {summary.namespace_count}

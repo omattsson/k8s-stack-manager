@@ -1038,7 +1038,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'cluster health',
     spec: {
       path: '/admin/cluster-health',
-      heading: 'Cluster Health',
+      heading: 'Cluster health',
       // The e2e backend has no cluster access: the live health (summary,
       // nodes), namespace and utilization reads of the default cluster answer 500.
       allowed5xx: [/^GET \/api\/v1\/clusters\/[^/]+\/(health\/(summary|nodes)|namespaces|utilization)$/],

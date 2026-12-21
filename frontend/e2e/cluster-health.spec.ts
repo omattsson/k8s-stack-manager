@@ -86,13 +86,13 @@ test.describe('Cluster Health', () => {
     await loginAsAdmin(page);
     await mockClusterAPIs(page);
     await page.goto('/admin/cluster-health');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with correct heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible();
   });
 
   test('shows cluster selector dropdown', async ({ page }) => {
@@ -103,17 +103,17 @@ test.describe('Cluster Health', () => {
   });
 
   test('shows auto-refresh toggle', async ({ page }) => {
-    // FormControlLabel with label "Auto-refresh" wraps a Switch.
-    await expect(page.getByLabel('Auto-refresh')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('switch', { name: 'Refresh every 30 s' })).toBeVisible({ timeout: 10_000 });
   });
 
   test('summary cards render after loading', async ({ page }) => {
     // Wait for the loading spinner to disappear, then check card titles.
     await expect(page.getByRole('status')).toBeHidden({ timeout: 10_000 });
-    await expect(page.getByText('Nodes').first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('CPU', { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Memory', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Namespaces', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Nodes ready')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^CPU (requested|allocatable)$/)).toBeVisible();
+    await expect(page.getByText(/^Memory (requested|allocatable)$/)).toBeVisible();
+    await expect(page.getByText('Stack namespaces')).toBeVisible();
+    await expect(page.getByText(/Updated \d+ (s|min) ago\./)).toBeVisible();
   });
 
   test('nodes table renders with correct column headers', async ({ page }) => {
@@ -173,7 +173,7 @@ test.describe('Cluster Health', () => {
 
     // Reload to trigger the intercepted requests.
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible({
       timeout: 10_000,
     });
 
