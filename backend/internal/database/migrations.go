@@ -1148,6 +1148,10 @@ func (d *Database) AutoMigrate() error {
 	migrator.AddMigration(createTeamsMigration())
 	migrator.AddMigration(addTeamIDMigration())
 
+	// Migration 72: notification_delivery_logs (channel_id, created_at) index
+	// for the last delivery in the channel list (#834).
+	migrator.AddMigration(deliveryLogLatestIndexMigration())
+
 	// Run migrations
 	if err := migrator.MigrateUp(); err != nil {
 		return err

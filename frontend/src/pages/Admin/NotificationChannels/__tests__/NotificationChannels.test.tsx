@@ -110,7 +110,7 @@ describe('NotificationChannels Page', () => {
 
     // Verify heading
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Notification channels');
-        expect(screen.getByRole('button', { name: 'New channel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New channel' })).toBeInTheDocument();
   });
 
   it('shows a success toast when the Enabled switch changes', async () => {
@@ -283,11 +283,90 @@ describe('NotificationChannels Page', () => {
 
     const test = await screen.findByRole('button', { name: 'Test slack-prod' });
     await user.click(test);
-    expect(test).toBeDisabled();
+    // The busy button keeps the keyboard focus and names the progress.
+    const busy = screen.getByRole('button', { name: 'Testing… slack-prod' });
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    expect(busy).toHaveFocus();
+    await user.click(busy);
+    expect(notificationChannelService.test).toHaveBeenCalledTimes(1);
     finish({ success: true, message: 'Test sent' });
     expect(await screen.findByText('Test sent')).toBeInTheDocument();
     await waitFor(() => expect(notificationChannelService.list).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('button', { name: 'Test slack-prod' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Test slack-prod' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('reloads the deliveries of the open row after a test', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([mockChannels[0]]);
+    vi.mocked(notificationChannelService.getSubscriptions).mockResolvedValue([]);
+    vi.mocked(notificationChannelService.deliveryLogs)
+      .mockResolvedValueOnce({ logs: [], total: 0 })
+      .mockResolvedValueOnce({
+        logs: [{ id: 'l1', channel_id: 'ch1', channel_name: 'slack-prod', event_type: 'test', status: 'success', status_code: 200, created_at: '2026-12-01T10:00:00Z' }],
+        total: 1,
+      });
+    vi.mocked(notificationChannelService.test).mockResolvedValue({ success: true, message: 'Test sent' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Show details slack-prod' }));
+    expect(await screen.findByText('No deliveries yet.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Test slack-prod' }));
+    const deliveries = await screen.findByRole('region', { name: 'Recent deliveries' });
+    expect(within(deliveries).getByText('Test send')).toBeInTheDocument();
+    expect(notificationChannelService.deliveryLogs).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows loading, not "No events", until the events arrive', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([mockChannels[0]]);
+    let resolveEvents: (v: string[]) => void = () => {};
+    vi.mocked(notificationChannelService.getSubscriptions).mockReturnValue(new Promise((r) => { resolveEvents = r; }));
+    vi.mocked(notificationChannelService.deliveryLogs).mockResolvedValue({ logs: [], total: 0 });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Show details slack-prod' }));
+    expect(screen.getByText('Loading events…')).toBeInTheDocument();
+    expect(screen.queryByText('No events')).not.toBeInTheDocument();
+    resolveEvents(['deployment.success']);
+    expect(await screen.findByText('Deployment succeeded')).toBeInTheDocument();
+  });
+
+  it('says so when the deliveries fail to load', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([mockChannels[0]]);
+    vi.mocked(notificationChannelService.getSubscriptions).mockResolvedValue([]);
+    vi.mocked(notificationChannelService.deliveryLogs).mockRejectedValue(new Error('boom'));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Show details slack-prod' }));
+    expect(await screen.findByText('Could not load the deliveries.')).toBeInTheDocument();
+    expect(screen.queryByText('No deliveries yet.')).not.toBeInTheDocument();
+  });
+
+  it('points Details at the open row with aria-controls', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([mockChannels[0]]);
+    vi.mocked(notificationChannelService.getSubscriptions).mockResolvedValue([]);
+    vi.mocked(notificationChannelService.deliveryLogs).mockResolvedValue({ logs: [], total: 0 });
+    renderPage();
+
+    const toggle = await screen.findByRole('button', { name: 'Show details slack-prod' });
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    await user.click(toggle);
+    const id = toggle.getAttribute('aria-controls');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id!)).toContainElement(screen.getByTestId('channel-filters-ch1'));
+  });
+
+  it('shows Unknown when the last delivery could not be read', async () => {
+    vi.mocked(notificationChannelService.list).mockResolvedValue([
+      { ...mockChannels[0], last_delivery_status: null, last_delivery_status_code: null, last_delivery_at: null, last_delivery_unknown: true },
+    ]);
+    renderPage();
+
+    const row = within(await screen.findByTestId('channel-row-ch1'));
+    expect(row.getByText('Unknown')).toBeInTheDocument();
+    expect(row.queryByText('Never')).not.toBeInTheDocument();
   });
 
   it('creates a channel with filters from the Filters section', async () => {

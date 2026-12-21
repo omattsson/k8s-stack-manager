@@ -1187,6 +1187,8 @@ export interface NotificationChannelWithCount extends NotificationChannel {
   last_delivery_status?: string | null;
   last_delivery_status_code?: number | null;
   last_delivery_at?: string | null;
+  /** True when the server could not read the deliveries; null then does not mean "never". */
+  last_delivery_unknown?: boolean;
 }
 
 export interface NotificationChannelSubscription {

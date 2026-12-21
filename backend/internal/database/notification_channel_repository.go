@@ -420,7 +420,8 @@ func (r *GORMNotificationChannelRepository) CreateDeliveryLog(ctx context.Contex
 }
 
 // LatestDeliveryByChannel returns the newest delivery log of each channel.
-// Rows that tie on created_at resolve to the lowest id.
+// created_at has whole seconds and ids are random, so on a tie in one second
+// the row kept is arbitrary.
 func (r *GORMNotificationChannelRepository) LatestDeliveryByChannel(ctx context.Context) (map[string]models.NotificationDeliveryLog, error) {
 	var rows []models.NotificationDeliveryLog
 	err := r.db.WithContext(ctx).Raw(`SELECT l.channel_id, l.status, l.status_code, l.created_at

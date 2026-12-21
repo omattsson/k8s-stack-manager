@@ -226,10 +226,9 @@ const NotificationChannels = () => {
 
   // Delivery logs (expandable row)
   const [expandedChannelId, setExpandedChannelId] = useState<string | null>(null);
-  const [deliveryLogs, setDeliveryLogs] = useState<NotificationDeliveryLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(false);
-  // Event types of the open row; null when they failed to load.
-  const [detailEvents, setDetailEvents] = useState<string[] | null>([]);
+  // Deliveries and event types of the open row: undefined while loading, null when they failed.
+  const [deliveryLogs, setDeliveryLogs] = useState<NotificationDeliveryLog[] | null | undefined>(undefined);
+  const [detailEvents, setDetailEvents] = useState<string[] | null | undefined>(undefined);
   const activeLogRequest = React.useRef<string | null>(null);
 
   const fetchChannels = useCallback(async () => {
@@ -401,6 +400,15 @@ const NotificationChannels = () => {
   }, [deleteTarget, fetchChannels, showSuccess, showError]);
 
   // --- Test ---
+  const loadDeliveries = useCallback(async (channelId: string) => {
+    try {
+      const result = await notificationChannelService.deliveryLogs(channelId, 20, 0);
+      if (activeLogRequest.current === channelId) setDeliveryLogs(result.logs ?? []);
+    } catch {
+      if (activeLogRequest.current === channelId) setDeliveryLogs(null);
+    }
+  }, []);
+
   const handleTest = useCallback(async (channel: NotificationChannel) => {
     setTestingId(channel.id);
     try {
@@ -419,8 +427,9 @@ const NotificationChannels = () => {
     } finally {
       setTestingId(null);
       fetchChannels();
+      if (activeLogRequest.current === channel.id) loadDeliveries(channel.id);
     }
-  }, [fetchChannels]);
+  }, [fetchChannels, loadDeliveries]);
 
   // --- Subscriptions ---
   const openSubscriptionsDialog = useCallback(async (channel: NotificationChannel) => {
@@ -479,28 +488,14 @@ const NotificationChannels = () => {
       return;
     }
     setExpandedChannelId(channelId);
-    setDeliveryLogs([]);
-    setDetailEvents([]);
-    setLogsLoading(true);
+    setDeliveryLogs(undefined);
+    setDetailEvents(undefined);
     activeLogRequest.current = channelId;
     notificationChannelService.getSubscriptions(channelId)
       .then((events) => { if (activeLogRequest.current === channelId) setDetailEvents(events); })
       .catch(() => { if (activeLogRequest.current === channelId) setDetailEvents(null); });
-    try {
-      const result = await notificationChannelService.deliveryLogs(channelId, 20, 0);
-      if (activeLogRequest.current === channelId) {
-        setDeliveryLogs(result.logs ?? []);
-      }
-    } catch {
-      if (activeLogRequest.current === channelId) {
-        setDeliveryLogs([]);
-      }
-    } finally {
-      if (activeLogRequest.current === channelId) {
-        setLogsLoading(false);
-      }
-    }
-  }, [expandedChannelId]);
+    await loadDeliveries(channelId);
+  }, [expandedChannelId, loadDeliveries]);
 
   // Group event types into categories, including any from the API not in our static map
   const categorizedEventTypes = useCallback((): Record<string, string[]> => {
@@ -553,6 +548,7 @@ const NotificationChannels = () => {
             <TableBody>
               {channels.map((channel) => {
                 const open = expandedChannelId === channel.id;
+                const detailId = `channel-details-${channel.id}`;
                 return (
                   <React.Fragment key={channel.id}>
                     <TableRow selected={open} data-testid={`channel-row-${channel.id}`}>
@@ -577,7 +573,9 @@ const NotificationChannels = () => {
                       <TableCell>{FORMAT_SHORT[channel.format ?? 'generic']}</TableCell>
                       <TableCell>{eventCount(channel.subscription_count ?? 0)}</TableCell>
                       <TableCell>
-                        {channel.last_delivery_at ? (
+                        {channel.last_delivery_unknown ? (
+                          <Typography variant="body2" color="text.secondary">Unknown</Typography>
+                        ) : channel.last_delivery_at ? (
                           <Chip
                             size="small"
                             label={`${deliveryCode(channel.last_delivery_status_code, channel.last_delivery_status)}, ${timeAgo(channel.last_delivery_at)}`}
@@ -600,20 +598,21 @@ const NotificationChannels = () => {
                           variant="text"
                           size="small"
                           aria-expanded={open}
+                          aria-controls={open ? detailId : undefined}
                           aria-label={`${open ? 'Hide' : 'Show'} details ${channel.name}`}
                           onClick={() => handleToggleExpand(channel.id)}
                           onFocus={revealOnFocus}
                         >
                           Details
                         </Button>
-                        <RowAction label="Test" rowName={channel.name} onClick={() => handleTest(channel)} disabled={testingId === channel.id} />
+                        <RowAction label={testingId === channel.id ? 'Testing…' : 'Test'} rowName={channel.name} onClick={() => handleTest(channel)} disabled={testingId === channel.id} />
                         <RowAction label="Edit" rowName={channel.name} onClick={() => openEditDialog(channel)} />
                         <RowAction label="Delete" rowName={channel.name} onClick={() => handleDeleteClick(channel)} destructive />
                       </TableCell>
                     </TableRow>
 
                     {open && (
-                      <TableRow>
+                      <TableRow id={detailId}>
                         <TableCell colSpan={6} sx={{ bgcolor: (t) => t.palette.tokens.codeBg }}>
                           <Box
                             component="dl"
@@ -622,9 +621,11 @@ const NotificationChannels = () => {
                             <Typography component="dt" variant="body2" color="text.secondary">Events</Typography>
                             <Box component="dd" sx={{ m: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
                               <Typography variant="body2">
-                                {detailEvents === null
-                                  ? 'Could not load the events.'
-                                  : detailEvents.length === 0 ? 'No events' : detailEvents.map(eventTypeLabel).join(', ')}
+                                {detailEvents === undefined
+                                  ? 'Loading events…'
+                                  : detailEvents === null
+                                    ? 'Could not load the events.'
+                                    : detailEvents.length === 0 ? 'No events' : detailEvents.map(eventTypeLabel).join(', ')}
                               </Typography>
                               <RowAction label="Edit events" rowName={channel.name} onClick={() => openSubscriptionsDialog(channel)} />
                             </Box>
@@ -636,11 +637,14 @@ const NotificationChannels = () => {
                           <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>
                             Recent deliveries
                           </Typography>
-                          {logsLoading && <CircularProgress size={20} aria-label="Loading deliveries" />}
-                          {!logsLoading && deliveryLogs.length === 0 && (
+                          {deliveryLogs === undefined && <CircularProgress size={20} aria-label="Loading deliveries" />}
+                          {deliveryLogs === null && (
+                            <Typography variant="body2" color="text.secondary">Could not load the deliveries.</Typography>
+                          )}
+                          {deliveryLogs?.length === 0 && (
                             <Typography variant="body2" color="text.secondary">No deliveries yet.</Typography>
                           )}
-                          {!logsLoading && deliveryLogs.length > 0 && (
+                          {deliveryLogs && deliveryLogs.length > 0 && (
                             <TableScrollBox label="Recent deliveries">
                               <Table size="small">
                                 <TableHead>

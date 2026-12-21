@@ -8,6 +8,7 @@ type RowActionProps = {
   /** The row it acts on; the accessible name is "<label> <rowName>" (label in name, WCAG 2.5.3). */
   rowName: string;
   destructive?: boolean;
+  /** Looks and acts disabled but keeps the focus (aria-disabled), for an action that is running. */
   disabled?: boolean;
 } & (
   | { onClick: () => void; to?: never }
@@ -21,9 +22,10 @@ const RowAction = ({ label, rowName, onClick, to, destructive, disabled }: RowAc
     size="small"
     color={destructive ? 'error' : 'primary'}
     aria-label={`${label} ${rowName}`}
-    onClick={onClick}
+    onClick={disabled ? undefined : onClick}
     onFocus={revealOnFocus}
-    disabled={disabled}
+    aria-disabled={disabled || undefined}
+    sx={disabled ? { color: 'text.disabled' } : undefined}
     {...(to ? { component: Link, to } : {})}
   >
     {label}

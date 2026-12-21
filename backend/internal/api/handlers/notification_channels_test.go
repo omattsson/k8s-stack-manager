@@ -405,6 +405,9 @@ func TestNotificationChannelHandler_ListChannels_LatestDelivery(t *testing.T) {
 	assert.EqualValues(t, 502, ch1["last_delivery_status_code"])
 	assert.Equal(t, t0.Add(time.Hour).Format(time.RFC3339), ch1["last_delivery_at"])
 
+	_, unknown := ch1["last_delivery_unknown"]
+	assert.False(t, unknown, "last_delivery_unknown only when the lookup failed")
+
 	ch2 := byID["ch2"]
 	for _, key := range []string{"last_delivery_status", "last_delivery_status_code", "last_delivery_at"} {
 		v, ok := ch2[key]
@@ -424,6 +427,7 @@ func TestNotificationChannelHandler_ListChannels_LatestDeliveryError(t *testing.
 
 	ch1 := listChannelsByID(t, router)["ch1"]
 	assert.Nil(t, ch1["last_delivery_status"])
+	assert.Equal(t, true, ch1["last_delivery_unknown"], "the client must not show Never")
 	assert.EqualValues(t, 1, ch1["subscription_count"])
 }
 
