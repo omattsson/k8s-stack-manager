@@ -123,11 +123,10 @@ stackctl version
 
 The backend needs a registered Kubernetes cluster to deploy stacks to. The simplest option is to register the cluster that the backend runs on. The backend then uses its own service account.
 
-1. In the UI, go to **Admin > Clusters** and click **Add Cluster**.
+1. In the UI, go to **Admin > Clusters** and click **Add cluster**.
 2. Enter the **Name** `default`.
-3. Select **Use in-cluster configuration (the backend service account)**. The API Server URL is then optional.
-4. Select **Set as default cluster**.
-5. Save the cluster.
+3. Select **Use in-cluster configuration (the backend service account)**. The API server URL is then optional.
+4. Click **Add cluster**. The first cluster becomes the default. To change it later, use **Make default** in the cluster row.
 
 You can also register an external cluster. Enter a kubeconfig. For a kubeconfig that you paste as data, you must set `KUBECONFIG_ENCRYPTION_KEY` (the key is in `backend.secrets`). Without this key, the backend rejects kubeconfig data. A kubeconfig path does not need the key.
 

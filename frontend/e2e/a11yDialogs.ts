@@ -579,23 +579,27 @@ export const DIALOGS: DialogState[] = [
   // Clusters
   {
     name: 'clusters: add',
-    setup: () => adminPage('/admin/clusters', 'Cluster Management'),
+    setup: () => adminPage('/admin/clusters', 'Clusters'),
     open: clickButton(/^Add/),
   },
   {
     name: 'clusters: edit',
-    setup: () => adminPage('/admin/clusters', 'Cluster Management'),
+    setup: () => adminPage('/admin/clusters', 'Clusters'),
     open: (page) => page.getByRole('button', { name: `Edit ${admin.clusterName}` }).click(),
   },
   {
     name: 'clusters: delete',
-    setup: () => adminPage('/admin/clusters', 'Cluster Management'),
-    open: (page) => page.getByRole('button', { name: `Delete ${admin.clusterName}` }).click(),
+    setup: () => adminPage('/admin/clusters', 'Clusters'),
+    open: async (page) => {
+      await page.getByRole('button', { name: `Edit ${admin.clusterName}` }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete cluster' }).click();
+      await expect(page.getByRole('dialog', { name: 'Delete cluster' })).toBeVisible();
+    },
   },
   {
     name: 'clusters: resource quotas',
-    setup: () => adminPage('/admin/clusters', 'Cluster Management'),
-    open: (page) => page.getByRole('button', { name: `Resource quotas for ${admin.clusterName}` }).click(),
+    setup: () => adminPage('/admin/clusters', 'Clusters'),
+    open: (page) => page.getByRole('button', { name: `Quotas ${admin.clusterName}` }).click(),
   },
   // Notification channels
   {

@@ -79,7 +79,7 @@ All values with their types, defaults and descriptions are in the values schema 
 | `backend.rbac.scope` | `namespace` | `namespace`: all rights, custom resources included, in each stack namespace (RoleBinding `k8s-stack-manager-access`); outside them the backend reads nodes and pods, and creates, labels and deletes stack namespaces. `cluster`: a fixed list of namespaced resources (pods, Secrets, Deployments, Roles and more) in all namespaces, without namespaced custom resources. Helm runs as the backend in both scopes, so a stack chart can change objects in other stack namespaces too (with `cluster`, in any namespace). Neither scope lets a chart create cluster-scoped objects such as CRDs, ClusterRoles or webhooks. |
 | `backend.maxInstanceTtlDays` | `30` | Longest time to live and latest stop time of a stack |
 | `backend.portForward.enabled` | `false` | `stackctl stack port-forward` through the backend. Each cluster also needs "Allow port-forward". |
-| `backend.exec.enabled` | `false` | `stackctl stack exec` through the backend. Each cluster also needs "Allow exec", and only containers in `backend.exec.allowedContainers` can be used. |
+| `backend.exec.enabled` | `false` | `stackctl stack exec` through the backend. Each cluster also needs "Allow exec into pods", and only containers in `backend.exec.allowedContainers` can be used. |
 | `backend.streams.allowApiKeys` | `false` | Let API keys open port-forward and exec streams (API keys have no scopes) |
 | `externalSecrets.enabled` | `false` | Create the backend Secret with the External Secrets Operator (for example from Azure Key Vault) |
 | `argoRollouts.enabled` | `false` | Argo Rollouts with a canary strategy instead of Deployments |
