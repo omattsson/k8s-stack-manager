@@ -239,7 +239,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
       text: /forced warning/,
       setup: () => ({
         path: '/admin/notification-channels',
-        heading: 'Notification Channels',
+        heading: 'Notification channels',
         before: (p) => p.route(/\/api\/v1\/admin\/notification-channels$/, (route) => (
           route.request().method() === 'POST'
             ? route.fulfill({ status: 201, json: {
@@ -255,7 +255,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
         )),
       }),
       trigger: async (page) => {
-        await page.getByRole('button', { name: 'Create Channel' }).click();
+        await page.getByRole('button', { name: 'New channel' }).click();
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('textbox', { name: 'Name' }).fill('a11y');
         await dialog.getByRole('textbox', { name: 'Webhook URL' }).fill('https://example.com/hook');

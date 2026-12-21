@@ -112,7 +112,7 @@ async function waitForDelivery(channelId: string, eventType: string): Promise<De
 async function openPage(page: Page) {
   await page.addInitScript((t) => localStorage.setItem('token', t), devops.token);
   await page.goto('/admin/notification-channels');
-  await expect(page.getByRole('heading', { name: 'Notification Channels' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notification channels' })).toBeVisible();
 }
 
 /**
@@ -268,7 +268,7 @@ test.describe('Notification channels', () => {
     const name = uniqueName('e2e-nc-crud');
     await openPage(page);
 
-    await page.getByRole('button', { name: 'Create Channel' }).click();
+    await page.getByRole('button', { name: 'New channel' }).click();
     const dialog = page.getByRole('dialog', { name: 'Create Notification Channel' });
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     // The client checks the scheme before the server does.
@@ -280,20 +280,26 @@ test.describe('Notification channels', () => {
     await expect(page.getByText('Channel created')).toBeVisible();
     const row = rowOf(page, name);
     await expect(row).toBeVisible();
-    await expect(row.getByTestId(/^channel-filters-/)).toHaveText('All instances');
-    const id = (await row.getByTestId(/^channel-filters-/).getAttribute('data-testid'))!.replace('channel-filters-', '');
+    await expect(row.getByText(`${new URL(CLOSED_URL).host}/…`)).toBeVisible();
+    await expect(row.getByText('No events')).toBeVisible();
+    await expect(row.getByText('Never')).toBeVisible();
+    await row.getByRole('button', { name: `Show details ${name}` }).click();
+    const filters = page.getByTestId(/^channel-filters-/);
+    await expect(filters).toHaveText('All stacks');
+    const id = (await filters.getAttribute('data-testid'))!.replace('channel-filters-', '');
     channelIds.push(id);
 
-    // Subscriptions: the count chip opens the dialog. The channel has no
-    // filter and a closed URL, so it takes events that no spec fires: a failed
-    // delivery would delay the deliveries of the other specs.
-    await row.getByRole('button', { name: '0', exact: true }).click();
+    // Events: the open row has Edit events. The channel has no filter and a
+    // closed URL, so it takes events that no spec fires: a failed delivery
+    // would delay the deliveries of the other specs.
+    await page.getByRole('button', { name: `Edit events ${name}` }).click();
     const subs = page.getByRole('dialog', { name: `Subscriptions: ${name}` });
     await subs.getByRole('checkbox', { name: 'quota.warning' }).check();
     await subs.getByRole('checkbox', { name: 'secret.expiring' }).check();
     await subs.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Subscriptions updated')).toBeVisible();
-    await expect(row.getByRole('button', { name: '2', exact: true })).toBeVisible();
+    await expect(row.getByText('2 events')).toBeVisible();
+    await expect(page.getByText('Cluster quota warning (admin and devops), Registry secret expiring (admin and devops)')).toBeVisible();
     const stored = await api.get(`${CHANNELS}/${id}/subscriptions`, { headers: auth(devops.token) });
     expect(JSON.stringify(await stored.json())).toContain('quota.warning');
 
@@ -344,7 +350,7 @@ test.describe('Notification channels', () => {
 
     // UI: the dialog shows the server message for the bad glob.
     await openPage(page);
-    await page.getByRole('button', { name: 'Create Channel' }).click();
+    await page.getByRole('button', { name: 'New channel' }).click();
     const dialog = page.getByRole('dialog', { name: 'Create Notification Channel' });
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(uniqueName('e2e-nc-glob-ui'));
     await dialog.getByLabel('Webhook URL').fill(CLOSED_URL);
@@ -396,10 +402,11 @@ test.describe('Notification channels', () => {
     await page.getByRole('button', { name: `Test ${name}` }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Connection failed' })).toBeVisible();
 
-    await rowOf(page, name).getByRole('button', { name: 'Expand delivery logs' }).click();
-    await expect(page.getByText('Delivery Logs (last 20)')).toBeVisible();
-    await expect(page.getByRole('row', { name: /^test failed / })).toBeVisible();
-    await expect(page.getByRole('row', { name: /^instance\.created failed / })).toBeVisible();
+    await expect(rowOf(page, name).getByText(/^Failed, /)).toBeVisible();
+    await page.getByRole('button', { name: `Show details ${name}` }).click();
+    const deliveries = page.getByRole('region', { name: 'Recent deliveries' });
+    await expect(deliveries.getByRole('row', { name: / Test send Failed / })).toBeVisible();
+    await expect(deliveries.getByRole('row', { name: / Stack created Failed / })).toBeVisible();
   });
 
   test('a test send reaches the webhook with the signature of the secret', async ({ page }) => {
@@ -589,18 +596,18 @@ test.describe('Notification channels', () => {
     await openPage(page);
     await page.getByRole('button', { name: `Test ${name}` }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Test notification sent successfully' })).toBeVisible();
-    await rowOf(page, name).getByRole('button', { name: 'Expand delivery logs' }).click();
-    await expect(page.getByRole('cell', { name: 'test', exact: true })).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'instance.created', exact: true })).toBeVisible();
-    // The log row only: the outer row of the channel holds the whole log table.
-    await expect(page.getByRole('row', { name: /^instance\.created success 200 / })).toBeVisible();
+    await expect(rowOf(page, name).getByText(/^200, /)).toBeVisible();
+    await page.getByRole('button', { name: `Show details ${name}` }).click();
+    const deliveries = page.getByRole('region', { name: 'Recent deliveries' });
+    await expect(deliveries.getByRole('cell', { name: 'Test send', exact: true })).toBeVisible();
+    await expect(deliveries.getByRole('row', { name: / Stack created 200/ })).toBeVisible();
   });
 
   test('a user without the devops role cannot open the page or the API', async ({ page }) => {
     await loginAsUser(page);
     await page.goto('/admin/notification-channels');
     await expect(page.getByText('You do not have permission to access this page.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Create Channel' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New channel' })).toHaveCount(0);
 
     const userToken = await page.evaluate(() => localStorage.getItem('token'));
     const res = await api.get(CHANNELS, { headers: auth(userToken!) });

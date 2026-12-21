@@ -322,7 +322,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns all notification channels with subscription counts",
+                "description": "Returns all notification channels with subscription counts and the newest delivery (status, status code, time; null when the channel has no deliveries). last_delivery_unknown is true when the delivery lookup failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -13696,6 +13696,19 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "last_delivery_at": {
+                    "type": "string"
+                },
+                "last_delivery_status": {
+                    "type": "string"
+                },
+                "last_delivery_status_code": {
+                    "type": "integer"
+                },
+                "last_delivery_unknown": {
+                    "description": "LastDeliveryUnknown is true when the lookup failed, so null does not mean \"never\".",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"

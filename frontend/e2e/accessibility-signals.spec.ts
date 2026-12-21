@@ -356,7 +356,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('notification channels'),
         ready: async (p) => {
-          await p.getByRole('button', { name: 'Create Channel' }).click();
+          await p.getByRole('button', { name: 'New channel' }).click();
           await expect(p.getByRole('dialog')).toBeVisible();
           await focusRingSweep(p, `dialog (${mode})`);
         },
