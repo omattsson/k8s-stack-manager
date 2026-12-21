@@ -73,7 +73,7 @@ describe('SharedValues Page', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Shared Values' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Shared values' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 
@@ -121,7 +121,7 @@ describe('SharedValues Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Shared values are not secret/)).toBeInTheDocument();
+      expect(screen.getByText(/Every user can read shared values in exported and compared stack values\./)).toBeInTheDocument();
     });
     expect(screen.getByText(/Keep secrets in Kubernetes Secrets\./)).toBeInTheDocument();
   });
@@ -151,11 +151,11 @@ describe('SharedValues Page', () => {
 
     // Wait for loading to finish
     await waitFor(() => {
-      expect(screen.getByText('No shared values configured for this cluster.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No shared values on production' })).toBeInTheDocument();
     });
 
     // Click Add button
-    await user.click(screen.getByRole('button', { name: /add shared values/i }));
+    await user.click(screen.getAllByRole('button', { name: 'Add shared values' })[0]);
 
     // Dialog should be open
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -274,10 +274,10 @@ describe('SharedValues Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('No shared values configured for this cluster.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No shared values on production' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add shared values/i }));
+    await user.click(screen.getAllByRole('button', { name: 'Add shared values' })[0]);
     // Submit without name
     await user.click(screen.getByRole('button', { name: /save/i }));
 
@@ -300,10 +300,10 @@ describe('SharedValues Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('No shared values configured for this cluster.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No shared values on production' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add shared values/i }));
+    await user.click(screen.getAllByRole('button', { name: 'Add shared values' })[0]);
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Test' } });
     fireEvent.change(screen.getByLabelText(/Priority/), { target: { value: 'abc' } });
     await user.click(screen.getByRole('button', { name: /save/i }));
@@ -328,10 +328,10 @@ describe('SharedValues Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('No shared values configured for this cluster.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No shared values on production' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add shared values/i }));
+    await user.click(screen.getAllByRole('button', { name: 'Add shared values' })[0]);
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Test Config' } });
     fireEvent.change(screen.getByLabelText(/Values \(YAML\)/), { target: { value: 'key: val' } });
     await user.click(screen.getByRole('button', { name: /save/i }));
@@ -354,6 +354,94 @@ describe('SharedValues Page', () => {
 
     await waitFor(() => {
       expect(screen.getByText('No clusters registered. Add a cluster first.')).toBeInTheDocument();
+    });
+  });
+  describe('design A (#837)', () => {
+    const renderPage = async (list: typeof mockSharedValues = mockSharedValues) => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
+      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <SharedValuesPage />
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+      if (list.length) await screen.findByText(list[0].name);
+    };
+    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
+    it('shows the page header without a breadcrumb', async () => {
+      await renderPage();
+      expect(screen.getByRole('heading', { level: 1, name: 'Shared values' })).toBeInTheDocument();
+      expect(screen.getByText("Values merged into every stack on a cluster, before the stack's own values. Lower priority applies first.")).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add shared values' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Cluster' })).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull();
+    });
+
+    it('shows the secrets note', async () => {
+      await renderPage();
+      expect(screen.getByTestId('note')).toHaveTextContent(
+        'Every user can read shared values in exported and compared stack values. Keep secrets in Kubernetes Secrets.',
+      );
+    });
+
+    it('shows the columns in a labelled region', async () => {
+      await renderPage();
+      const region = screen.getByRole('region', { name: 'Shared values' });
+      expect(within(region).getAllByRole('columnheader').map((h) => h.textContent))
+        .toEqual(['Priority', 'Name', 'Values', 'Updated', 'Actions']);
+    });
+
+    it('shows the description under the name and the date only', async () => {
+      await renderPage();
+      expect(within(rowOf('Base Config')).getByText('Base configuration values')).toBeInTheDocument();
+      const date = new Date('2026-01-15T00:00:00Z').toLocaleDateString();
+      expect(within(rowOf('Base Config')).getByText(date)).toBeInTheDocument();
+      expect(within(rowOf('Base Config')).queryByText(new Date('2026-01-15T00:00:00Z').toLocaleString())).toBeNull();
+    });
+
+    it('orders by priority, lowest first', async () => {
+      await renderPage([mockSharedValues[1], mockSharedValues[0]]);
+      const rows = within(screen.getByRole('region', { name: 'Shared values' })).getAllByRole('row');
+      expect(within(rows[1]).getByText('Base Config')).toBeInTheDocument();
+      expect(within(rows[2]).getByText('Monitoring Override')).toBeInTheDocument();
+    });
+
+    it('names the cluster in the empty state', async () => {
+      const user = userEvent.setup();
+      await renderPage([]);
+      expect(await screen.findByRole('heading', { level: 2, name: 'No shared values on production' })).toBeInTheDocument();
+      expect(screen.getByText('Shared values suit settings every stack needs, such as the ingress class.')).toBeInTheDocument();
+      const adds = screen.getAllByRole('button', { name: 'Add shared values' });
+      expect(adds).toHaveLength(2);
+      await user.click(adds[1]);
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('has text row actions', async () => {
+      await renderPage();
+      expect(screen.getByRole('button', { name: 'Edit Base Config' })).toHaveTextContent('Edit');
+      expect(screen.getByRole('button', { name: 'Delete Base Config' })).toHaveTextContent('Delete');
+    });
+
+    it('keeps the rows mounted on refresh and focuses Edit after a save', async () => {
+      const user = userEvent.setup();
+      (sharedValuesService.update as ReturnType<typeof vi.fn>).mockResolvedValue(mockSharedValues[0]);
+      await renderPage();
+      const before = rowOf('Base Config');
+      await user.click(screen.getByRole('button', { name: 'Edit Base Config' }));
+      const dialog = await screen.findByRole('dialog');
+      let release: (v: typeof mockSharedValues) => void = () => {};
+      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((r) => { release = r; }));
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sharedValuesService.list).toHaveBeenCalledTimes(2));
+      // While the refresh runs, the row stays.
+      expect(before).toBeInTheDocument();
+      release(mockSharedValues);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Base Config' })).toHaveFocus());
+      expect(rowOf('Base Config')).toBe(before);
     });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -6,12 +6,9 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
-  Paper,
   Button,
-  IconButton,
   FormControl,
   InputLabel,
   Select,
@@ -22,18 +19,18 @@ import {
   DialogActions,
   TextField,
   Tooltip,
-  Breadcrumbs,
-  Link as MuiLink,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import { clusterService, sharedValuesService } from '../../api/client';
 import type { Cluster, SharedValues } from '../../types';
 import LoadingState from '../../components/LoadingState';
-import { Link } from 'react-router-dom';
+import PageHeader from '../../components/PageHeader';
+import TableScrollBox from '../../components/TableScrollBox';
+import RowAction from '../../components/RowAction';
+import EmptyState from '../../components/EmptyState';
+import Note from '../../components/Note';
+import { visuallyHidden } from '../../utils/visuallyHidden';
 import { useNotification } from '../../context/NotificationContext';
 
 interface FormState {
@@ -70,6 +67,10 @@ const SharedValuesPage = () => {
   const [deleting, setDeleting] = useState(false);
   const { showSuccess, showError } = useNotification();
 
+  // Rows stay mounted on a refresh, so focus can move to a row after an action.
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const [focusEditId, setFocusEditId] = useState<string | null>(null);
+
   // Fetch clusters on mount
   useEffect(() => {
     const fetchClusters = async () => {
@@ -91,9 +92,9 @@ const SharedValuesPage = () => {
   }, []);
 
   // Fetch shared values when cluster changes
-  const fetchSharedValues = useCallback(async () => {
+  const fetchSharedValues = useCallback(async (quiet = false) => {
     if (!selectedCluster) return;
-    setValuesLoading(true);
+    if (!quiet) setValuesLoading(true);
     setError(null);
     try {
       const data = await sharedValuesService.list(selectedCluster);
@@ -109,6 +110,12 @@ const SharedValuesPage = () => {
   useEffect(() => {
     fetchSharedValues();
   }, [fetchSharedValues]);
+
+  useEffect(() => {
+    if (!focusEditId) return;
+    rowRefs.current[focusEditId]?.querySelector<HTMLElement>('button[aria-label^="Edit "]')?.focus();
+    setFocusEditId(null);
+  }, [sharedValues, focusEditId]);
 
   const handleClusterChange = (event: SelectChangeEvent<string>) => {
     setSelectedCluster(event.target.value);
@@ -170,7 +177,8 @@ const SharedValuesPage = () => {
       }
       setDialogOpen(false);
       setEditingId(null);
-      await fetchSharedValues();
+      await fetchSharedValues(true);
+      if (editingId) setFocusEditId(editingId);
     } catch {
       setFormError('Failed to save shared values');
     } finally {
@@ -189,19 +197,11 @@ const SharedValuesPage = () => {
       await sharedValuesService.delete(selectedCluster, deleteTarget.id);
       showSuccess('Shared values deleted');
       setDeleteTarget(null);
-      await fetchSharedValues();
+      await fetchSharedValues(true);
     } catch {
       showError('Failed to delete shared values');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const formatDate = (dateStr: string): string => {
-    try {
-      return new Date(dateStr).toLocaleString();
-    } catch {
-      return dateStr;
     }
   };
 
@@ -210,93 +210,92 @@ const SharedValuesPage = () => {
     return yaml.substring(0, maxLen) + '…';
   };
 
-  if (clusters.length === 0 && !loading && !error) {
-    return (
-      <Box>
-        <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-          <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-          <Typography color="text.primary">Shared Values</Typography>
-        </Breadcrumbs>
-        <Typography variant="h4" component="h1" gutterBottom>
-          Shared Values
-        </Typography>
-        <Alert severity="info">No clusters registered. Add a cluster first.</Alert>
-      </Box>
-    );
-  }
+  const clusterName = clusters.find((c) => c.id === selectedCluster)?.name ?? '';
+  const noClusters = clusters.length === 0 && !loading && !error;
 
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Shared Values</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Shared Values
-        </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          {clusters.length > 0 && (
-            <FormControl size="small" sx={{ minWidth: { xs: 160, sm: 200 } }}>
-              <InputLabel id="cluster-select-label">Cluster</InputLabel>
-              <Select
-                labelId="cluster-select-label"
-                value={selectedCluster}
-                label="Cluster"
-                onChange={handleClusterChange}
-              >
-                {clusters.map((c) => (
-                  <MenuItem key={c.id} value={c.id}>
-                    {c.name}{c.is_default ? ' (default)' : ''}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          )}
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={openCreateDialog}
-            disabled={!selectedCluster}
-          >
-            Add Shared Values
-          </Button>
-        </Box>
-      </Box>
+      <PageHeader
+        title="Shared values"
+        description="Values merged into every stack on a cluster, before the stack's own values. Lower priority applies first."
+        actions={noClusters ? undefined : (
+          <>
+            {clusters.length > 0 && (
+              <FormControl size="small" sx={{ minWidth: { xs: 160, sm: 200 } }}>
+                <InputLabel id="cluster-select-label">Cluster</InputLabel>
+                <Select
+                  labelId="cluster-select-label"
+                  value={selectedCluster}
+                  label="Cluster"
+                  onChange={handleClusterChange}
+                >
+                  {clusters.map((c) => (
+                    <MenuItem key={c.id} value={c.id}>
+                      {c.name}{c.is_default ? ' (default)' : ''}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={openCreateDialog}
+              disabled={!selectedCluster}
+            >
+              Add shared values
+            </Button>
+          </>
+        )}
+      />
 
-      <Alert severity="info" sx={{ mb: 2 }}>
-        Shared values are not secret: every user can see them in exported and compared stack values.
-        Keep secrets in Kubernetes Secrets.
-      </Alert>
+      {noClusters ? (
+        <Alert severity="info">No clusters registered. Add a cluster first.</Alert>
+      ) : (
+      <>
+      <Box sx={{ mb: 2 }}>
+        <Note tone="warning">
+          Every user can read shared values in exported and compared stack values. Keep secrets in Kubernetes Secrets.
+        </Note>
+      </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {(loading || valuesLoading) && <LoadingState label="Loading shared values..." />}
 
       {!loading && !valuesLoading && !error && sharedValues.length === 0 && selectedCluster && (
-        <Alert severity="info">No shared values configured for this cluster.</Alert>
+        <EmptyState
+          title={`No shared values on ${clusterName}`}
+          description="Shared values suit settings every stack needs, such as the ingress class."
+          action={<Button variant="outlined" onClick={openCreateDialog}>Add shared values</Button>}
+        />
       )}
 
       {!loading && !valuesLoading && sharedValues.length > 0 && (
-        <TableContainer component={Paper}>
+        <TableScrollBox label="Shared values">
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell>Priority</TableCell>
+                <TableCell sx={{ width: 90 }}>Priority</TableCell>
                 <TableCell>Name</TableCell>
-                <TableCell>Description</TableCell>
                 <TableCell>Values</TableCell>
                 <TableCell>Updated</TableCell>
-                <TableCell align="right">Actions</TableCell>
+                <TableCell align="right">
+                  <Box component="span" sx={visuallyHidden}>Actions</Box>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {sharedValues.map((sv) => (
-                <TableRow key={sv.id}>
-                  <TableCell>{sv.priority}</TableCell>
-                  <TableCell>{sv.name}</TableCell>
-                  <TableCell>{sv.description}</TableCell>
-                  <TableCell>
+                <TableRow key={sv.id} hover ref={(el) => { rowRefs.current[sv.id] = el; }}>
+                  <TableCell sx={{ verticalAlign: 'top' }}>{sv.priority}</TableCell>
+                  <TableCell sx={{ verticalAlign: 'top' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{sv.name}</Typography>
+                    {sv.description && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{sv.description}</Typography>
+                    )}
+                  </TableCell>
+                  <TableCell sx={{ verticalAlign: 'top' }}>
                     <Tooltip title={sv.values} placement="top-start">
                       <Typography
                         variant="body2"
@@ -306,24 +305,18 @@ const SharedValuesPage = () => {
                       </Typography>
                     </Tooltip>
                   </TableCell>
-                  <TableCell>{formatDate(sv.updated_at)}</TableCell>
-                  <TableCell align="right">
-                    <Tooltip title="Edit">
-                      <IconButton size="small" onClick={() => openEditDialog(sv)} aria-label={`Edit ${sv.name}`}>
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton size="small" onClick={() => handleDeleteClick(sv)} aria-label={`Delete ${sv.name}`}>
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
+                  <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>{new Date(sv.updated_at).toLocaleDateString()}</TableCell>
+                  <TableCell align="right" sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                    <RowAction label="Edit" rowName={sv.name} onClick={() => openEditDialog(sv)} />
+                    <RowAction label="Delete" rowName={sv.name} destructive onClick={() => handleDeleteClick(sv)} />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </TableScrollBox>
+      )}
+      </>
       )}
 
       {/* Create / Edit Dialog */}
