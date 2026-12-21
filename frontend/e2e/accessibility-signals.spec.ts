@@ -504,9 +504,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     });
 
     // ---------------------------------------------------------------------
-    // Bars. The only charts in the app: a value in words next to a coloured bar.
+    // Bars and rates: a value in words, with colour only as an extra signal.
 
-    test(`bars: analytics success rate (${mode})`, async ({ page }) => {
+    test(`text: analytics success rate (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         ...setup('analytics'),
         before: (p) => p.route(/\/api\/v1\/analytics\/templates$/, (route) => route.fulfill({
@@ -517,14 +517,11 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
           ] satisfies TemplateStats[],
         })),
         ready: async (p, runAxe) => {
+          // The rate is text only (#833); a low rate also gets the warning ink, which axe checks for contrast.
           for (const [template, percent] of [['High rate', '100%'], ['Middle rate', '70%'], ['Low rate', '20%']]) {
-            const bar = p.getByRole('progressbar', { name: `Success rate ${template}` });
-            await expect(bar).toBeVisible();
-            // The value is in words, so the colour of the bar is not the only signal.
-            await expect(p.getByRole('row', { name: new RegExp(template) }), `${template}: the value is text`).toContainText(percent);
-            const ratio = await nonTextRatio(bar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', bar);
-            test.info().annotations.push({ type: 'explicit', description: `analytics bar ${template} (${mode}): bar against track ${ratio.toFixed(2)}` });
-            expect(ratio, `analytics bar ${template}: bar against its track`).toBeGreaterThanOrEqual(AA_NON_TEXT);
+            const row = p.getByRole('row', { name: new RegExp(template) });
+            await expect(row, `${template}: the value is text`).toContainText(percent);
+            await expect(row.getByRole('progressbar')).toHaveCount(0);
           }
           await runAxe({ selector: 'main', checked: p.getByRole('row', { name: /Low rate/ }) });
         },

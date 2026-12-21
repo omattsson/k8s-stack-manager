@@ -557,7 +557,7 @@ export async function checkPage(page: Page, mode: Mode, spec: PageCheck): Promis
   await expect(page.locator('body'), `${what}: the ${mode} mode did not take effect`)
     .toHaveCSS('background-color', BODY_BACKGROUND[mode]);
   // Only an indeterminate bar means loading: a determinate one shows a value
-  // (the success rate on Analytics, the usage on Cluster Health) and stays.
+  // (the requested share on Cluster Health) and stays.
   await expect(page.locator('[role=progressbar]:not([aria-valuenow])'), `${what}: a spinner is still shown`)
     .toHaveCount(spec.progressbars ?? 0, { timeout: 20_000 });
   // Data that arrives after the spinner is gone (lists, charts, editors).
