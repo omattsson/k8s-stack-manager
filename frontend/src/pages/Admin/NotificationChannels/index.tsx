@@ -6,12 +6,9 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
-  Paper,
   Button,
-  IconButton,
   Switch,
   Chip,
   Dialog,
@@ -24,22 +21,11 @@ import {
   FormGroup,
   Checkbox,
   Tooltip,
-  Breadcrumbs,
-  Link as MuiLink,
-  Collapse,
   Snackbar,
   CircularProgress,
   MenuItem,
 } from '@mui/material';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import EditOutlined from '@mui/icons-material/EditOutlined';
-import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
-import SendOutlined from '@mui/icons-material/SendOutlined';
-import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
-import ExpandLessOutlined from '@mui/icons-material/ExpandLessOutlined';
-import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
-import { Link } from 'react-router-dom';
 import {
   clusterService,
   definitionService,
@@ -48,6 +34,7 @@ import {
   userService,
 } from '../../../api/client';
 import { timeAgo } from '../../../utils/timeAgo';
+import { eventTypeLabel } from '../../../utils/notificationEventTypes';
 import { describeApiError } from '../../../utils/apiError';
 import type {
   NotificationChannel,
@@ -57,6 +44,10 @@ import type {
   NotificationDeliveryLog,
 } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
+import PageHeader from '../../../components/PageHeader';
+import TableScrollBox from '../../../components/TableScrollBox';
+import RowAction from '../../../components/RowAction';
+import { toneChipProps } from '../../../components/StatusChip';
 import { useNotification } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
 import { visuallyHidden } from '../../../utils/visuallyHidden';
@@ -99,9 +90,33 @@ const EVENT_TYPE_CATEGORIES: Record<string, string[]> = {
   System: ['stack.expiring', 'stack.expired', 'quota.warning', 'secret.expiring'],
 };
 
-function truncateUrl(url: string, maxLen = 50): string {
-  if (url.length <= maxLen) return url;
-  return url.slice(0, maxLen) + '...';
+/** Short format names for the table. */
+const FORMAT_SHORT: Record<NotificationChannelFormat, string> = {
+  generic: 'Generic JSON',
+  teams: 'Microsoft Teams',
+};
+
+/** The webhook host, with "/…" when the URL has more; the full URL can hold a token. */
+function webhookHost(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.pathname.length > 1 || u.search ? `${u.host}/…` : u.host;
+  } catch {
+    return 'Invalid URL';
+  }
+}
+
+function eventCount(n: number): string {
+  if (n === 0) return 'No events';
+  return n === 1 ? '1 event' : `${n} events`;
+}
+
+const deliveryOk = (status?: string | null) => status === 'success' || status === 'ok';
+
+/** The status code of a delivery, or a word when no response came back. */
+function deliveryCode(code: number | null | undefined, status?: string | null): string {
+  if (code) return String(code);
+  return deliveryOk(status) ? 'OK' : 'Failed';
 }
 
 interface ChannelFormState {
@@ -201,9 +216,6 @@ const NotificationChannels = () => {
   const [subsLoading, setSubsLoading] = useState(false);
   const [subsSaving, setSubsSaving] = useState(false);
 
-  // Subscription counts per channel (loaded alongside channels)
-  const [subsCounts, setSubsCounts] = useState<Record<string, number>>({});
-
   // Test snackbar
   const [testSnackbar, setTestSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
@@ -216,6 +228,8 @@ const NotificationChannels = () => {
   const [expandedChannelId, setExpandedChannelId] = useState<string | null>(null);
   const [deliveryLogs, setDeliveryLogs] = useState<NotificationDeliveryLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+  // Event types of the open row; null when they failed to load.
+  const [detailEvents, setDetailEvents] = useState<string[] | null>([]);
   const activeLogRequest = React.useRef<string | null>(null);
 
   const fetchChannels = useCallback(async () => {
@@ -223,12 +237,6 @@ const NotificationChannels = () => {
     try {
       const data = await notificationChannelService.list();
       setChannels(data);
-
-      const counts: Record<string, number> = {};
-      for (const ch of data) {
-        counts[ch.id] = ch.subscription_count ?? 0;
-      }
-      setSubsCounts(counts);
     } catch {
       setError('Failed to load notification channels');
     } finally {
@@ -410,8 +418,9 @@ const NotificationChannels = () => {
       });
     } finally {
       setTestingId(null);
+      fetchChannels();
     }
-  }, []);
+  }, [fetchChannels]);
 
   // --- Subscriptions ---
   const openSubscriptionsDialog = useCallback(async (channel: NotificationChannel) => {
@@ -438,6 +447,7 @@ const NotificationChannels = () => {
     try {
       await notificationChannelService.updateSubscriptions(subsTarget.id, selectedEventTypes);
       showSuccess('Subscriptions updated');
+      if (expandedChannelId === subsTarget.id) setDetailEvents(selectedEventTypes);
       setSubsTarget(null);
       await fetchChannels();
     } catch {
@@ -445,7 +455,7 @@ const NotificationChannels = () => {
     } finally {
       setSubsSaving(false);
     }
-  }, [subsTarget, selectedEventTypes, fetchChannels, showSuccess, showError]);
+  }, [subsTarget, selectedEventTypes, expandedChannelId, fetchChannels, showSuccess, showError]);
 
   const handleEventTypeToggle = useCallback((eventType: string) => {
     setSelectedEventTypes((prev) =>
@@ -470,8 +480,12 @@ const NotificationChannels = () => {
     }
     setExpandedChannelId(channelId);
     setDeliveryLogs([]);
+    setDetailEvents([]);
     setLogsLoading(true);
     activeLogRequest.current = channelId;
+    notificationChannelService.getSubscriptions(channelId)
+      .then((events) => { if (activeLogRequest.current === channelId) setDetailEvents(events); })
+      .catch(() => { if (activeLogRequest.current === channelId) setDetailEvents(null); });
     try {
       const result = await notificationChannelService.deliveryLogs(channelId, 20, 0);
       if (activeLogRequest.current === channelId) {
@@ -501,22 +515,15 @@ const NotificationChannels = () => {
 
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Notification Channels</Typography>
-      </Breadcrumbs>
-
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <NotificationsActiveOutlined sx={{ fontSize: 32, color: 'primary.main' }} />
-          <Typography variant="h4" component="h1">
-            Notification Channels
-          </Typography>
-        </Box>
-        <Button variant="contained" startIcon={<AddOutlined />} onClick={openCreateDialog}>
-          Create Channel
-        </Button>
-      </Box>
+      <PageHeader
+        title="Notification channels"
+        description="Webhooks that receive stack events, for chat, paging or your own tools."
+        actions={
+          <Button variant="contained" startIcon={<AddOutlined />} onClick={openCreateDialog}>
+            New channel
+          </Button>
+        }
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -529,181 +536,148 @@ const NotificationChannels = () => {
       )}
 
       {!loading && channels.length > 0 && (
-        <TableContainer component={Paper}>
+        <TableScrollBox label="Notification channels">
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell padding="checkbox">
-                  <Box component="span" sx={visuallyHidden}>Delivery logs</Box>
-                </TableCell>
                 <TableCell>Name</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Webhook URL</TableCell>
+                <TableCell>Format</TableCell>
+                <TableCell>Events</TableCell>
+                <TableCell>Last delivery</TableCell>
                 <TableCell>Enabled</TableCell>
-                <TableCell>Instances</TableCell>
-                <TableCell>Subscriptions</TableCell>
-                <TableCell align="right">Actions</TableCell>
+                <TableCell align="right">
+                  <Box component="span" sx={visuallyHidden}>Actions</Box>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {channels.map((channel) => (
-                <React.Fragment key={channel.id}>
-                  <TableRow>
-                    <TableCell padding="checkbox">
-                      <IconButton
-                        size="small"
-                        onClick={() => handleToggleExpand(channel.id)}
-                        aria-label={expandedChannelId === channel.id ? 'Collapse delivery logs' : 'Expand delivery logs'}
-                      >
-                        {expandedChannelId === channel.id ? <ExpandLessOutlined /> : <ExpandMoreOutlined />}
-                      </IconButton>
-                    </TableCell>
-                    <TableCell>
-                      {channel.name}
-                      {channel.format === 'teams' && (
-                        <Chip label="Teams" size="small" variant="outlined" sx={{ ml: 1 }} />
-                      )}
-                      {channel.secret_unreadable === true && (
-                        <Tooltip title="The stored secret cannot be decrypted. Deliveries fail until you set the secret again or remove it.">
-                          <Chip label="Secret unreadable" size="small" color="warning" sx={{ ml: 1 }} />
-                        </Tooltip>
-                      )}
-                      {channel.webhook_url_unreadable === true && (
-                        <Tooltip title="The stored webhook URL cannot be decrypted. Enter the URL again to repair the channel.">
-                          <Chip label="URL unreadable" size="small" color="warning" sx={{ ml: 1 }} />
-                        </Tooltip>
-                      )}
-                    </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      {channel.webhook_url_unreadable === true ? (
-                        <Typography variant="body2" color="text.secondary">
-                          Cannot be read
+              {channels.map((channel) => {
+                const open = expandedChannelId === channel.id;
+                return (
+                  <React.Fragment key={channel.id}>
+                    <TableRow selected={open} data-testid={`channel-row-${channel.id}`}>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {channel.name}
+                          {channel.secret_unreadable === true && (
+                            <Tooltip title="The stored secret cannot be decrypted. Deliveries fail until you set the secret again or remove it.">
+                              <Chip label="Secret unreadable" size="small" {...toneChipProps('warning')} sx={{ ml: 1 }} />
+                            </Tooltip>
+                          )}
+                          {channel.webhook_url_unreadable === true && (
+                            <Tooltip title="The stored webhook URL cannot be decrypted. Enter the URL again to repair the channel.">
+                              <Chip label="URL unreadable" size="small" {...toneChipProps('warning')} sx={{ ml: 1 }} />
+                            </Tooltip>
+                          )}
                         </Typography>
-                      ) : (
-                        <Tooltip title={channel.webhook_url}>
-                          <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                            {truncateUrl(channel.webhook_url)}
-                          </Typography>
-                        </Tooltip>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Switch
-                        checked={channel.enabled}
-                        onChange={() => handleToggleEnabled(channel)}
-                        size="small"
-                        slotProps={{ input: { 'aria-label': `Toggle ${channel.name}` } }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Typography
-                        variant="body2"
-                        color={filtersEmpty(channel.filters) ? 'text.secondary' : 'text.primary'}
-                        data-testid={`channel-filters-${channel.id}`}
-                      >
-                        {filtersSummary(channel.filters)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={subsCounts[channel.id] ?? 0}
-                        size="small"
-                        color={subsCounts[channel.id] ? 'primary' : 'default'}
-                        variant="outlined"
-                        onClick={() => openSubscriptionsDialog(channel)}
-                        sx={{ cursor: 'pointer' }}
-                      />
-                    </TableCell>
-                    <TableCell align="right">
-                      <Tooltip title="Edit">
-                        <IconButton size="small" onClick={() => openEditDialog(channel)} aria-label={`Edit ${channel.name}`}>
-                          <EditOutlined />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Test">
-                        <span>
-                          <IconButton
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                          {channel.webhook_url_unreadable === true ? 'Cannot be read' : webhookHost(channel.webhook_url)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{FORMAT_SHORT[channel.format ?? 'generic']}</TableCell>
+                      <TableCell>{eventCount(channel.subscription_count ?? 0)}</TableCell>
+                      <TableCell>
+                        {channel.last_delivery_at ? (
+                          <Chip
                             size="small"
-                            onClick={() => handleTest(channel)}
-                            disabled={testingId === channel.id}
-                            aria-label={`Test ${channel.name}`}
-                          >
-                            {testingId === channel.id ? <CircularProgress size={18} /> : <SendOutlined />}
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                      <Tooltip title="Delete">
-                        <IconButton size="small" onClick={() => handleDeleteClick(channel)} aria-label={`Delete ${channel.name}`}>
-                          <DeleteOutlined />
-                        </IconButton>
-                      </Tooltip>
-                    </TableCell>
-                  </TableRow>
+                            label={`${deliveryCode(channel.last_delivery_status_code, channel.last_delivery_status)}, ${timeAgo(channel.last_delivery_at)}`}
+                            {...toneChipProps(deliveryOk(channel.last_delivery_status) ? 'ok' : 'error')}
+                          />
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">Never</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Switch
+                          checked={channel.enabled}
+                          onChange={() => handleToggleEnabled(channel)}
+                          size="small"
+                          slotProps={{ input: { 'aria-label': `Channel ${channel.name} enabled` } }}
+                        />
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        <Button
+                          variant="text"
+                          size="small"
+                          aria-expanded={open}
+                          aria-label={`${open ? 'Hide' : 'Show'} details ${channel.name}`}
+                          onClick={() => handleToggleExpand(channel.id)}
+                        >
+                          Details
+                        </Button>
+                        <RowAction label="Test" rowName={channel.name} onClick={() => handleTest(channel)} disabled={testingId === channel.id} />
+                        <RowAction label="Edit" rowName={channel.name} onClick={() => openEditDialog(channel)} />
+                        <RowAction label="Delete" rowName={channel.name} onClick={() => handleDeleteClick(channel)} destructive />
+                      </TableCell>
+                    </TableRow>
 
-                  {/* Expandable delivery logs row */}
-                  <TableRow key={`${channel.id}-logs`}>
-                    <TableCell colSpan={7} sx={{ py: 0, borderBottom: expandedChannelId === channel.id ? undefined : 'none' }}>
-                      <Collapse in={expandedChannelId === channel.id} timeout="auto" unmountOnExit>
-                        <Box sx={{ py: 2, px: 1 }}>
+                    {open && (
+                      <TableRow>
+                        <TableCell colSpan={6} sx={{ bgcolor: (t) => t.palette.tokens.codeBg }}>
+                          <Box
+                            component="dl"
+                            sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 1, alignItems: 'center', m: 0, mb: 2 }}
+                          >
+                            <Typography component="dt" variant="body2" color="text.secondary">Events</Typography>
+                            <Box component="dd" sx={{ m: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2">
+                                {detailEvents === null
+                                  ? 'Could not load the events.'
+                                  : detailEvents.length === 0 ? 'No events' : detailEvents.map(eventTypeLabel).join(', ')}
+                              </Typography>
+                              <RowAction label="Edit events" rowName={channel.name} onClick={() => openSubscriptionsDialog(channel)} />
+                            </Box>
+                            <Typography component="dt" variant="body2" color="text.secondary">Stacks</Typography>
+                            <Typography component="dd" variant="body2" sx={{ m: 0 }} data-testid={`channel-filters-${channel.id}`}>
+                              {filtersSummary(channel.filters)}
+                            </Typography>
+                          </Box>
                           <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>
-                            Delivery Logs (last 20)
+                            Recent deliveries
                           </Typography>
-                          {logsLoading && <CircularProgress size={20} />}
+                          {logsLoading && <CircularProgress size={20} aria-label="Loading deliveries" />}
                           {!logsLoading && deliveryLogs.length === 0 && (
-                            <Typography variant="body2" color="text.secondary">No delivery logs yet.</Typography>
+                            <Typography variant="body2" color="text.secondary">No deliveries yet.</Typography>
                           )}
                           {!logsLoading && deliveryLogs.length > 0 && (
-                            <Table size="small">
-                              <TableHead>
-                                <TableRow>
-                                  <TableCell>Event Type</TableCell>
-                                  <TableCell>Status</TableCell>
-                                  <TableCell>Status Code</TableCell>
-                                  <TableCell>Error</TableCell>
-                                  <TableCell>Time</TableCell>
-                                </TableRow>
-                              </TableHead>
-                              <TableBody>
-                                {deliveryLogs.map((log) => (
-                                  <TableRow key={log.id}>
-                                    <TableCell>
-                                      <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                                        {log.event_type}
-                                      </Typography>
-                                    </TableCell>
-                                    <TableCell>
-                                      <Chip
-                                        label={log.status}
-                                        size="small"
-                                        color={log.status === 'success' || log.status === 'ok' ? 'success' : 'error'}
-                                      />
-                                    </TableCell>
-                                    <TableCell>{log.status_code}</TableCell>
-                                    <TableCell>
-                                      {log.error_message && (
-                                        <Typography variant="body2" color="error" sx={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                          {log.error_message}
-                                        </Typography>
-                                      )}
-                                    </TableCell>
-                                    <TableCell>
-                                      <Tooltip title={new Date(log.created_at).toLocaleString()}>
-                                        <Typography variant="body2">{timeAgo(log.created_at)}</Typography>
-                                      </Tooltip>
-                                    </TableCell>
+                            <TableScrollBox label="Recent deliveries">
+                              <Table size="small">
+                                <TableHead>
+                                  <TableRow>
+                                    <TableCell>Time</TableCell>
+                                    <TableCell>Event</TableCell>
+                                    <TableCell>Status</TableCell>
+                                    <TableCell>Error</TableCell>
                                   </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
+                                </TableHead>
+                                <TableBody>
+                                  {deliveryLogs.map((log) => (
+                                    <TableRow key={log.id}>
+                                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(log.created_at).toLocaleString()}</TableCell>
+                                      <TableCell>{log.event_type === 'test' ? 'Test send' : eventTypeLabel(log.event_type)}</TableCell>
+                                      <TableCell>
+                                        <Chip
+                                          size="small"
+                                          label={deliveryCode(log.status_code, log.status)}
+                                          {...toneChipProps(deliveryOk(log.status) ? 'ok' : 'error')}
+                                        />
+                                      </TableCell>
+                                      <TableCell>{log.error_message}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </TableScrollBox>
                           )}
-                        </Box>
-                      </Collapse>
-                    </TableCell>
-                  </TableRow>
-                </React.Fragment>
-              ))}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </TableBody>
           </Table>
-        </TableContainer>
+        </TableScrollBox>
       )}
 
       {/* Create/Edit Dialog */}

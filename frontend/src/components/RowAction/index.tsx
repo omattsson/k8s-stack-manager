@@ -7,19 +7,21 @@ type RowActionProps = {
   /** The row it acts on; the accessible name is "<label> <rowName>" (label in name, WCAG 2.5.3). */
   rowName: string;
   destructive?: boolean;
+  disabled?: boolean;
 } & (
   | { onClick: () => void; to?: never }
   /** A router path; renders a link instead of a button. onClick runs before the navigation. */
   | { to: string; onClick?: () => void }
 );
 
-const RowAction = ({ label, rowName, onClick, to, destructive }: RowActionProps) => (
+const RowAction = ({ label, rowName, onClick, to, destructive, disabled }: RowActionProps) => (
   <Button
     variant="text"
     size="small"
     color={destructive ? 'error' : 'primary'}
     aria-label={`${label} ${rowName}`}
     onClick={onClick}
+    disabled={disabled}
     {...(to ? { component: Link, to } : {})}
   >
     {label}
