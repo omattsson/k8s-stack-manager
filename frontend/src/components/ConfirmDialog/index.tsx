@@ -21,6 +21,8 @@ interface ConfirmDialogProps {
   cancelText?: string;
   /** The user must type this text before confirm is enabled. */
   requireText?: string;
+  /** Disables confirm while the action runs. */
+  busy?: boolean;
 }
 
 const ConfirmDialog = ({
@@ -32,6 +34,7 @@ const ConfirmDialog = ({
   confirmText = 'Confirm',
   cancelText = 'Cancel',
   requireText,
+  busy = false,
 }: ConfirmDialogProps) => {
   const titleId = useId();
   const messageId = useId();
@@ -72,7 +75,7 @@ const ConfirmDialog = ({
           onClick={onConfirm}
           color="error"
           variant="contained"
-          disabled={requireText !== undefined && typed !== requireText}
+          disabled={busy || (requireText !== undefined && typed !== requireText)}
         >
           {confirmText}
         </Button>

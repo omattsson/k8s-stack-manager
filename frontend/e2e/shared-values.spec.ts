@@ -103,13 +103,13 @@ test.describe('Shared Values', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/admin/shared-values');
-    await expect(page.getByRole('heading', { level: 1, name: 'Shared Values' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Shared values' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Shared Values' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Shared values' })).toBeVisible();
   });
 
   test('shows cluster selector', async ({ page }) => {
@@ -122,10 +122,11 @@ test.describe('Shared Values', () => {
     await page.getByRole('option', { name: new RegExp(clusterName) }).click();
 
     const svName = uniqueName('sv');
-    await page.getByRole('button', { name: 'Add Shared Values' }).click();
+    // An empty cluster also has an Add button in its empty state; take the header one.
+    await page.getByRole('button', { name: 'Add shared values' }).first().click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Add Shared Values')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Add shared values' })).toBeVisible();
 
     await dialog.getByLabel('Name').fill(svName);
     await dialog.getByLabel('Description').fill('E2E test shared values');
@@ -162,7 +163,7 @@ test.describe('Shared Values', () => {
     await page.getByRole('button', { name: `Edit ${svName}` }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Edit Shared Values')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: `Edit ${svName}` })).toBeVisible();
 
     const nameField = dialog.getByLabel('Name');
     const updatedName = uniqueName('sv-edited');
@@ -190,12 +191,13 @@ test.describe('Shared Values', () => {
     // Click delete button
     await page.getByRole('button', { name: `Delete ${svName}` }).click();
 
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Delete Shared Values')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Delete' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete shared values' });
+    await expect(dialog.getByText(svName)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
 
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(svName)).not.toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Add shared values' }).first()).toBeFocused();
 
     // Already deleted, but attempt cleanup just in case
     await apiDeleteSharedValues(request, token, clusterId, svId).catch(() => {});
@@ -225,11 +227,53 @@ test.describe('Shared Values', () => {
     await expect(page.getByText(svName1)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(svName2)).toBeVisible({ timeout: 10_000 });
 
-    // Verify the Priority column header is visible
-    await expect(page.getByRole('columnheader', { name: 'Priority' })).toBeVisible();
+    // Lowest priority first.
+    const table = page.getByRole('region', { name: 'Shared values' });
+    await expect(table.getByRole('columnheader', { name: 'Priority' })).toBeVisible();
+    const names = await table.getByRole('row').allInnerTexts();
+    const i1 = names.findIndex((t) => t.includes(svName1));
+    const i2 = names.findIndex((t) => t.includes(svName2));
+    expect(i1).toBeGreaterThan(0);
+    expect(i1).toBeLessThan(i2);
 
     // Cleanup
     await apiDeleteSharedValues(request, token, clusterId, sv1Id);
     await apiDeleteSharedValues(request, token, clusterId, sv2.id);
+  });
+  test('values show inline with Show all', async ({ page, request }) => {
+    const svName = uniqueName('sv-long');
+    const res = await request.post(`${API_BASE}/api/v1/clusters/${clusterId}/shared-values`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { name: svName, description: '', priority: 5, values: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `line${n}: ${n}`).join('\n') },
+    });
+    expect(res.ok()).toBe(true);
+    const sv = await res.json();
+    try {
+      await page.getByLabel('Cluster').click();
+      await page.getByRole('option', { name: new RegExp(clusterName) }).click();
+      const values = page.getByRole('region', { name: `Values of ${svName}` });
+      await expect(values).toContainText('line5: 5', { timeout: 10_000 });
+      await expect(values).not.toContainText('line6: 6');
+      const toggle = page.getByRole('button', { name: `Show all ${svName}` });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+      await expect(values).toContainText('line8: 8');
+      await expect(page.getByRole('button', { name: `Show less ${svName}` })).toHaveAttribute('aria-expanded', 'true');
+    } finally {
+      await apiDeleteSharedValues(request, token, clusterId, sv.id);
+    }
+  });
+
+  test('empty state names the cluster', async ({ page, request }) => {
+    const emptyName = uniqueName('sv-empty');
+    const emptyId = await apiCreateCluster(request, token, emptyName);
+    try {
+      await page.reload();
+      await page.getByLabel('Cluster').click();
+      await page.getByRole('option', { name: new RegExp(emptyName) }).click();
+      await expect(page.getByRole('heading', { level: 2, name: `No shared values on ${emptyName}` })).toBeVisible({ timeout: 10_000 });
+    } finally {
+      await apiDeleteCluster(request, token, emptyId);
+    }
   });
 });
