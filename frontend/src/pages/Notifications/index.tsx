@@ -17,12 +17,12 @@ import {
   Tooltip,
   useMediaQuery,
   useTheme,
-  type TablePaginationActionsProps,
 } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { notificationService } from '../../api/client';
 import LoadingState from '../../components/LoadingState';
 import PageHeader from '../../components/PageHeader';
+import PagerActions from '../../components/PagerActions';
 import EmptyState from '../../components/EmptyState';
 import RowAction from '../../components/RowAction';
 import TableScrollBox from '../../components/TableScrollBox';
@@ -34,14 +34,6 @@ import { visuallyHidden } from '../../utils/visuallyHidden';
 import type { Notification } from '../../types';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
-
-/** Previous and Next in words, in place of the arrow icons of TablePagination. */
-const PagerActions = ({ count, page, rowsPerPage, onPageChange }: TablePaginationActionsProps) => (
-  <Box sx={{ display: 'flex', gap: 1, ml: 2 }}>
-    <Button size="small" disabled={page === 0} onClick={(e) => onPageChange(e, page - 1)}>Previous</Button>
-    <Button size="small" disabled={(page + 1) * rowsPerPage >= count} onClick={(e) => onPageChange(e, page + 1)}>Next</Button>
-  </Box>
-);
 
 const Notifications = () => {
   const { user } = useAuth();

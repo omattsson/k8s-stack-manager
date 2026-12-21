@@ -328,7 +328,7 @@ test.describe('User role change (#585)', () => {
       // The devops page works for the user.
       await auditLink.click();
       await expect(page).toHaveURL(/\/audit-log$/);
-      await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
     } finally {
       await client.dispose();
       await deleteUser(request, adminToken, target.id);

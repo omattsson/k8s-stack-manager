@@ -47,6 +47,10 @@ describe('AuditHistory', () => {
     expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Details' })).toBeInTheDocument();
     expect(screen.getByText('stack_instance')).toBeInTheDocument();
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers[headers.length - 1]).toHaveTextContent('Details');
+    const cells = screen.getAllByRole('row')[1].querySelectorAll('td');
+    expect(cells[cells.length - 1]).toContainElement(screen.getAllByRole('button', { name: 'Show details' })[0]);
   });
 
   it('section starts at the first page for another entity', async () => {

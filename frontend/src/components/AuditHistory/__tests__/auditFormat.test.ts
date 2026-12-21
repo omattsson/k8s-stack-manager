@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detailRows } from '../auditFormat';
+import { detailRows, entityTypeLabel } from '../auditFormat';
 import type { AuditLog } from '../../../types';
 
 const base: AuditLog = {
@@ -11,11 +11,21 @@ describe('detailRows', () => {
   it('lists the context fields that are set', () => {
     const rows = detailRows({ ...base, client_ip: '198.51.100.7', request_id: 'r1', auth_method: 'api_key', api_key_id: 'k1' });
     expect(rows).toEqual([
+      { label: 'Auth method', value: 'api_key' },
       { label: 'Client IP', value: '198.51.100.7' },
       { label: 'Request ID', value: 'r1' },
-      { label: 'Auth method', value: 'api_key' },
       { label: 'API key ID', value: 'k1' },
     ]);
+  });
+
+  it('adds the entity ID after the context and before the details when asked', () => {
+    expect(detailRows({ ...base, request_id: 'r1', details: 'x' }, true)).toEqual([
+      { label: 'Request ID', value: 'r1' },
+      { label: 'Entity ID', value: 'c1' },
+      { label: 'Details', value: 'x' },
+    ]);
+    expect(detailRows({ ...base, details: 'x' })).toEqual([{ label: 'Details', value: 'x' }]);
+    expect(detailRows({ ...base, entity_id: '' }, true)).toEqual([]);
   });
 
   it('gives no row for absent context fields', () => {
@@ -53,5 +63,15 @@ describe('detailRows', () => {
     expect(detailRows({ ...base, details: 'Instance expired after TTL' })).toEqual([
       { label: 'Details', value: 'Instance expired after TTL' },
     ]);
+  });
+});
+
+describe('entityTypeLabel', () => {
+  it('names the known types and capitalises the rest', () => {
+    expect(entityTypeLabel('stack_instance')).toBe('Stack');
+    expect(entityTypeLabel('stack_definition')).toBe('Definition');
+    expect(entityTypeLabel('stack_template')).toBe('Template');
+    expect(entityTypeLabel('api_key')).toBe('API key');
+    expect(entityTypeLabel('chart_config')).toBe('Chart config');
   });
 });

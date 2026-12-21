@@ -54,19 +54,6 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
       });
     });
 
-    test(`menu audit log export (${mode})`, async ({ page }) => {
-      await checkPage(page, mode, {
-        path: '/audit-log',
-        heading: 'Audit Log',
-        ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: 'Export' }).click();
-          const item = p.getByRole('menuitem').first();
-          await expect(item).toBeVisible();
-          await hoverAndCheck(p, item, '[role=menu]', runAxe);
-        },
-      });
-    });
-
     test(`menu of a select field (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/stack-instances/new',

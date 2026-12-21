@@ -18,14 +18,13 @@ test.describe('Audit Log', () => {
 
   test('audit log page loads with heading and table', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
     // Table headers should be visible
-    await expect(page.getByRole('columnheader', { name: 'Timestamp' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'When' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'User' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Action' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Entity Type' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Entity', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Details' })).toBeVisible();
   });
@@ -36,7 +35,7 @@ test.describe('Audit Log', () => {
 
     // Navigate to audit log
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -45,7 +44,7 @@ test.describe('Audit Log', () => {
 
     // We should see a "create" action for stack_template
     await expect(page.getByRole('cell', { name: 'create' }).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('cell', { name: 'stack_template' }).first()).toBeVisible();
+    await expect(page.getByRole('cell', { name: /^Template / }).first()).toBeVisible();
   });
 
   test('filter audit log by entity type', async ({ page }) => {
@@ -54,20 +53,19 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
     // Filter by stack_template
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_template' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     // Wait for filtered results
     await page.waitForTimeout(1000);
 
-    // All visible entity type cells should be stack_template
-    const entityCells = page.getByRole('cell', { name: 'stack_template' });
+    // Entity cells name the type: "Template <name>"
+    const entityCells = page.getByRole('cell', { name: /^Template / });
     await expect(entityCells.first()).toBeVisible({ timeout: 10_000 });
   });
 
@@ -77,14 +75,13 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
     // Filter by create action
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'create' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.waitForTimeout(1000);
 
@@ -94,13 +91,12 @@ test.describe('Audit Log', () => {
 
   test('filter audit log by username', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForLoadState('domcontentloaded');
 
-    await page.getByLabel('Username').fill('admin');
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByLabel('User', { exact: true }).fill('admin');
 
     await page.waitForTimeout(1000);
 
@@ -113,7 +109,7 @@ test.describe('Audit Log', () => {
 
   test('audit log pagination works', async ({ page }) => {
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -126,16 +122,15 @@ test.describe('Audit Log', () => {
     await createAndPublishTemplate(page, tplName);
 
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
 
     // Apply both entity type and action filters
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_template' }).click();
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'create' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.waitForTimeout(1000);
 
@@ -143,7 +138,7 @@ test.describe('Audit Log', () => {
     const rows = page.locator('tbody tr');
     const rowCount = await rows.count();
     if (rowCount > 0) {
-      await expect(page.getByRole('cell', { name: 'stack_template' }).first()).toBeVisible();
+      await expect(page.getByRole('cell', { name: /^Template / }).first()).toBeVisible();
       await expect(page.getByRole('cell', { name: 'create' }).first()).toBeVisible();
     }
   });
@@ -151,18 +146,17 @@ test.describe('Audit Log', () => {
   test('a sign-in shows as a login entry, filtered by username (#784)', async ({ page }) => {
     const devops = await loginAsDevops(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
-    await page.getByLabel('Username').fill(devops);
+    await page.getByLabel('User', { exact: true }).fill(devops);
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await expect(page.getByRole('cell', { name: 'login', exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('cell', { name: devops }).first()).toBeVisible();
     // The user entity is named by its username, not by its ID.
     const firstRow = page.locator('tbody tr').filter({ hasText: 'login' }).first();
-    await expect(firstRow.getByRole('cell').nth(5)).toContainText(devops);
+    await expect(firstRow.getByRole('cell').nth(3)).toContainText(devops);
   });
 
   test('a failed login shows as login_failed with the stored username (#784)', async ({ page }) => {
@@ -173,10 +167,9 @@ test.describe('Audit Log', () => {
     expect(res.status()).toBe(401);
 
     await page.goto('/audit-log');
-    await page.getByLabel('Username').fill(devops);
+    await page.getByLabel('User', { exact: true }).fill(devops);
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login_failed' }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await expect(page.getByRole('cell', { name: 'login_failed' }).first()).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Show details' }).first().click();
@@ -187,10 +180,9 @@ test.describe('Audit Log', () => {
   test('a row expands to its request context (#785)', async ({ page }) => {
     await loginAsDevops(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'login', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
 
     await page.getByRole('button', { name: 'Show details' }).first().click();
     await expect(page.getByText('Request ID').first()).toBeVisible({ timeout: 10_000 });
@@ -206,10 +198,11 @@ test.describe('Audit Log', () => {
     const instId = await apiCreateInstance(page.request, token, defId, instName);
 
     await page.goto('/audit-log');
-    await page.getByLabel('Entity Type').click();
+    await page.getByLabel('Entity type').click();
     await page.getByRole('option', { name: 'stack_instance' }).click();
-    await page.getByLabel('Entity ID').fill(instId);
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('dialog').getByLabel('Entity ID').fill(instId);
+    await page.getByRole('button', { name: 'Done' }).click();
 
     const link = page.getByRole('link', { name: instName });
     await expect(link).toBeVisible({ timeout: 10_000 });

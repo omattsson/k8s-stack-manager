@@ -62,7 +62,7 @@ test.describe('Navigation & Layout', () => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Audit log' }).click();
     await expect(page).toHaveURL('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({
       timeout: 10_000,
     });
   });

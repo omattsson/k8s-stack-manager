@@ -194,13 +194,12 @@ test.describe('Exec (no cluster)', () => {
   test('the audit log filter offers exec and exec_end and sends the choice to the API', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
     await page.getByLabel('Action').click();
     await expect(page.getByRole('option', { name: 'exec_end' })).toBeVisible();
     const request = page.waitForRequest((r) => r.url().includes('/api/v1/audit-logs') && r.url().includes('action=exec'));
     await page.getByRole('option', { name: 'exec', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
     await request;
   });
 
