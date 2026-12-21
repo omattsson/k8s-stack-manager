@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -311,6 +311,72 @@ describe('ClusterHealth Page', () => {
     expect(screen.getByText('Stacks could not load.')).toBeInTheDocument();
     const row = nsRow('stack-myapp-dev');
     expect(within(row).getAllByText('Unknown').length).toBe(4);
+  });
+
+  describe('on a phone', () => {
+    const original = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      window.matchMedia = original;
+    });
+
+    it('shows lists in place of tables, problems first', async () => {
+      mockLoad();
+      (clusterService.getNodes as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...mockNodes[0], name: 'a-ok' },
+        { ...mockNodes[0], name: 'b-down', status: 'NotReady', conditions: [{ type: 'Ready', status: 'False' }] },
+      ]);
+      render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+      const nodes = await screen.findByRole('list', { name: 'Nodes' });
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      const items = within(nodes).getAllByRole('listitem');
+      expect(items[0]).toHaveTextContent('b-down');
+      expect(items[0]).toHaveTextContent('Not ready');
+      expect(items[1]).toHaveTextContent('a-okReady');
+      expect(items[1]).toHaveTextContent('4 cores, 16 GiB, 25 pods');
+    });
+
+    it('says the stack and the quota use of each namespace in words', async () => {
+      mockLoad();
+      (clusterService.getUtilization as ReturnType<typeof vi.fn>).mockResolvedValue(mockUtilization);
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'i1', name: 'myapp', namespace: 'stack-myapp-dev' }]);
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { name: 'stack-api-staging', created_at: '', phase: 'Active', helm_releases: null, managed: true },
+      ]);
+      render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+      const list = await screen.findByRole('list', { name: 'Namespaces' });
+      const item = (name: string) => within(list).getAllByRole('listitem').find((li) => within(li).queryByText(name, { exact: true }))!;
+      await waitFor(() => expect(item('stack-myapp-dev')).toHaveTextContent('Stack myapp'));
+      expect(within(item('stack-myapp-dev')).getByRole('link', { name: 'myapp' })).toHaveAttribute('href', '/stack-instances/i1');
+      expect(item('stack-myapp-dev')).toHaveTextContent('CPU 0.2 of 2 cores, memory 128 MiB of 1 GiB, 5 of 50 pods');
+      expect(item('stack-api-staging')).toHaveTextContent('No stack. Orphaned');
+      expect(within(item('stack-api-staging')).getByRole('link', { name: 'Orphaned' })).toHaveAttribute('href', '/admin/orphaned-namespaces');
+      expect(item('default')).toHaveTextContent('No quota');
+      // Orphaned leads the Active namespaces.
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('stack-api-staging');
+    });
+
+    it('says when the quota use or the stacks did not load', async () => {
+      mockLoad();
+      (clusterService.getUtilization as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      (instanceService.listAll as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+      const list = await screen.findByRole('list', { name: 'Namespaces' });
+      const li = within(list).getAllByRole('listitem').find((l) => within(l).queryByText('stack-myapp-dev', { exact: true }))!;
+      expect(li).toHaveTextContent('Stack unknown');
+      expect(li).toHaveTextContent('Quota use unknown');
+    });
   });
 
   it('renders error state', async () => {

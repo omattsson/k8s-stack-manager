@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
 import {
   Box,
   Typography,
@@ -22,6 +22,8 @@ import {
   LinearProgress,
   Link as MuiLink,
   TextField,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { Link } from 'react-router-dom';
 import type { SelectChangeEvent } from '@mui/material';
@@ -151,19 +153,46 @@ const StackCell = ({ row }: { row: NamespaceRow }) => {
 };
 
 /** The CPU, memory and pod text of a namespace: "1.2 / 2 cores", "No quota" or "Unknown". */
-const usageCells = (usage: NamespaceResourceUsage | null | undefined) => {
+const usageCells = (usage: NamespaceResourceUsage | null | undefined, sep = ' / ') => {
   if (usage === null) return { cpu: 'Unknown', memory: 'Unknown', pods: 'Unknown' };
   if (!usage) return { cpu: 'No quota', memory: 'No quota', pods: 'No quota' };
   const pair = (used: string, limit: string, format: (v: string) => string) => {
     if (!hasQuota(used, limit)) return 'No quota';
-    return limit ? ofPair(format(used || '0'), format(limit), ' / ') : `${format(used || '0')}, no limit`;
+    return limit ? ofPair(format(used || '0'), format(limit), sep) : `${format(used || '0')}, no limit`;
   };
   return {
     cpu: pair(usage.cpu_used, usage.cpu_limit, (v) => `${formatCpuCores(v)} cores`),
     memory: pair(usage.memory_used, usage.memory_limit, formatMemoryQuantity),
-    pods: usage.pod_limit > 0 ? `${usage.pod_count} / ${usage.pod_limit}` : `${usage.pod_count} pods`,
+    pods: usage.pod_limit > 0 ? `${usage.pod_count}${sep}${usage.pod_limit}` : `${usage.pod_count} pods`,
   };
 };
+
+/** The quota use of a namespace as one phone line: "CPU 0.2 of 2 cores, memory 1 of 2 GiB, 5 of 50 pods". */
+const usageLine = (usage: NamespaceResourceUsage | null | undefined): string => {
+  if (usage === null) return 'Quota use unknown';
+  if (!usage) return 'No quota';
+  const { cpu, memory, pods } = usageCells(usage, ' of ');
+  return `CPU ${cpu}, memory ${memory}, ${pods}${usage.pod_limit > 0 ? ' pods' : ''}`;
+};
+
+const PhoneStack = ({ row }: { row: NamespaceRow }) => {
+  if (row.stack === null) return <>Stack unknown</>;
+  if (row.stack) return <>Stack <MuiLink component={Link} to={`/stack-instances/${row.stack.id}`}>{row.stack.name}</MuiLink></>;
+  return <>No stack.{row.orphaned && <> <MuiLink component={Link} to="/admin/orphaned-namespaces">Orphaned</MuiLink></>}</>;
+};
+
+/** One phone list row: a name and a chip, then lines of detail. */
+const PhoneItem = ({ name, mono, chip, children }: { name: string; mono?: boolean; chip: ReactNode; children: ReactNode }) => (
+  <Box component="li" sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+      <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: mono ? 'monospace' : undefined, overflowWrap: 'anywhere' }}>{name}</Typography>
+      {chip}
+    </Box>
+    {children}
+  </Box>
+);
+
+const listSx = { listStyle: 'none', m: 0, p: 0 };
 
 const getUsageColor = (percent: number): 'error' | 'warning' | 'success' => {
   if (percent > 90) return 'error';
@@ -190,6 +219,8 @@ const ClusterHealth = () => {
   const [nsFilter, setNsFilter] = useState('');
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -345,7 +376,7 @@ const ClusterHealth = () => {
         <>
           {/* Summary Cards */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
                   <Typography color="text.secondary" gutterBottom>
@@ -364,7 +395,7 @@ const ClusterHealth = () => {
                 </CardContent>
               </Card>
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
               <SummaryResourceCard
                 title="CPU"
                 requested={summary.requested_cpu}
@@ -373,7 +404,7 @@ const ClusterHealth = () => {
                 format={(v) => `${formatCpuCores(v)} cores`}
               />
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
               <SummaryResourceCard
                 title="Memory"
                 requested={summary.requested_memory}
@@ -382,7 +413,7 @@ const ClusterHealth = () => {
                 format={formatMemoryQuantity}
               />
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
                   <Typography color="text.secondary" gutterBottom>
@@ -404,42 +435,58 @@ const ClusterHealth = () => {
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
             Nodes
           </Typography>
-          <Paper sx={{ mb: 3 }}>
-            <TableScrollBox label="Nodes">
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell>CPU</TableCell>
-                    <TableCell>Memory</TableCell>
-                    <TableCell align="right">Pods</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {nodeRows.map(({ node, word, tone, message }) => (
-                    <TableRow key={node.name}>
-                      <TableCell>{node.name}</TableCell>
-                      <TableCell>
-                        <Chip label={word} size="small" {...toneChipProps(tone)} />
-                        {message && <Typography variant="caption" component="div" color="text.secondary">{message}</Typography>}
-                      </TableCell>
-                      <TableCell>{formatCpuCores(node.capacity.cpu)} cores</TableCell>
-                      <TableCell>{formatMemoryQuantity(node.capacity.memory)}</TableCell>
-                      <TableCell align="right">{node.pod_count}</TableCell>
-                    </TableRow>
-                  ))}
-                  {nodes.length === 0 && (
+          {phone ? (
+            <Paper sx={{ mb: 3 }}>
+              <Box component="ul" aria-label="Nodes" sx={listSx}>
+                {nodeRows.map(({ node, word, tone, message }) => (
+                  <PhoneItem key={node.name} name={node.name} chip={<Chip label={word} size="small" {...toneChipProps(tone)} />}>
+                    {message && <Typography variant="caption" component="div" color="text.secondary">{message}</Typography>}
+                    <Typography variant="body2" color="text.secondary">
+                      {formatCpuCores(node.capacity.cpu)} cores, {formatMemoryQuantity(node.capacity.memory)}, {node.pod_count} pods
+                    </Typography>
+                  </PhoneItem>
+                ))}
+                {nodes.length === 0 && <Box component="li" sx={{ p: 2 }}>No nodes found</Box>}
+              </Box>
+            </Paper>
+          ) : (
+            <Paper sx={{ mb: 3 }}>
+              <TableScrollBox label="Nodes">
+                <Table size="small">
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={5} align="center">
-                        No nodes found
-                      </TableCell>
+                      <TableCell>Name</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell>CPU</TableCell>
+                      <TableCell>Memory</TableCell>
+                      <TableCell align="right">Pods</TableCell>
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableScrollBox>
-          </Paper>
+                  </TableHead>
+                  <TableBody>
+                    {nodeRows.map(({ node, word, tone, message }) => (
+                      <TableRow key={node.name}>
+                        <TableCell>{node.name}</TableCell>
+                        <TableCell>
+                          <Chip label={word} size="small" {...toneChipProps(tone)} />
+                          {message && <Typography variant="caption" component="div" color="text.secondary">{message}</Typography>}
+                        </TableCell>
+                        <TableCell>{formatCpuCores(node.capacity.cpu)} cores</TableCell>
+                        <TableCell>{formatMemoryQuantity(node.capacity.memory)}</TableCell>
+                        <TableCell align="right">{node.pod_count}</TableCell>
+                      </TableRow>
+                    ))}
+                    {nodes.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center">
+                          No nodes found
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableScrollBox>
+            </Paper>
+          )}
 
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
             <Typography variant="h6" component="h2">
@@ -460,44 +507,58 @@ const ClusterHealth = () => {
               {stacks === null && <Note tone="warning">Stacks could not load.</Note>}
             </Box>
           )}
-          <Paper>
-            <TableScrollBox label="Namespaces">
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Namespace</TableCell>
-                    <TableCell>Stack</TableCell>
-                    <TableCell>Phase</TableCell>
-                    <TableCell>CPU requests / quota</TableCell>
-                    <TableCell>Memory requests / quota</TableCell>
-                    <TableCell>Pods / limit</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {visibleNamespaces.map((row) => {
-                    const usage = usageCells(row.usage);
-                    return (
-                      <TableRow key={row.name}>
-                        <TableCell sx={{ fontFamily: 'monospace' }}>{row.name}</TableCell>
-                        <TableCell><StackCell row={row} /></TableCell>
-                        <TableCell><Chip label={row.phase} size="small" {...toneChipProps(row.phase === 'Active' ? 'ok' : 'neutral')} /></TableCell>
-                        <TableCell>{usage.cpu}</TableCell>
-                        <TableCell>{usage.memory}</TableCell>
-                        <TableCell>{usage.pods}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                  {visibleNamespaces.length === 0 && (
+          {phone ? (
+            <Paper>
+              <Box component="ul" aria-label="Namespaces" sx={listSx}>
+                {visibleNamespaces.map((row) => (
+                  <PhoneItem key={row.name} name={row.name} mono chip={<Chip label={row.phase} size="small" {...toneChipProps(row.phase === 'Active' ? 'ok' : 'neutral')} />}>
+                    <Typography variant="body2"><PhoneStack row={row} /></Typography>
+                    <Typography variant="body2" color="text.secondary">{usageLine(row.usage)}</Typography>
+                  </PhoneItem>
+                ))}
+                {visibleNamespaces.length === 0 && <Box component="li" sx={{ p: 2 }}>No namespaces found</Box>}
+              </Box>
+            </Paper>
+          ) : (
+            <Paper>
+              <TableScrollBox label="Namespaces">
+                <Table size="small">
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={6} align="center">
-                        No namespaces found
-                      </TableCell>
+                      <TableCell>Namespace</TableCell>
+                      <TableCell>Stack</TableCell>
+                      <TableCell>Phase</TableCell>
+                      <TableCell>CPU requests / quota</TableCell>
+                      <TableCell>Memory requests / quota</TableCell>
+                      <TableCell>Pods / limit</TableCell>
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableScrollBox>
-          </Paper>
+                  </TableHead>
+                  <TableBody>
+                    {visibleNamespaces.map((row) => {
+                      const usage = usageCells(row.usage);
+                      return (
+                        <TableRow key={row.name}>
+                          <TableCell sx={{ fontFamily: 'monospace' }}>{row.name}</TableCell>
+                          <TableCell><StackCell row={row} /></TableCell>
+                          <TableCell><Chip label={row.phase} size="small" {...toneChipProps(row.phase === 'Active' ? 'ok' : 'neutral')} /></TableCell>
+                          <TableCell>{usage.cpu}</TableCell>
+                          <TableCell>{usage.memory}</TableCell>
+                          <TableCell>{usage.pods}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                    {visibleNamespaces.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={6} align="center">
+                          No namespaces found
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableScrollBox>
+            </Paper>
+          )}
         </>
       )}
     </Box>

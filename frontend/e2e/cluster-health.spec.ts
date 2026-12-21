@@ -181,6 +181,37 @@ test.describe('Cluster Health', () => {
   });
 });
 
+test.describe('Cluster Health - phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('shows the cards two by two and lists with problems first', async ({ page }) => {
+    await loginAsAdmin(page);
+    await mockClusterAPIs(page);
+    await page.route(`**/api/v1/clusters/${MOCK_CLUSTER_ID}/health/nodes`, (route) =>
+      route.fulfill({
+        json: [mockNodes[0], { ...mockNodes[1], name: 'node-down', status: 'NotReady', conditions: [{ type: 'Ready', status: 'False' }] }],
+      }),
+    );
+    await page.goto('/admin/cluster-health');
+    const nodes = page.getByRole('list', { name: 'Nodes' });
+    await expect(nodes.getByRole('listitem').first()).toContainText('node-down', { timeout: 10_000 });
+    await expect(nodes.getByRole('listitem').first()).toContainText('Not ready');
+    await expect(nodes.getByRole('listitem').nth(1)).toContainText('4 cores, 8 GiB, 10 pods');
+    await expect(page.getByRole('list', { name: 'Namespaces' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('table')).toHaveCount(0);
+
+    // 2 x 2: the first two cards share a row, the third starts the next.
+    const box = async (text: string) => (await page.getByText(text, { exact: true }).boundingBox())!;
+    const [nodesReady, stackNs] = [await box('Nodes ready'), await box('Stack namespaces')];
+    const cpu = await page.getByText(/^CPU (requested|allocatable)$/).boundingBox();
+    expect(Math.abs(cpu!.y - nodesReady.y)).toBeLessThan(4);
+    expect(stackNs.y).toBeGreaterThan(nodesReady.y + 20);
+
+    const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(scrolls, 'the page does not scroll sideways').toBe(false);
+  });
+});
+
 test.describe('Cluster Health - Access Control', () => {
   test('unauthenticated user is redirected to login', async ({ page }) => {
     await page.goto('/admin/cluster-health');
