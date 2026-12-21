@@ -340,9 +340,11 @@ describe('Clusters Page', () => {
     await user.click(within(edit).getByRole('button', { name: 'Delete cluster' }));
 
     const confirm = await screen.findByRole('dialog', { name: 'Delete cluster' });
+    // The confirm does not stack over a visible edit dialog (axe bgOverlap, #836).
+    expect(screen.getByText('Edit staging', { selector: 'h2' })).not.toBeVisible();
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete cluster' })).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Edit staging' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Edit staging' })).toBeVisible();
     expect(clusterService.delete).not.toHaveBeenCalled();
 
     await user.click(within(screen.getByRole('dialog', { name: 'Edit staging' })).getByRole('button', { name: 'Delete cluster' }));
