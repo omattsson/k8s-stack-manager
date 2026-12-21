@@ -177,10 +177,10 @@ describe('Clusters Page', () => {
       expect(screen.getByRole('button', { name: 'Quotas staging' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Test production' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Edit production' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Delete production' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Make default staging' })).toBeTruthy();
     });
     expect(screen.queryByRole('button', { name: 'Make default production' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete production' })).toBeNull();
     await waitFor(() => {
     });
   });
@@ -276,7 +276,7 @@ describe('Clusters Page', () => {
       { id: 'c3', name: 'dev-cluster' },
     ]);
 
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
 
     await waitFor(() => {
       expect(clusterService.create).toHaveBeenCalledWith(
@@ -312,7 +312,7 @@ describe('Clusters Page', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /api server url/i }), 'https://x.example.com');
 
     // No kubeconfig data or path provided — triggers client-side validation
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
 
     await waitFor(() => {
       expect(screen.getByText(/kubeconfig data or kubeconfig path is required/i)).toBeTruthy();
@@ -336,20 +336,27 @@ describe('Clusters Page', () => {
       expect(screen.getByText('staging')).toBeTruthy();
     });
 
-    await user.click(screen.getByLabelText('Delete staging'));
+    expect(screen.queryByRole('button', { name: 'Delete staging' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit staging' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit staging' });
+    await user.click(within(edit).getByRole('button', { name: 'Delete cluster' }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/are you sure/i)).toBeTruthy();
-    });
+    const confirm = await screen.findByRole('dialog', { name: 'Delete cluster' });
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete cluster' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Edit staging' })).toBeInTheDocument();
+    expect(clusterService.delete).not.toHaveBeenCalled();
 
+    await user.click(within(screen.getByRole('dialog', { name: 'Edit staging' })).getByRole('button', { name: 'Delete cluster' }));
     (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockClusters[0]]);
-
-    const dialog = screen.getByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: /delete/i }));
+    const confirm2 = await screen.findByRole('dialog', { name: 'Delete cluster' });
+    await user.click(within(confirm2).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
       expect(clusterService.delete).toHaveBeenCalledWith('c2');
     });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add cluster' })).toHaveFocus());
   });
 
   it('tests cluster connection and shows success notification', async () => {
@@ -447,7 +454,7 @@ describe('Clusters Page', () => {
 
     (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
 
-    await user.click(within(dialog).getByRole('button', { name: /update/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(clusterService.update).toHaveBeenCalledWith(
@@ -473,7 +480,7 @@ describe('Clusters Page', () => {
     await user.click(screen.getByRole('button', { name: /add cluster/i }));
 
     const dialog = await screen.findByRole('dialog');
-    const toggle = within(dialog).getByRole('switch', { name: 'Allow port-forward' });
+    const toggle = within(dialog).getByRole('checkbox', { name: 'Allow port-forward' });
     expect(toggle).not.toBeChecked();
     expect(within(dialog).getByText(/STACK_PORT_FORWARD_ENABLED/)).toBeInTheDocument();
     expect(within(dialog).getByText(/bypasses NetworkPolicies and ingress authentication/)).toBeInTheDocument();
@@ -482,7 +489,7 @@ describe('Clusters Page', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /api server url/i }), 'https://dev.example.com');
     await user.type(within(dialog).getByRole('textbox', { name: /kubeconfig data/i }), 'apiVersion: v1');
     await user.click(toggle);
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
 
     await waitFor(() => {
       expect(clusterService.create).toHaveBeenCalledWith(expect.objectContaining({ allow_port_forward: true }));
@@ -507,10 +514,10 @@ describe('Clusters Page', () => {
     await user.click(screen.getByLabelText('Edit production'));
 
     const dialog = await screen.findByRole('dialog');
-    const toggle = within(dialog).getByRole('switch', { name: 'Allow port-forward' });
+    const toggle = within(dialog).getByRole('checkbox', { name: 'Allow port-forward' });
     expect(toggle).toBeChecked();
     await user.click(toggle);
-    await user.click(within(dialog).getByRole('button', { name: /update/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(clusterService.update).toHaveBeenCalledWith('c1', expect.objectContaining({ allow_port_forward: false }));
@@ -533,7 +540,7 @@ describe('Clusters Page', () => {
     await user.click(screen.getByRole('button', { name: /add cluster/i }));
 
     const dialog = await screen.findByRole('dialog');
-    const toggle = within(dialog).getByRole('switch', { name: 'Allow exec' });
+    const toggle = within(dialog).getByRole('checkbox', { name: 'Allow exec into pods' });
     expect(toggle).not.toBeChecked();
     expect(within(dialog).getByText(/STACK_EXEC_ENABLED/)).toBeInTheDocument();
     expect(within(dialog).getByText(/including secrets/)).toBeInTheDocument();
@@ -543,7 +550,7 @@ describe('Clusters Page', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /api server url/i }), 'https://dev.example.com');
     await user.type(within(dialog).getByRole('textbox', { name: /kubeconfig data/i }), 'apiVersion: v1');
     await user.click(toggle);
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
 
     await waitFor(() => {
       expect(clusterService.create).toHaveBeenCalledWith(expect.objectContaining({ allow_exec: true }));
@@ -568,10 +575,10 @@ describe('Clusters Page', () => {
     await user.click(screen.getByLabelText('Edit production'));
 
     const dialog = await screen.findByRole('dialog');
-    const toggle = within(dialog).getByRole('switch', { name: 'Allow exec' });
+    const toggle = within(dialog).getByRole('checkbox', { name: 'Allow exec into pods' });
     expect(toggle).toBeChecked();
     await user.click(toggle);
-    await user.click(within(dialog).getByRole('button', { name: /update/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(clusterService.update).toHaveBeenCalledWith('c1', expect.objectContaining({ allow_exec: false }));
@@ -592,16 +599,16 @@ describe('Clusters Page', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText('in-cluster')).toBeInTheDocument();
+    expect((await screen.findAllByText('in-cluster')).length).toBeGreaterThan(0);
     await user.click(screen.getByLabelText('Edit local'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('checkbox', { name: /in-cluster configuration/i })).toBeChecked();
-    expect(within(dialog).queryByLabelText(/Kubeconfig Data/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/kubeconfig data/i)).not.toBeInTheDocument();
 
-    const maxField = within(dialog).getByRole('spinbutton', { name: /max instances per user/i });
+    const maxField = within(dialog).getByRole('spinbutton', { name: /stacks per user/i });
     await user.clear(maxField);
     await user.type(maxField, '3');
-    await user.click(within(dialog).getByRole('button', { name: /update/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(clusterService.update).toHaveBeenCalledWith(
@@ -629,7 +636,7 @@ describe('Clusters Page', () => {
     await user.click(await screen.findByRole('button', { name: /add cluster/i }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByRole('textbox', { name: /^name/i }), 'remote');
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
 
     expect(await within(dialog).findByText(/API Server URL is required unless/)).toBeInTheDocument();
     expect(clusterService.create).not.toHaveBeenCalled();
@@ -637,7 +644,7 @@ describe('Clusters Page', () => {
     // With in-cluster on, neither URL nor kubeconfig is required.
     (clusterService.create as ReturnType<typeof vi.fn>).mockResolvedValue({});
     await user.click(within(dialog).getByRole('checkbox', { name: /in-cluster configuration/i }));
-    await user.click(within(dialog).getByRole('button', { name: /create/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add cluster' }));
     await waitFor(() => {
       expect(clusterService.create).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'remote', use_in_cluster: true, kubeconfig_data: '', kubeconfig_path: '' }),
@@ -720,6 +727,77 @@ describe('Clusters Page', () => {
       );
       expect(await screen.findByText('Failed to load clusters')).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Clusters' })).toBeInTheDocument();
+    });
+  });
+  describe('design A dialog (#836)', () => {
+    const renderPage = async (list = mockClusters) => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <Clusters />
+          </NotificationProvider>
+        </MemoryRouter>
+      );
+      await screen.findByText(list[0].name);
+    };
+    const section = (dialog: HTMLElement, name: string) =>
+      within(dialog).getByRole('heading', { level: 3, name }).closest('section') as HTMLElement;
+
+    it('groups the add dialog and has no default or delete control', async () => {
+      const user = userEvent.setup();
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Add cluster' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add cluster' });
+      expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent))
+        .toEqual(['Details', 'Connection', 'Limits', 'Access']);
+      expect(within(section(dialog, 'Details')).getByRole('textbox', { name: /^name/i })).toBeInTheDocument();
+      expect(within(section(dialog, 'Details')).getByRole('textbox', { name: /region/i })).toBeInTheDocument();
+      const connection = section(dialog, 'Connection');
+      const checks = within(connection).getAllByRole('checkbox');
+      expect(checks[0]).toHaveAccessibleName(/in-cluster configuration/i);
+      expect(within(connection).getByRole('textbox', { name: /kubeconfig data/i })).toBeInTheDocument();
+      expect(within(connection).getByText(/Needs KUBECONFIG_ENCRYPTION_KEY on the server\. Without it, use a kubeconfig path\. It is never shown again\./)).toBeInTheDocument();
+      expect(within(section(dialog, 'Limits')).getByRole('spinbutton', { name: /stacks per user/i })).toBeInTheDocument();
+      expect(within(section(dialog, 'Limits')).getByRole('spinbutton', { name: /namespaces/i })).toBeInTheDocument();
+      expect(within(section(dialog, 'Limits')).getAllByText('0 means no limit')).toHaveLength(2);
+      expect(within(section(dialog, 'Access')).getByRole('checkbox', { name: 'Allow exec into pods' })).toBeInTheDocument();
+      expect(within(section(dialog, 'Access')).getByRole('checkbox', { name: 'Allow port-forward' })).toBeInTheDocument();
+      expect(within(dialog).queryByRole('checkbox', { name: /default/i })).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Delete cluster' })).toBeNull();
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    });
+
+    it('titles the edit dialog with the name and keeps the stored kubeconfig', async () => {
+      const user = userEvent.setup();
+      (clusterService.update as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters[0]);
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Edit production' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit production' });
+      const connection = section(dialog, 'Connection');
+      expect(within(connection).getByText(/^Leave empty to keep the stored kubeconfig\. Needs KUBECONFIG_ENCRYPTION_KEY/)).toBeInTheDocument();
+      expect(within(connection).getByText('Leave empty to keep the stored path.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Delete cluster' })).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(clusterService.update).toHaveBeenCalled());
+      const sent = (clusterService.update as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(sent).not.toHaveProperty('is_default');
+      expect(sent).not.toHaveProperty('kubeconfig_data');
+      expect(sent).not.toHaveProperty('kubeconfig_path');
+    });
+
+    it('shows a failed delete in the edit dialog', async () => {
+      const user = userEvent.setup();
+      (clusterService.delete as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('409'));
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Edit staging' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit staging' });
+      await user.click(within(dialog).getByRole('button', { name: 'Delete cluster' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete cluster' });
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete cluster' })).toBeNull());
+      const edit = screen.getByRole('dialog', { name: 'Edit staging' });
+      expect(within(edit).getByText(/Failed to delete cluster\. It may still have stacks\./)).toBeInTheDocument();
     });
   });
 });

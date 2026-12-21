@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import {
   Box,
   Typography,
@@ -18,14 +18,16 @@ import {
   TextField,
   FormControlLabel,
   Checkbox,
-  Switch,
   FormHelperText,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { clusterService } from '../../../api/client';
 import type { Cluster, CreateClusterRequest, UpdateClusterRequest, ClusterTestResult } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
 import QuotaConfigDialog from '../../../components/QuotaConfigDialog';
+import ConfirmDialog from '../../../components/ConfirmDialog';
 import PageHeader from '../../../components/PageHeader';
 import TableScrollBox from '../../../components/TableScrollBox';
 import RowAction from '../../../components/RowAction';
@@ -59,6 +61,15 @@ const accessLabel = (c: Cluster): string =>
   [c.allow_exec && 'Exec', c.allow_port_forward && (c.allow_exec ? 'port-forward' : 'Port-forward')]
     .filter(Boolean).join(', ') || 'None';
 
+const KUBECONFIG_HELP = 'Needs KUBECONFIG_ENCRYPTION_KEY on the server. Without it, use a kubeconfig path. It is never shown again.';
+
+const DialogSection = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
+  <Box component="section" aria-labelledby={id} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Typography id={id} variant="subtitle2" component="h3">{title}</Typography>
+    {children}
+  </Box>
+);
+
 const isValidClusterUrl = (url: string): boolean => {
   if (!url.trim()) return true; // empty is handled by required check
   return url.startsWith('https://');
@@ -84,6 +95,11 @@ const Clusters = () => {
 
   // Rows stay mounted on a refresh, so focus can move to a row after an action.
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  // After a delete the row that opened the dialog is gone, so focus goes to Add cluster.
+  const [deleted, setDeleted] = useState(false);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
 
   const fetchClusters = useCallback(async () => {
@@ -112,6 +128,7 @@ const Clusters = () => {
     setEditingCluster(null);
     setForm(emptyCreateForm);
     setDialogError(null);
+    setDeleted(false);
     setDialogOpen(true);
   };
 
@@ -132,6 +149,7 @@ const Clusters = () => {
       allow_exec: cluster.allow_exec ?? false,
     });
     setDialogError(null);
+    setDeleted(false);
     setDialogOpen(true);
   };
 
@@ -166,7 +184,6 @@ const Clusters = () => {
           region: form.region,
           max_namespaces: form.max_namespaces,
           max_instances_per_user: form.max_instances_per_user,
-          is_default: form.is_default,
           use_in_cluster: inCluster,
           allow_port_forward: form.allow_port_forward ?? false,
           allow_exec: form.allow_exec ?? false,
@@ -199,11 +216,13 @@ const Clusters = () => {
     try {
       await clusterService.delete(deleteTarget.id);
       setDeleteTarget(null);
+      setDeleted(true);
+      setDialogOpen(false);
       showSuccess('Cluster deleted');
       await fetchClusters();
     } catch {
-      showError('Failed to delete cluster. It may still have instances.');
       setDeleteTarget(null);
+      setDialogError('Failed to delete cluster. It may still have stacks.');
     }
   };
 
@@ -239,7 +258,7 @@ const Clusters = () => {
         title="Clusters"
         description="Where stacks run. Each cluster has its own limits and access rules."
         actions={(
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+          <Button ref={addButtonRef} variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
             Add cluster
           </Button>
         )}
@@ -309,7 +328,6 @@ const Clusters = () => {
                     {!cluster.is_default && (
                       <RowAction label="Make default" rowName={cluster.name} onClick={() => handleSetDefault(cluster)} />
                     )}
-                    <RowAction label="Delete" rowName={cluster.name} destructive onClick={() => setDeleteTarget(cluster)} />
                   </TableCell>
                 </TableRow>
                 );
@@ -320,166 +338,168 @@ const Clusters = () => {
       </TableScrollBox>
       )}
 
-      {/* Create / Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingCluster ? 'Edit Cluster' : 'Add Cluster'}</DialogTitle>
+      <Dialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        fullScreen={phone}
+        aria-labelledby="cluster-dialog-title"
+        disableRestoreFocus={deleted}
+        slotProps={{ transition: { onExited: () => { if (deleted) addButtonRef.current?.focus(); } } }}
+      >
+        <DialogTitle id="cluster-dialog-title">{editingCluster ? `Edit ${editingCluster.name}` : 'Add cluster'}</DialogTitle>
         <DialogContent>
           {dialogError && <Alert severity="error" sx={{ mb: 2 }}>{dialogError}</Alert>}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-            <TextField
-              label="Name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-              fullWidth
-            />
-            <TextField
-              label="Description"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              fullWidth
-            />
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={form.use_in_cluster ?? false}
-                  onChange={(e) => setForm({
-                    ...form,
-                    use_in_cluster: e.target.checked,
-                    ...(e.target.checked ? { kubeconfig_data: '', kubeconfig_path: '' } : {}),
-                  })}
-                />
-              }
-              label="Use in-cluster configuration (the backend service account)"
-            />
-            <TextField
-              label="API Server URL"
-              value={form.api_server_url}
-              onChange={(e) => setForm({ ...form, api_server_url: e.target.value })}
-              required={!form.use_in_cluster}
-              fullWidth
-              placeholder="https://my-cluster.example.com:6443"
-              error={!!form.api_server_url.trim() && !isValidClusterUrl(form.api_server_url)}
-              helperText={form.api_server_url.trim() && !isValidClusterUrl(form.api_server_url)
-                ? 'URL must start with https://'
-                : form.use_in_cluster ? 'Optional with in-cluster configuration' : ''}
-            />
-            {!form.use_in_cluster && (
-              <>
-                <TextField
-                  label={editingCluster ? 'Kubeconfig Data (leave blank to keep current)' : 'Kubeconfig Data'}
-                  value={form.kubeconfig_data}
-                  onChange={(e) => setForm({ ...form, kubeconfig_data: e.target.value, kubeconfig_path: '' })}
-                  fullWidth
-                  multiline
-                  minRows={4}
-                  maxRows={10}
-                  placeholder="Paste kubeconfig YAML here"
-                  disabled={!!(form.kubeconfig_path ?? '').trim()}
-                  slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
-                  sx={{ '& textarea': { fontSize: { xs: '1rem', sm: '0.85rem' } } }}
-                  helperText="Paste kubeconfig content directly, or use the path field below"
-                />
-                <TextField
-                  label={editingCluster ? 'Kubeconfig Path (leave blank to keep current)' : 'Kubeconfig Path'}
-                  value={form.kubeconfig_path}
-                  onChange={(e) => setForm({ ...form, kubeconfig_path: e.target.value, kubeconfig_data: '' })}
-                  fullWidth
-                  placeholder="/path/to/kubeconfig"
-                  disabled={!!(form.kubeconfig_data ?? '').trim()}
-                  helperText="Path to kubeconfig file on the backend server"
-                />
-              </>
-            )}
-            <TextField
-              label="Region"
-              value={form.region}
-              onChange={(e) => setForm({ ...form, region: e.target.value })}
-              fullWidth
-            />
-            <TextField
-              label="Max Namespaces"
-              type="number"
-              value={form.max_namespaces}
-              onChange={(e) => setForm({ ...form, max_namespaces: Number.parseInt(e.target.value, 10) || 0 })}
-              fullWidth
-              helperText="0 = unlimited"
-            />
-            <TextField
-              label="Max Instances Per User"
-              type="number"
-              value={form.max_instances_per_user ?? 0}
-              onChange={(e) => setForm({ ...form, max_instances_per_user: Number.parseInt(e.target.value, 10) || 0 })}
-              fullWidth
-              helperText="Maximum stack instances a single user can create on this cluster (0 = unlimited)"
-            />
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={form.is_default}
-                  onChange={(e) => setForm({ ...form, is_default: e.target.checked })}
-                />
-              }
-              label="Set as default cluster"
-            />
-            <Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, mt: 1 }}>
+            <DialogSection id="cluster-details" title="Details">
+              <TextField
+                label="Name"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+                fullWidth
+              />
+              <TextField
+                label="Description"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                fullWidth
+              />
+              <TextField
+                label="Region"
+                value={form.region}
+                onChange={(e) => setForm({ ...form, region: e.target.value })}
+                fullWidth
+              />
+            </DialogSection>
+            <DialogSection id="cluster-connection" title="Connection">
               <FormControlLabel
                 control={
-                  <Switch
-                    checked={form.allow_port_forward ?? false}
-                    onChange={(e) => setForm({ ...form, allow_port_forward: e.target.checked })}
-                    slotProps={{ input: { 'aria-describedby': 'allow-port-forward-help' } }}
+                  <Checkbox
+                    checked={form.use_in_cluster ?? false}
+                    onChange={(e) => setForm({
+                      ...form,
+                      use_in_cluster: e.target.checked,
+                      ...(e.target.checked ? { kubeconfig_data: '', kubeconfig_path: '' } : {}),
+                    })}
                   />
                 }
-                label="Allow port-forward"
+                label="Use in-cluster configuration (the backend service account)"
               />
-              <FormHelperText id="allow-port-forward-help" sx={{ ml: 0 }}>
-                Lets owners, devops and admins open a tunnel to services of instances on this cluster with stackctl. The server setting STACK_PORT_FORWARD_ENABLED must also be on. Port-forward bypasses NetworkPolicies and ingress authentication.
-              </FormHelperText>
-            </Box>
-            <Box>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.allow_exec ?? false}
-                    onChange={(e) => setForm({ ...form, allow_exec: e.target.checked })}
-                    slotProps={{ input: { 'aria-describedby': 'allow-exec-help' } }}
+              <TextField
+                label="API server URL"
+                value={form.api_server_url}
+                onChange={(e) => setForm({ ...form, api_server_url: e.target.value })}
+                required={!form.use_in_cluster}
+                fullWidth
+                placeholder="https://my-cluster.example.com:6443"
+                error={!!form.api_server_url.trim() && !isValidClusterUrl(form.api_server_url)}
+                helperText={form.api_server_url.trim() && !isValidClusterUrl(form.api_server_url)
+                  ? 'URL must start with https://'
+                  : form.use_in_cluster ? 'Optional with in-cluster configuration' : ''}
+              />
+              {!form.use_in_cluster && (
+                <>
+                  <TextField
+                    label="Kubeconfig data"
+                    value={form.kubeconfig_data}
+                    onChange={(e) => setForm({ ...form, kubeconfig_data: e.target.value, kubeconfig_path: '' })}
+                    fullWidth
+                    multiline
+                    minRows={4}
+                    maxRows={10}
+                    placeholder="Paste kubeconfig YAML here"
+                    disabled={!!(form.kubeconfig_path ?? '').trim()}
+                    slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
+                    sx={{ '& textarea': { fontSize: { xs: '1rem', sm: '0.85rem' } } }}
+                    helperText={editingCluster ? `Leave empty to keep the stored kubeconfig. ${KUBECONFIG_HELP}` : KUBECONFIG_HELP}
                   />
-                }
-                label="Allow exec"
+                  <TextField
+                    label="Kubeconfig path"
+                    value={form.kubeconfig_path}
+                    onChange={(e) => setForm({ ...form, kubeconfig_path: e.target.value, kubeconfig_data: '' })}
+                    fullWidth
+                    placeholder="/path/to/kubeconfig"
+                    disabled={!!(form.kubeconfig_data ?? '').trim()}
+                    helperText={editingCluster ? 'Leave empty to keep the stored path.' : 'A path on the backend server.'}
+                  />
+                </>
+              )}
+            </DialogSection>
+            <DialogSection id="cluster-limits" title="Limits">
+              <TextField
+                label="Stacks per user"
+                type="number"
+                value={form.max_instances_per_user ?? 0}
+                onChange={(e) => setForm({ ...form, max_instances_per_user: Number.parseInt(e.target.value, 10) || 0 })}
+                fullWidth
+                helperText="0 means no limit"
               />
-              <FormHelperText id="allow-exec-help" sx={{ ml: 0 }}>
-                Lets owners, devops and admins run commands in containers of instances on this cluster with stackctl. The server setting STACK_EXEC_ENABLED must also be on. Exec shows the environment of the container, including secrets. Only containers in the server list STACK_EXEC_ALLOWED_CONTAINERS can be used.
-              </FormHelperText>
-            </Box>
+              <TextField
+                label="Namespaces"
+                type="number"
+                value={form.max_namespaces}
+                onChange={(e) => setForm({ ...form, max_namespaces: Number.parseInt(e.target.value, 10) || 0 })}
+                fullWidth
+                helperText="0 means no limit"
+              />
+            </DialogSection>
+            <DialogSection id="cluster-access" title="Access">
+              <Box>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={form.allow_exec ?? false}
+                      onChange={(e) => setForm({ ...form, allow_exec: e.target.checked })}
+                      slotProps={{ input: { 'aria-describedby': 'allow-exec-help' } }}
+                    />
+                  }
+                  label="Allow exec into pods"
+                />
+                <FormHelperText id="allow-exec-help" sx={{ ml: 0 }}>
+                  Lets owners, devops and admins run commands in containers of stacks on this cluster with stackctl. The server setting STACK_EXEC_ENABLED must also be on. Exec shows the environment of the container, including secrets. Only containers in the server list STACK_EXEC_ALLOWED_CONTAINERS can be used.
+                </FormHelperText>
+              </Box>
+              <Box>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={form.allow_port_forward ?? false}
+                      onChange={(e) => setForm({ ...form, allow_port_forward: e.target.checked })}
+                      slotProps={{ input: { 'aria-describedby': 'allow-port-forward-help' } }}
+                    />
+                  }
+                  label="Allow port-forward"
+                />
+                <FormHelperText id="allow-port-forward-help" sx={{ ml: 0 }}>
+                  Lets owners, devops and admins open a tunnel to services of stacks on this cluster with stackctl. The server setting STACK_PORT_FORWARD_ENABLED must also be on. Port-forward bypasses NetworkPolicies and ingress authentication.
+                </FormHelperText>
+              </Box>
+            </DialogSection>
           </Box>
         </DialogContent>
         <DialogActions>
+          {editingCluster && (
+            <Button variant="outlined" color="error" sx={{ mr: 'auto' }} onClick={() => setDeleteTarget(editingCluster)}>
+              Delete cluster
+            </Button>
+          )}
           <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
           <Button variant="contained" onClick={handleSave} disabled={dialogLoading}>
-            {dialogLoading ? <CircularProgress size={20} /> : editingCluster ? 'Update' : 'Create'}
+            {dialogLoading ? <CircularProgress size={20} /> : editingCluster ? 'Save' : 'Add cluster'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Delete Confirm Dialog */}
-      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <DialogTitle>Delete Cluster</DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete <strong>{deleteTarget?.name}</strong>?
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            This will fail if there are stack instances still using this cluster.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
-          <Button variant="contained" color="error" onClick={handleDelete}>
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete cluster"
+        message={<>Delete <strong>{deleteTarget?.name}</strong>? This fails while stacks still use the cluster.</>}
+        confirmText="Delete"
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       {/* Quota Config Dialog */}
       {quotaTarget && (
