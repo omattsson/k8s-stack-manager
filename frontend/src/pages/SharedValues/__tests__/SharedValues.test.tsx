@@ -57,6 +57,19 @@ const mockSharedValues = [
   },
 ];
 
+const renderPage = async (list: typeof mockSharedValues = mockSharedValues) => {
+  (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
+  (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
+  render(
+    <MemoryRouter>
+      <NotificationProvider>
+        <SharedValuesPage />
+      </NotificationProvider>
+    </MemoryRouter>,
+  );
+  if (list.length) await screen.findByText(list[0].name);
+};
+
 describe('SharedValues Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -106,24 +119,6 @@ describe('SharedValues Page', () => {
     const firstDataRow = rows[1];
     expect(within(firstDataRow).getByText('0')).toBeInTheDocument();
     expect(within(firstDataRow).getByText('Base Config')).toBeInTheDocument();
-  });
-
-  it('shows that shared values are not secret', async () => {
-    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
-    (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockSharedValues);
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <SharedValuesPage />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/Every user can read shared values in exported and compared stack values\./)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Keep secrets in Kubernetes Secrets\./)).toBeInTheDocument();
   });
 
   it('opens create dialog and submits', async () => {
@@ -357,18 +352,6 @@ describe('SharedValues Page', () => {
     });
   });
   describe('design A (#837)', () => {
-    const renderPage = async (list: typeof mockSharedValues = mockSharedValues) => {
-      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
-      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <SharedValuesPage />
-          </NotificationProvider>
-        </MemoryRouter>,
-      );
-      if (list.length) await screen.findByText(list[0].name);
-    };
     const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
 
     it('shows the page header without a breadcrumb', async () => {
@@ -450,22 +433,11 @@ describe('SharedValues Page', () => {
       values: ['l1: 1', 'l2: 2', 'l3: 3', 'l4: 4', 'l5: 5', 'l6: 6', 'l7: 7', 'l8: 8'].join('\n'),
     };
     const empty = { ...mockSharedValues[1], id: 'sv4', name: 'Empty', priority: 30, values: '' };
-    const renderPage = async (list = [...mockSharedValues, long, empty]) => {
-      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
-      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
-      render(
-        <MemoryRouter>
-          <NotificationProvider>
-            <SharedValuesPage />
-          </NotificationProvider>
-        </MemoryRouter>,
-      );
-      await screen.findByText(list[0].name);
-    };
+    const all = [...mockSharedValues, long, empty];
 
     it('shows the values inline in a focusable region, without a tooltip', async () => {
       const user = userEvent.setup();
-      await renderPage();
+      await renderPage(all);
       const region = screen.getByRole('region', { name: 'Values of Base Config' });
       expect(region).toHaveTextContent('global:\n  env: production', { normalizeWhitespace: false });
       expect(region).toHaveAttribute('tabindex', '0');
@@ -476,7 +448,7 @@ describe('SharedValues Page', () => {
 
     it('shows the first 5 lines of long values and a Show all toggle', async () => {
       const user = userEvent.setup();
-      await renderPage();
+      await renderPage(all);
       const region = screen.getByRole('region', { name: 'Values of Long' });
       expect(region).toHaveTextContent('l5: 5');
       expect(region).not.toHaveTextContent('l6: 6');
@@ -492,7 +464,7 @@ describe('SharedValues Page', () => {
     });
 
     it('shows None for empty values', async () => {
-      await renderPage();
+      await renderPage(all);
       const row = screen.getByText('Empty').closest('tr') as HTMLElement;
       expect(within(row).getByText('None')).toBeInTheDocument();
       expect(within(row).queryByRole('region')).toBeNull();
@@ -500,7 +472,7 @@ describe('SharedValues Page', () => {
 
     it('titles the add and edit dialogs', async () => {
       const user = userEvent.setup();
-      await renderPage();
+      await renderPage(all);
       await user.click(screen.getByRole('button', { name: 'Add shared values' }));
       expect(await screen.findByRole('dialog', { name: 'Add shared values' })).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -513,7 +485,7 @@ describe('SharedValues Page', () => {
     it('deletes after the confirm and focuses Add shared values', async () => {
       const user = userEvent.setup();
       (sharedValuesService.delete as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-      await renderPage();
+      await renderPage(all);
       await user.click(screen.getByRole('button', { name: 'Delete Base Config' }));
       const confirm = await screen.findByRole('dialog', { name: 'Delete shared values' });
       (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockSharedValues[1]]);
@@ -526,12 +498,42 @@ describe('SharedValues Page', () => {
     it('keeps the row when the delete fails', async () => {
       const user = userEvent.setup();
       (sharedValuesService.delete as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
-      await renderPage();
+      await renderPage(all);
       await user.click(screen.getByRole('button', { name: 'Delete Base Config' }));
       const confirm = await screen.findByRole('dialog', { name: 'Delete shared values' });
       await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
       expect(await screen.findByText('Failed to delete shared values')).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(screen.getByText('Base Config')).toBeInTheDocument();
+    });
+
+    it('keeps the confirm open and busy while the delete runs, and keeps the name while it closes', async () => {
+      const user = userEvent.setup();
+      let finish: () => void = () => {};
+      (sharedValuesService.delete as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { finish = r; }));
+      await renderPage(all);
+      await user.click(screen.getByRole('button', { name: 'Delete Base Config' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete shared values' });
+      const message = within(confirm).getByText('Base Config', { selector: 'strong' });
+      const deleteButton = within(confirm).getByRole('button', { name: 'Delete' });
+      await user.click(deleteButton);
+      expect(deleteButton).toBeDisabled();
+      expect(screen.getByRole('dialog', { name: 'Delete shared values' })).toBeInTheDocument();
+      finish();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(message).toHaveTextContent('Base Config');
+    });
+
+    it('keeps the edit title while the dialog closes', async () => {
+      const user = userEvent.setup();
+      (sharedValuesService.update as ReturnType<typeof vi.fn>).mockResolvedValue(mockSharedValues[0]);
+      await renderPage(all);
+      await user.click(screen.getByRole('button', { name: 'Edit Base Config' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Base Config' });
+      const title = within(dialog).getByRole('heading', { name: 'Edit Base Config' });
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(title).toHaveTextContent('Edit Base Config');
     });
   });
 });

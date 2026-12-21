@@ -105,12 +105,12 @@ const SharedValuesPage = () => {
   const [saving, setSaving] = useState(false);
 
   // Delete confirmation
+  // The target outlives deleteOpen, so the message keeps the name while the dialog fades out.
   const [deleteTarget, setDeleteTarget] = useState<SharedValues | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const { showSuccess, showError } = useNotification();
 
-  // Rows stay mounted on a refresh, so focus can move to a row after an action.
-  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
-  const [focusEditId, setFocusEditId] = useState<string | null>(null);
   // After a delete the row is gone, so focus goes to Add shared values.
   const [focusAdd, setFocusAdd] = useState(false);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -158,12 +158,6 @@ const SharedValuesPage = () => {
   }, [fetchSharedValues]);
 
   useEffect(() => {
-    if (!focusEditId) return;
-    rowRefs.current[focusEditId]?.querySelector<HTMLElement>('button[aria-label^="Edit "]')?.focus();
-    setFocusEditId(null);
-  }, [sharedValues, focusEditId]);
-
-  useEffect(() => {
     if (!focusAdd) return;
     addButtonRef.current?.focus();
     setFocusAdd(false);
@@ -192,9 +186,9 @@ const SharedValuesPage = () => {
     setDialogOpen(true);
   };
 
+  // editingId stays set until the next open, so the title does not change while the dialog fades out.
   const handleDialogClose = () => {
     setDialogOpen(false);
-    setEditingId(null);
     setFormError(null);
   };
 
@@ -228,9 +222,7 @@ const SharedValuesPage = () => {
         showSuccess('Shared values created');
       }
       setDialogOpen(false);
-      setEditingId(null);
       await fetchSharedValues(true);
-      if (editingId) setFocusEditId(editingId);
     } catch {
       setFormError('Failed to save shared values');
     } finally {
@@ -240,19 +232,23 @@ const SharedValuesPage = () => {
 
   const handleDeleteClick = (sv: SharedValues) => {
     setDeleteTarget(sv);
+    setDeleteOpen(true);
   };
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
-    const target = deleteTarget;
-    setDeleteTarget(null);
+    setDeleting(true);
     try {
-      await sharedValuesService.delete(selectedCluster, target.id);
+      await sharedValuesService.delete(selectedCluster, deleteTarget.id);
+      setDeleteOpen(false);
       showSuccess('Shared values deleted');
       await fetchSharedValues(true);
       setFocusAdd(true);
     } catch {
+      setDeleteOpen(false);
       showError('Failed to delete shared values');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -334,7 +330,7 @@ const SharedValuesPage = () => {
             </TableHead>
             <TableBody>
               {sharedValues.map((sv) => (
-                <TableRow key={sv.id} hover ref={(el) => { rowRefs.current[sv.id] = el; }}>
+                <TableRow key={sv.id} hover>
                   <TableCell sx={{ verticalAlign: 'top' }}>{sv.priority}</TableCell>
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{sv.name}</Typography>
@@ -423,12 +419,13 @@ const SharedValuesPage = () => {
       </Dialog>
 
       <ConfirmDialog
-        open={!!deleteTarget}
+        open={deleteOpen}
         title="Delete shared values"
         message={<>Delete <strong>{deleteTarget?.name}</strong>? Stacks on {clusterName} no longer get these values at their next deploy.</>}
         confirmText="Delete"
         onConfirm={handleDeleteConfirm}
-        onCancel={() => setDeleteTarget(null)}
+        busy={deleting}
+        onCancel={() => setDeleteOpen(false)}
       />
 
     </Box>

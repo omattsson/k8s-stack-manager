@@ -56,6 +56,12 @@ describe('ConfirmDialog', () => {
     expect(defaultProps.onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('disables confirm while busy', () => {
+    render(<ConfirmDialog {...defaultProps} busy />);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
   it('does not render dialog content when open is false', () => {
     render(<ConfirmDialog {...defaultProps} open={false} />);
     expect(screen.queryByText('Delete Item')).not.toBeInTheDocument();
