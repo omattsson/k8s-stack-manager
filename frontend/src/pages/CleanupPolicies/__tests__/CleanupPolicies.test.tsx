@@ -248,6 +248,170 @@ describe('CleanupPolicies Page', () => {
       </MemoryRouter>,
     );
 
+  describe('design A dialogs (#838)', () => {
+    const dryRunResult = {
+      instance_id: 'i1', instance_name: 'my-stack', namespace: 'stack-my-stack-user1', action: 'stop', status: 'dry_run',
+    };
+    const openRun = async (name = 'Idle Cleanup') => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText(name);
+      await user.click(screen.getByRole('button', { name: `Run ${name}` }));
+      const dialog = await screen.findByRole('dialog', { name: `Run “${name}” now?` });
+      return { user, dialog };
+    };
+
+    it('opens Run without a request, with Run for real disabled', async () => {
+      const { dialog } = await openRun();
+      expect(cleanupPolicyService.run).not.toHaveBeenCalled();
+      expect(within(dialog).getByText('A dry run lists the stacks that match now. It changes nothing.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Dry run' })).toBeEnabled();
+    });
+
+    it('lists the dry run, then runs for real', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([dryRunResult])
+        .mockResolvedValueOnce([{ ...dryRunResult, status: 'success' }]);
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      expect(cleanupPolicyService.run).toHaveBeenCalledWith('p1', true);
+      const results = await within(dialog).findByRole('region', { name: 'Run results' });
+      expect(within(results).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Stack', 'Namespace', 'Would']);
+      expect(within(results).getByRole('link', { name: 'my-stack' })).toHaveAttribute('href', '/stack-instances/i1');
+      expect(within(results).getByText('stack-my-stack-user1')).toBeInTheDocument();
+      expect(within(results).getByText('Stop')).toBeInTheDocument();
+
+      const real = within(dialog).getByRole('button', { name: 'Run for real' });
+      expect(real).toBeEnabled();
+      await user.click(real);
+      expect(cleanupPolicyService.run).toHaveBeenLastCalledWith('p1', false);
+      const done = await within(dialog).findByText('Done');
+      expect(done.closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
+      expect(within(within(dialog).getByRole('region', { name: 'Run results' })).getAllByRole('columnheader').map((h) => h.textContent))
+        .toEqual(['Stack', 'Namespace', 'Result']);
+      expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    });
+
+    it('keeps Run for real disabled while the dry run runs', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Dry run' })).toBeDisabled();
+    });
+
+    it('shows a failed stack of a real run with its error', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([dryRunResult])
+        .mockResolvedValueOnce([{ ...dryRunResult, status: 'error', error: 'helm timeout' }]);
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      await user.click(await within(dialog).findByRole('button', { name: 'Run for real' }));
+      const failed = await within(dialog).findByText('Failed');
+      expect(failed.closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
+      expect(within(dialog).getByText('helm timeout')).toBeInTheDocument();
+    });
+
+    it('shows a stack deleted by a real run as text, not a link', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([{ ...dryRunResult, action: 'delete' }])
+        .mockResolvedValueOnce([{ ...dryRunResult, action: 'delete', status: 'success' }]);
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      expect(await within(dialog).findByRole('link', { name: 'my-stack' })).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Run for real' }));
+      await within(dialog).findByText('Done');
+      expect(within(dialog).queryByRole('link', { name: 'my-stack' })).toBeNull();
+      expect(within(dialog).getByText('my-stack')).toBeInTheDocument();
+    });
+
+    it('says when no stacks match', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      expect(await within(dialog).findByText('No stacks match this policy.')).toBeInTheDocument();
+    });
+
+    it('shows the dry-run note only for a policy in Dry run mode', async () => {
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockPolicies[0], { ...mockPolicies[1], enabled: true }]);
+      const { user, dialog } = await openRun('TTL Enforcer');
+      const note = 'This policy is in dry-run mode. A dry run lists what would happen and changes nothing.';
+      expect(within(dialog).getByTestId('note')).toHaveTextContent(note);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(screen.getByRole('button', { name: 'Run Idle Cleanup' }));
+      const live = await screen.findByRole('dialog', { name: 'Run “Idle Cleanup” now?' });
+      expect(within(live).queryByTestId('note')).toBeNull();
+    });
+
+    it('shows a run error and keeps Run for real disabled', async () => {
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Run failed'));
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      expect(await within(dialog).findByText('Failed to run cleanup policy')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+    });
+
+    it('keeps the run title while the dialog closes', async () => {
+      const { user, dialog } = await openRun();
+      const title = within(dialog).getByRole('heading', { name: 'Run “Idle Cleanup” now?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(title).toHaveTextContent('Run “Idle Cleanup” now?');
+    });
+
+    it('deletes after the confirm, busy while it runs, and focuses New policy', async () => {
+      const user = userEvent.setup();
+      let finish: () => void = () => {};
+      (cleanupPolicyService.delete as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { finish = r; }));
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Delete Idle Cleanup' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete policy' });
+      expect(confirm).toHaveAccessibleDescription(
+        'Delete Idle Cleanup? It no longer runs. Stacks it already changed stay as they are.',
+      );
+      const name = within(confirm).getByText('Idle Cleanup', { selector: 'strong' });
+      const button = within(confirm).getByRole('button', { name: 'Delete' });
+      await user.click(button);
+      expect(cleanupPolicyService.delete).toHaveBeenCalledWith('p1');
+      expect(button).toBeDisabled();
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockPolicies[1]]);
+      finish();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(name).toHaveTextContent('Idle Cleanup');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'New policy' })).toHaveFocus());
+      expect(screen.queryByText('Idle Cleanup')).toBeNull();
+    });
+
+    it('keeps the row when the delete fails', async () => {
+      const user = userEvent.setup();
+      (cleanupPolicyService.delete as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Delete Idle Cleanup' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete policy' });
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Failed to delete policy')).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
+    });
+
+    it('keeps the edit title while the dialog closes', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Edit Idle Cleanup' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Idle Cleanup' });
+      const title = within(dialog).getByRole('heading', { name: 'Edit Idle Cleanup' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(title).toHaveTextContent('Edit Idle Cleanup');
+    });
+  });
+
   describe('design A (#838)', () => {
     const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
 
@@ -359,132 +523,6 @@ describe('CleanupPolicies Page', () => {
       release(mockPolicies);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Idle Cleanup' })).toHaveFocus());
       expect(rowOf('Idle Cleanup')).toBe(before);
-    });
-  });
-
-  it('shows delete confirmation and deletes policy', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.delete as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <CleanupPolicies />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /delete idle cleanup/i }));
-
-    // Confirmation dialog
-    await waitFor(() => {
-      expect(screen.getByText(/delete policy/i)).toBeInTheDocument();
-    });
-    expect(within(screen.getByRole('dialog')).getByText(/idle cleanup/i, { selector: 'p strong, p' })).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: /^delete$/i }));
-
-    await waitFor(() => {
-      expect(cleanupPolicyService.delete).toHaveBeenCalledWith('p1');
-    });
-  });
-
-  it('shows run results dialog on Run Now', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockResolvedValue([
-      {
-        instance_id: 'i1',
-        instance_name: 'my-stack',
-        namespace: 'stack-my-stack-user1',
-        action: 'stop',
-        status: 'dry_run',
-      },
-    ]);
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <CleanupPolicies />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /run idle cleanup/i }));
-
-    expect(screen.getByText(/Run Policy: Idle Cleanup/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /dry run/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('my-stack')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText('stack-my-stack-user1')).toBeInTheDocument();
-    expect(screen.getByText('dry_run')).toBeInTheDocument();
-    expect(cleanupPolicyService.run).toHaveBeenCalledWith('p1', true);
-  });
-
-  it('runs policy with Execute button (non-dry-run)', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockResolvedValue([
-      {
-        instance_id: 'i1',
-        instance_name: 'my-stack',
-        namespace: 'stack-my-stack-user1',
-        action: 'stop',
-        status: 'success',
-      },
-    ]);
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <CleanupPolicies />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /run idle cleanup/i }));
-    await user.click(screen.getByRole('button', { name: /live run/i }));
-
-    await waitFor(() => {
-      expect(cleanupPolicyService.run).toHaveBeenCalledWith('p1', false);
-    });
-  });
-
-  it('shows run error when run fails', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Run failed'));
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <CleanupPolicies />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /run idle cleanup/i }));
-    await user.click(screen.getByRole('button', { name: /dry run/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/failed to run/i)).toBeInTheDocument();
     });
   });
 

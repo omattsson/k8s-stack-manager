@@ -10,6 +10,7 @@ export const policyMode = (p: { enabled: boolean; dry_run: boolean }): PolicyMod
 export const MODE_TONE: Record<PolicyMode, Tone> = { Live: 'ok', 'Dry run': 'warning', Disabled: 'neutral' };
 
 export const ACTION_WORDS: Record<string, string> = { stop: 'Stops', clean: 'Cleans namespace', delete: 'Deletes' };
+export const RUN_WORDS: Record<string, string> = { stop: 'Stop', clean: 'Clean namespace', delete: 'Delete' };
 
 const count = (n: string, unit: string) => `${n} ${unit}${n === '1' ? '' : 's'}`;
 

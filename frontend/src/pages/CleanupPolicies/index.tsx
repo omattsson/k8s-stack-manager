@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -6,10 +6,8 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
-  Paper,
   Button,
   Chip,
   Dialog,
@@ -22,7 +20,11 @@ import {
   Select,
   MenuItem,
   Tooltip,
+  Link as MuiLink,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import type { SelectChangeEvent } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { cleanupPolicyService, clusterService } from '../../api/client';
@@ -32,10 +34,13 @@ import PageHeader from '../../components/PageHeader';
 import TableScrollBox from '../../components/TableScrollBox';
 import RowAction from '../../components/RowAction';
 import EmptyState from '../../components/EmptyState';
+import Note from '../../components/Note';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { FONT_FAMILY_MONO } from '../../theme/typography';
 import { toneChipProps } from '../../components/StatusChip';
 import { visuallyHidden } from '../../utils/visuallyHidden';
 import { useNotification } from '../../context/NotificationContext';
-import { ACTION_WORDS, MODE_TONE, describeCondition, describeCron, policyMode, type PolicyMode } from './policyText';
+import { ACTION_WORDS, MODE_TONE, RUN_WORDS, describeCondition, describeCron, policyMode, type PolicyMode } from './policyText';
 
 /**
  * Condition presets. `stopped_age` is the old "status:stopped,age_days:N" form:
@@ -153,15 +158,23 @@ const CleanupPolicies = () => {
   const [formTouched, setFormTouched] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
 
-  // Delete confirmation
+  // The targets outlive the open flags, so the dialog text stays while it fades out.
   const [deleteTarget, setDeleteTarget] = useState<CleanupPolicy | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Run results dialog
   const [runTarget, setRunTarget] = useState<CleanupPolicy | null>(null);
+  const [runOpen, setRunOpen] = useState(false);
   const [runResults, setRunResults] = useState<CleanupResult[] | null>(null);
-  const [running, setRunning] = useState(false);
+  const [runReal, setRunReal] = useState(false);
+  const [running, setRunning] = useState<'dry' | 'real' | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
+
+  // After a delete the row is gone, so focus goes to New policy.
+  const [focusNew, setFocusNew] = useState(false);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
   const { showSuccess, showError } = useNotification();
 
   const fetchData = useCallback(async () => {
@@ -183,6 +196,12 @@ const CleanupPolicies = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!focusNew) return;
+    newButtonRef.current?.focus();
+    setFocusNew(false);
+  }, [policies, focusNew]);
 
   const clusterName = (clusterId: string): string => {
     if (clusterId === 'all') return 'All clusters';
@@ -216,7 +235,6 @@ const CleanupPolicies = () => {
 
   const handleDialogClose = () => {
     setDialogOpen(false);
-    setEditingId(null);
     setFormError(null);
     setFormTouched({});
   };
@@ -256,7 +274,6 @@ const CleanupPolicies = () => {
         showSuccess('Policy created');
       }
       setDialogOpen(false);
-      setEditingId(null);
       await fetchData();
     } catch {
       setFormError('Failed to save policy');
@@ -267,6 +284,7 @@ const CleanupPolicies = () => {
 
   const handleDeleteClick = (policy: CleanupPolicy) => {
     setDeleteTarget(policy);
+    setDeleteOpen(true);
   };
 
   const handleDeleteConfirm = async () => {
@@ -274,10 +292,12 @@ const CleanupPolicies = () => {
     setDeleting(true);
     try {
       await cleanupPolicyService.delete(deleteTarget.id);
+      setDeleteOpen(false);
       showSuccess('Policy deleted');
-      setDeleteTarget(null);
       await fetchData();
+      setFocusNew(true);
     } catch {
+      setDeleteOpen(false);
       showError('Failed to delete policy');
     } finally {
       setDeleting(false);
@@ -287,36 +307,24 @@ const CleanupPolicies = () => {
   const handleRunClick = (policy: CleanupPolicy) => {
     setRunTarget(policy);
     setRunResults(null);
+    setRunReal(false);
     setRunError(null);
+    setRunOpen(true);
   };
 
   const handleRunExecute = async (dryRun: boolean) => {
     if (!runTarget) return;
-    setRunning(true);
+    setRunning(dryRun ? 'dry' : 'real');
     setRunError(null);
     try {
-      const results = await cleanupPolicyService.run(runTarget.id, dryRun);
-      setRunResults(results);
-      if (!dryRun) {
-        await fetchData();
-      }
+      setRunResults(await cleanupPolicyService.run(runTarget.id, dryRun));
+      setRunReal(!dryRun);
     } catch {
+      setRunResults(null);
       setRunError('Failed to run cleanup policy');
     } finally {
-      setRunning(false);
+      setRunning(null);
     }
-  };
-
-  const handleRunClose = () => {
-    setRunTarget(null);
-    setRunResults(null);
-    setRunError(null);
-  };
-
-  const statusColor = (status: string): 'success' | 'error' | 'info' => {
-    if (status === 'success') return 'success';
-    if (status === 'error') return 'error';
-    return 'info';
   };
 
   return (
@@ -325,7 +333,7 @@ const CleanupPolicies = () => {
         title="Cleanup policies"
         description="Rules that stop or delete stacks on a schedule, so clusters do not fill up."
         actions={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+          <Button ref={newButtonRef} variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
             New policy
           </Button>
         }
@@ -401,7 +409,7 @@ const CleanupPolicies = () => {
       )}
 
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="sm" fullWidth aria-labelledby="policy-dialog-title">
+      <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="sm" fullWidth fullScreen={phone} aria-labelledby="policy-dialog-title">
         <DialogTitle id="policy-dialog-title">
           {editingId ? `Edit ${policies.find((p) => p.id === editingId)?.name ?? ''}` : 'New policy'}
         </DialogTitle>
@@ -593,94 +601,94 @@ const CleanupPolicies = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <DialogTitle>Delete Policy</DialogTitle>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete policy"
+        message={<>Delete <strong>{deleteTarget?.name}</strong>? It no longer runs. Stacks it already changed stay as they are.</>}
+        confirmText="Delete"
+        busy={deleting}
+        onConfirm={handleDeleteConfirm}
+        onCancel={() => setDeleteOpen(false)}
+      />
+
+      <Dialog
+        open={runOpen}
+        onClose={() => setRunOpen(false)}
+        maxWidth="md"
+        fullWidth
+        fullScreen={phone}
+        aria-labelledby="run-dialog-title"
+      >
+        <DialogTitle id="run-dialog-title">Run “{runTarget?.name}” now?</DialogTitle>
         <DialogContent>
-          <Typography>
-            Are you sure you want to delete the policy &quot;{deleteTarget?.name}&quot;?
-          </Typography>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {runTarget?.enabled && runTarget.dry_run && (
+              <Note tone="neutral">This policy is in dry-run mode. A dry run lists what would happen and changes nothing.</Note>
+            )}
+            {!runResults && !running && (
+              <Typography color="text.secondary">A dry run lists the stacks that match now. It changes nothing.</Typography>
+            )}
+            {running && <LoadingState label={running === 'dry' ? 'Running dry run...' : 'Running policy...'} />}
+            {runError && <Alert severity="error">{runError}</Alert>}
+            {runResults && !running && runResults.length === 0 && (
+              <Typography>No stacks match this policy.</Typography>
+            )}
+            {runResults && !running && runResults.length > 0 && (
+              <TableScrollBox label="Run results">
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Stack</TableCell>
+                      <TableCell>Namespace</TableCell>
+                      <TableCell>{runReal ? 'Result' : 'Would'}</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {runResults.map((r) => (
+                      <TableRow key={r.instance_id}>
+                        <TableCell sx={{ verticalAlign: 'top' }}>
+                          {runReal && r.action === 'delete' && r.status === 'success' ? r.instance_name : (
+                            <MuiLink component={RouterLink} to={`/stack-instances/${r.instance_id}`}>{r.instance_name}</MuiLink>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ verticalAlign: 'top', fontFamily: FONT_FAMILY_MONO, fontSize: 12 }}>{r.namespace}</TableCell>
+                        <TableCell sx={{ verticalAlign: 'top' }}>
+                          {runReal ? (
+                            <>
+                              <Chip
+                                label={r.status === 'success' ? 'Done' : 'Failed'}
+                                size="small"
+                                {...toneChipProps(r.status === 'success' ? 'ok' : 'error')}
+                              />
+                              {r.error && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{r.error}</Typography>
+                              )}
+                            </>
+                          ) : (RUN_WORDS[r.action] ?? r.action)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableScrollBox>
+            )}
+          </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
-          <Button color="error" variant="contained" onClick={handleDeleteConfirm} disabled={deleting}>
-            {deleting ? 'Deleting…' : 'Delete'}
+          <Button onClick={() => setRunOpen(false)}>{runReal ? 'Close' : 'Cancel'}</Button>
+          <Button
+            variant="outlined"
+            color="error"
+            onClick={() => handleRunExecute(false)}
+            disabled={!runResults || runReal || running !== null}
+          >
+            Run for real
+          </Button>
+          <Button variant="contained" onClick={() => handleRunExecute(true)} disabled={running !== null}>
+            Dry run
           </Button>
         </DialogActions>
       </Dialog>
-
-      {/* Run Results Dialog */}
-      <Dialog open={!!runTarget} onClose={handleRunClose} maxWidth="md" fullWidth>
-        <DialogTitle>Run Policy: {runTarget?.name}</DialogTitle>
-        <DialogContent>
-          {!runResults && !running && !runError && (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-              <Typography>Choose how to run this cleanup policy:</Typography>
-              <Box sx={{ display: 'flex', gap: 2 }}>
-                <Button variant="outlined" onClick={() => handleRunExecute(true)} disabled={running}>
-                  Dry Run
-                </Button>
-                <Button variant="contained" color="warning" onClick={() => handleRunExecute(false)} disabled={running}>
-                  Live Run
-                </Button>
-              </Box>
-            </Box>
-          )}
-
-          {running && <LoadingState label="Running policy..." />}
-
-          {runError && <Alert severity="error" sx={{ mt: 1 }}>{runError}</Alert>}
-
-          {runResults && (
-            <Box sx={{ mt: 1 }}>
-              {runResults.length === 0 ? (
-                <Alert severity="info">No instances matched this policy.</Alert>
-              ) : (
-                <TableContainer component={Paper} variant="outlined">
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Instance</TableCell>
-                        <TableCell>Namespace</TableCell>
-                        <TableCell>Action</TableCell>
-                        <TableCell>Status</TableCell>
-                        <TableCell>Error</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {runResults.map((result) => (
-                        <TableRow key={result.instance_id}>
-                          <TableCell>{result.instance_name}</TableCell>
-                          <TableCell>{result.namespace}</TableCell>
-                          <TableCell>{result.action}</TableCell>
-                          <TableCell>
-                            <Chip
-                              label={result.status}
-                              size="small"
-                              color={statusColor(result.status)}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            {result.error && (
-                              <Typography variant="body2" color="error">
-                                {result.error}
-                              </Typography>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleRunClose}>Close</Button>
-        </DialogActions>
-      </Dialog>
-
     </Box>
   );
 };
