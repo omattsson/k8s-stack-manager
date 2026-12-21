@@ -13,7 +13,6 @@ import {
   TableRow,
   IconButton,
   Chip,
-  Collapse,
   Tooltip,
   Dialog,
   DialogTitle,
@@ -27,22 +26,16 @@ import {
   useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import KeyIcon from '@mui/icons-material/Key';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
-import LockResetIcon from '@mui/icons-material/LockReset';
-import PersonOffIcon from '@mui/icons-material/PersonOff';
-import HowToRegIcon from '@mui/icons-material/HowToReg';
-import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import { userService, apiKeyService } from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
 import type { User, UserRole, APIKey, CreateUserRequest, CreateAPIKeyRequest, CreateAPIKeyResponse } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
-import { visuallyHidden } from '../../../utils/visuallyHidden';
+import { revealOnFocus, visuallyHidden } from '../../../utils/visuallyHidden';
+import RowAction from '../../../components/RowAction';
 import PageHeader from '../../../components/PageHeader';
 import TableScrollBox from '../../../components/TableScrollBox';
 import PagerActions from '../../../components/PagerActions';
@@ -439,9 +432,6 @@ const AdminUsers = () => {
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell width={48}>
-                  <Box component="span" sx={visuallyHidden}>API keys</Box>
-                </TableCell>
                 <TableCell>User</TableCell>
                 <TableCell>Role</TableCell>
                 <TableCell>Sign-in</TableCell>
@@ -455,25 +445,21 @@ const AdminUsers = () => {
             <TableBody>
               {visible.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} align="center">
+                  <TableCell colSpan={6} align="center">
                     <Typography color="text.secondary" sx={{ py: 2 }}>
                       {users.length === 0 ? 'No users found.' : 'No users match the filters.'}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                visible.map((u) => (
+                visible.map((u) => {
+                  const open = expandedUsers.has(u.id);
+                  const self = u.id === currentUser.id;
+                  const keysId = `user-keys-${u.id}`;
+                  const keys = apiKeysMap[u.id];
+                  return (
                   <Fragment key={u.id}>
-                    <TableRow hover>
-                      <TableCell>
-                        <IconButton
-                          size="small"
-                          onClick={() => handleToggleExpand(u.id)}
-                          aria-label={expandedUsers.has(u.id) ? 'Collapse API keys' : 'Expand API keys'}
-                        >
-                          {expandedUsers.has(u.id) ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                        </IconButton>
-                      </TableCell>
+                    <TableRow hover selected={open}>
                       <TableCell>
                         <Typography variant="body2" data-testid="user-username" sx={{ fontWeight: 600 }}>
                           {u.username}
@@ -488,15 +474,6 @@ const AdminUsers = () => {
                       </TableCell>
                       <TableCell>
                         {ROLE_LABEL[u.role] ?? u.role}
-                        {!isLocalUser(u) && (
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: 'block', mt: 0.5 }}
-                          >
-                            managed by SSO
-                          </Typography>
-                        )}
                       </TableCell>
                       <TableCell>{authProviderLabel(u.auth_provider)}</TableCell>
                       <TableCell>
@@ -504,116 +481,84 @@ const AdminUsers = () => {
                       </TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(u.created_at).toLocaleDateString()}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {isLocalUser(u) && (
-                          <Tooltip title={u.id === currentUser.id ? 'Cannot change your own role' : 'Edit role'}>
-                            <span>
-                              <IconButton
-                                size="small"
-                                disabled={u.id === currentUser.id}
-                                onClick={() => openEditRole(u)}
-                                aria-label={`Edit role of ${u.username}`}
-                              >
-                                <ManageAccountsIcon fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
+                        {!isLocalUser(u) && (
+                          <Typography component="span" variant="body2" color="text.secondary" sx={{ mr: 1 }}>
+                            {self ? 'Role from SSO, you' : 'Role from SSO'}
+                          </Typography>
                         )}
-                        {isLocalUser(u) && (
-                          <Tooltip title="Reset password">
-                            <IconButton
-                              size="small"
-                              onClick={() => {
-                                setResetPasswordTarget(u);
-                                setResetPasswordValue('');
-                                setResetPasswordError(null);
-                              }}
-                              aria-label={`Reset password for ${u.username}`}
-                            >
-                              <LockResetIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                        {isLocalUser(u) && !self && (
+                          <RowAction label="Change role" rowName={u.username} onClick={() => openEditRole(u)} />
                         )}
-                        <Tooltip
-                          title={u.id === currentUser.id
-                            ? 'Cannot change your own account status'
-                            : u.disabled ? 'Enable user' : 'Disable user'}
+                        {isLocalUser(u) && !self && (
+                          <RowAction
+                            label="Reset password"
+                            rowName={u.username}
+                            onClick={() => {
+                              setResetPasswordTarget(u);
+                              setResetPasswordValue('');
+                              setResetPasswordError(null);
+                            }}
+                          />
+                        )}
+                        <Button
+                          size="small"
+                          aria-expanded={open}
+                          aria-controls={open ? keysId : undefined}
+                          aria-label={`${open ? 'Hide keys' : 'API keys'} ${u.username}`}
+                          onClick={() => handleToggleExpand(u.id)}
+                          onFocus={revealOnFocus}
                         >
-                          <span>
-                            <IconButton
-                              size="small"
-                              disabled={u.id === currentUser.id || statusLoadingId === u.id}
-                              onClick={() => (u.disabled ? setUserDisabled(u, false) : setDisableUserTarget(u))}
-                              aria-label={`${u.disabled ? 'Enable' : 'Disable'} user ${u.username}`}
-                            >
-                              {u.disabled ? <HowToRegIcon fontSize="small" /> : <PersonOffIcon fontSize="small" />}
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                        <Tooltip title={u.id === currentUser.id ? 'Cannot delete your own account' : 'Delete user'}>
-                          <span>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              disabled={u.id === currentUser.id}
-                              onClick={() => setDeleteUserTarget(u)}
-                              aria-label={`Delete user ${u.username}`}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                          {open ? 'Hide keys' : 'API keys'}
+                        </Button>
+                        {!self && (
+                          <RowAction
+                            label={u.disabled ? 'Enable' : 'Disable'}
+                            rowName={u.username}
+                            disabled={statusLoadingId === u.id}
+                            onClick={() => (u.disabled ? setUserDisabled(u, false) : setDisableUserTarget(u))}
+                          />
+                        )}
+                        {!self && (
+                          <RowAction label="Delete" rowName={u.username} destructive onClick={() => setDeleteUserTarget(u)} />
+                        )}
                       </TableCell>
                     </TableRow>
-                    <TableRow>
-                      <TableCell
-                        colSpan={7}
-                        sx={{ py: 0, borderBottom: expandedUsers.has(u.id) ? undefined : 'none' }}
-                      >
-                        <Collapse in={expandedUsers.has(u.id)} timeout="auto" unmountOnExit>
-                          <Box sx={{ px: 4, py: 2 }}>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                              <Typography variant="subtitle2" component="h2">API Keys</Typography>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                startIcon={<KeyIcon />}
-                                onClick={() => {
-                                  setGenerateKeyUserId(u.id);
-                                  setGenerateKeyForm(defaultKeyForm());
-                                  setGenerateKeyError(null);
-                                }}
-                              >
-                                Generate API Key
-                              </Button>
+                    {open && (
+                      <TableRow id={keysId}>
+                        <TableCell colSpan={6} sx={{ bgcolor: (t) => t.palette.tokens.codeBg }}>
+                          <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>
+                            {keys ? `API keys (${keys.length})` : 'API keys'}
+                          </Typography>
+                          {apiKeysLoadingMap[u.id] && (
+                            <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                              <CircularProgress size={24} />
                             </Box>
-
-                            {apiKeysLoadingMap[u.id] && (
-                              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-                                <CircularProgress size={24} />
-                              </Box>
-                            )}
-                            {apiKeysErrorMap[u.id] && (
-                              <Alert severity="error" sx={{ mb: 1 }}>{apiKeysErrorMap[u.id]}</Alert>
-                            )}
-                            {!apiKeysLoadingMap[u.id] && apiKeysMap[u.id] && (
-                              apiKeysMap[u.id].length === 0 ? (
-                                <Typography variant="body2" color="text.secondary">
-                                  No API keys.
-                                </Typography>
-                              ) : (
+                          )}
+                          {apiKeysErrorMap[u.id] && (
+                            <Alert severity="error" sx={{ mb: 1 }}>{apiKeysErrorMap[u.id]}</Alert>
+                          )}
+                          {!apiKeysLoadingMap[u.id] && keys && (
+                            keys.length === 0 ? (
+                              <Typography variant="body2" color="text.secondary">
+                                No API keys.
+                              </Typography>
+                            ) : (
+                              <TableScrollBox label={`API keys of ${u.username}`}>
                                 <Table size="small">
                                   <TableHead>
                                     <TableRow>
-                                      <TableCell>Name</TableCell>
+                                      <TableCell>Key</TableCell>
                                       <TableCell>Prefix</TableCell>
                                       <TableCell>Created</TableCell>
-                                      <TableCell>Last Used</TableCell>
+                                      <TableCell>Last used</TableCell>
                                       <TableCell>Expires</TableCell>
-                                      <TableCell>Actions</TableCell>
+                                      <TableCell align="right">
+                                        <Box component="span" sx={visuallyHidden}>Actions</Box>
+                                      </TableCell>
                                     </TableRow>
                                   </TableHead>
                                   <TableBody>
-                                    {apiKeysMap[u.id].map((key) => (
+                                    {keys.map((key) => (
                                       <TableRow key={key.id}>
                                         <TableCell>{key.name}</TableCell>
                                         <TableCell>
@@ -632,28 +577,40 @@ const AdminUsers = () => {
                                             ? new Date(key.expires_at).toLocaleDateString()
                                             : 'Never'}
                                         </TableCell>
-                                        <TableCell>
-                                          <IconButton
-                                            size="small"
-                                            color="error"
+                                        <TableCell align="right">
+                                          <RowAction
+                                            label="Revoke"
+                                            rowName={key.name}
+                                            destructive
                                             onClick={() => setRevokeKeyTarget({ userId: u.id, key })}
-                                            aria-label={`Revoke key ${key.name}`}
-                                          >
-                                            <DeleteIcon fontSize="small" />
-                                          </IconButton>
+                                          />
                                         </TableCell>
                                       </TableRow>
                                     ))}
                                   </TableBody>
                                 </Table>
-                              )
-                            )}
-                          </Box>
-                        </Collapse>
-                      </TableCell>
-                    </TableRow>
+                              </TableScrollBox>
+                            )
+                          )}
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<KeyIcon />}
+                            sx={{ mt: 1.5 }}
+                            onClick={() => {
+                              setGenerateKeyUserId(u.id);
+                              setGenerateKeyForm(defaultKeyForm());
+                              setGenerateKeyError(null);
+                            }}
+                          >
+                            Generate API key
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )}
                   </Fragment>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

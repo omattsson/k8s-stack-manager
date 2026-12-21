@@ -164,21 +164,43 @@ describe('AdminUsers Page', () => {
     expect(screen.getByText(/you do not have permission/i)).toBeInTheDocument();
   });
 
-  it('disables delete button for the current user row', async () => {
+  it('shows only API keys on the own row', async () => {
     (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
     render(
       <MemoryRouter>
         <AdminUsers />
       </MemoryRouter>
     );
-    await waitFor(() => {
-      const deleteButtons = screen.getAllByRole('button', { name: /delete user/i });
-      // The admin's own row button should be disabled
-      const adminDeleteBtn = screen.getByRole('button', { name: /delete user admin/i });
-      expect(adminDeleteBtn).toBeDisabled();
-      // alice's delete button should be enabled
-      expect(deleteButtons.some((b) => !b.hasAttribute('disabled'))).toBe(true);
-    });
+    const adminRow = (await screen.findAllByText('admin')).map((el) => el.closest('tr')).find(Boolean) as HTMLElement;
+    expect(within(adminRow).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['API keys admin']);
+  });
+
+  it('shows the row actions of a local user in order', async () => {
+    (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
+    render(
+      <MemoryRouter>
+        <AdminUsers />
+      </MemoryRouter>
+    );
+    const aliceRow = (await screen.findByText('alice')).closest('tr') as HTMLElement;
+    expect(within(aliceRow).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Change role alice', 'Reset password alice', 'API keys alice', 'Disable alice', 'Delete alice',
+    ]);
+  });
+
+  it('shows Role from SSO in place of the role actions of an SSO user', async () => {
+    (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
+    render(
+      <MemoryRouter>
+        <AdminUsers />
+      </MemoryRouter>
+    );
+    const bobRow = (await screen.findByText('oidc-bob')).closest('tr') as HTMLElement;
+    expect(within(bobRow).getByText('Role from SSO')).toBeInTheDocument();
+    expect(within(bobRow).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'API keys oidc-bob', 'Disable oidc-bob', 'Delete oidc-bob',
+    ]);
+    expect(screen.queryByRole('columnheader', { name: 'API keys' })).not.toBeInTheDocument();
   });
 
   it('displays role chips with correct labels', async () => {
@@ -208,9 +230,9 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      expect(screen.getByRole('button', { name: /reset password for admin/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /reset password for alice/i })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /reset password for oidc-bob/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset password admin' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reset password alice' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset password oidc-bob' })).not.toBeInTheDocument();
     });
 
     it('opens password reset dialog when button is clicked', async () => {
@@ -224,7 +246,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       expect(screen.getByRole('heading', { name: 'Reset Password' })).toBeInTheDocument();
       expect(screen.getByText(/set a new password for/i)).toBeInTheDocument();
     });
@@ -240,7 +262,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       const submitBtn = screen.getByRole('button', { name: /reset password$/i });
       expect(submitBtn).toBeDisabled();
       await user.type(screen.getByLabelText(/new password/i), 'short');
@@ -258,7 +280,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       await user.type(screen.getByLabelText(/new password/i), 'longenough');
       expect(screen.getByRole('button', { name: /reset password$/i })).toBeEnabled();
     });
@@ -275,7 +297,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       await user.type(screen.getByLabelText(/new password/i), 'newsecurepass');
       await user.click(screen.getByRole('button', { name: /reset password$/i }));
       await waitFor(() => {
@@ -298,7 +320,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       await user.type(screen.getByLabelText(/new password/i), 'newsecurepass');
       await user.click(screen.getByRole('button', { name: /reset password$/i }));
       await waitFor(() => {
@@ -317,7 +339,7 @@ describe('AdminUsers Page', () => {
       await waitFor(() => {
         expect(screen.getByText('alice')).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('button', { name: /reset password for alice/i }));
+      await user.click(screen.getByRole('button', { name: 'Reset password alice' }));
       expect(screen.getByRole('heading', { name: 'Reset Password' })).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /cancel/i }));
       await waitFor(() => {
@@ -356,7 +378,7 @@ describe('AdminUsers Page', () => {
       (userService.disable as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
       renderPage();
 
-      await user.click(await screen.findByRole('button', { name: 'Disable user alice' }));
+      await user.click(await screen.findByRole('button', { name: 'Disable alice' }));
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText(/cannot sign in/)).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
@@ -366,7 +388,7 @@ describe('AdminUsers Page', () => {
       });
       const aliceRow = screen.getByText('alice').closest('tr') as HTMLElement;
       expect(await within(aliceRow).findByText('Disabled')).toBeInTheDocument();
-      expect(await within(aliceRow).findByRole('button', { name: 'Enable user alice' })).toBeInTheDocument();
+      expect(await within(aliceRow).findByRole('button', { name: 'Enable alice' })).toBeInTheDocument();
     });
 
     it('enables a disabled user without a dialog', async () => {
@@ -375,7 +397,7 @@ describe('AdminUsers Page', () => {
       (userService.enable as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
       renderPage();
 
-      await user.click(await screen.findByRole('button', { name: 'Enable user alice' }));
+      await user.click(await screen.findByRole('button', { name: 'Enable alice' }));
       await waitFor(() => {
         expect(userService.enable).toHaveBeenCalledWith('2');
       });
@@ -390,16 +412,22 @@ describe('AdminUsers Page', () => {
       (userService.enable as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
       renderPage();
 
-      await user.click(await screen.findByRole('button', { name: 'Enable user alice' }));
+      await user.click(await screen.findByRole('button', { name: 'Enable alice' }));
       expect(await screen.findByText('Failed to enable user alice')).toBeInTheDocument();
     });
 
-    it('does not allow a status change or delete on the own row', async () => {
-      (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockUsers);
+    it('keeps the focus on Enable while the change runs', async () => {
+      const user = userEvent.setup();
+      (userService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockUsers[0], { ...mockUsers[1], disabled: true }]);
+      (userService.enable as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
       renderPage();
 
-      expect(await screen.findByRole('button', { name: 'Disable user admin' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Delete user admin' })).toBeDisabled();
+      const enable = await screen.findByRole('button', { name: 'Enable alice' });
+      await user.click(enable);
+      expect(enable).toHaveAttribute('aria-disabled', 'true');
+      expect(enable).toHaveFocus();
+      await user.click(enable);
+      expect(userService.enable).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -414,7 +442,7 @@ describe('AdminUsers Page', () => {
         <AdminUsers />
       </MemoryRouter>
     );
-    await user.click(await screen.findByRole('button', { name: 'Delete user alice' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete alice' }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     expect(await screen.findByText('The last enabled admin cannot be demoted, disabled or deleted')).toBeInTheDocument();
   });
@@ -434,20 +462,20 @@ describe('AdminUsers Page', () => {
       await screen.findByText('alice');
     };
 
-    it('shows Edit role for local users only and disables it on the own row', async () => {
+    it('shows Change role for local users other than the own account', async () => {
       await renderPage();
-      expect(screen.getByRole('button', { name: 'Edit role of alice' })).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Edit role of admin' })).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Edit role of oidc-bob' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Change role alice' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Change role admin' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Change role oidc-bob' })).not.toBeInTheDocument();
     });
 
     it('shows the role of an SSO user read-only with a hint', async () => {
       await renderPage();
       const row = rowOf('oidc-bob');
       expect(within(row).getByText('User')).toBeInTheDocument();
-      expect(within(row).getByText('managed by SSO')).toBeInTheDocument();
+      expect(within(row).getByText('Role from SSO')).toBeInTheDocument();
       const aliceRow = rowOf('alice');
-      expect(within(aliceRow).queryByText('managed by SSO')).not.toBeInTheDocument();
+      expect(within(aliceRow).queryByText('Role from SSO')).not.toBeInTheDocument();
     });
 
     it('changes the role after confirmation and updates the row', async () => {
@@ -457,7 +485,7 @@ describe('AdminUsers Page', () => {
       });
       await renderPage();
 
-      await user.click(screen.getByRole('button', { name: 'Edit role of alice' }));
+      await user.click(screen.getByRole('button', { name: 'Change role alice' }));
       expect(screen.getByRole('heading', { name: 'Edit Role' })).toBeInTheDocument();
       const submit = screen.getByRole('button', { name: 'Change Role' });
       expect(submit).toBeDisabled(); // unchanged role
@@ -484,7 +512,7 @@ describe('AdminUsers Page', () => {
       });
       await renderPage();
 
-      await user.click(screen.getByRole('button', { name: 'Edit role of alice' }));
+      await user.click(screen.getByRole('button', { name: 'Change role alice' }));
       await user.click(screen.getByRole('combobox', { name: /role/i }));
       await user.click(screen.getByRole('option', { name: 'user' }));
       await user.click(screen.getByRole('button', { name: 'Change Role' }));
@@ -548,7 +576,7 @@ describe('AdminUsers Page', () => {
     it('asks for confirmation before a delete', async () => {
       const user = userEvent.setup();
       await renderPage();
-      await user.click(screen.getByRole('button', { name: 'Delete user alice' }));
+      await user.click(screen.getByRole('button', { name: 'Delete alice' }));
       expect(await screen.findByRole('dialog')).toBeInTheDocument();
     });
 
@@ -556,8 +584,32 @@ describe('AdminUsers Page', () => {
       const user = userEvent.setup();
       (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       await renderPage();
-      await user.click(screen.getAllByRole('button', { name: /expand/i })[0]);
-      await waitFor(() => expect(apiKeyService.list).toHaveBeenCalled());
+      await user.click(screen.getByRole('button', { name: 'API keys alice' }));
+      await waitFor(() => expect(apiKeyService.list).toHaveBeenCalledWith('2'));
+    });
+
+    it('opens and closes the API keys row', async () => {
+      const user = userEvent.setup();
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{
+        id: 'k1', user_id: '2', name: 'ci-key', prefix: 'sk_ab12', created_at: '2026-05-01T00:00:00Z',
+      }]);
+      await renderPage();
+      const toggle = screen.getByRole('button', { name: 'API keys alice' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(toggle).toHaveAccessibleName('Hide keys alice');
+      const detail = document.getElementById(toggle.getAttribute('aria-controls') as string) as HTMLElement;
+      expect(detail).toBeInTheDocument();
+      expect(await within(detail).findByRole('heading', { level: 2, name: 'API keys (1)' })).toBeInTheDocument();
+      for (const name of ['Key', 'Prefix', 'Created', 'Last used', 'Expires']) {
+        expect(within(detail).getByRole('columnheader', { name })).toBeInTheDocument();
+      }
+      expect(within(detail).getByRole('button', { name: 'Revoke ci-key' })).toBeInTheDocument();
+      expect(within(detail).getByRole('button', { name: 'Generate API key' })).toBeInTheDocument();
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(document.getElementById('user-keys-2')).not.toBeInTheDocument();
     });
   });
 
