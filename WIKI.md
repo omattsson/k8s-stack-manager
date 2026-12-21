@@ -354,7 +354,7 @@ Use `stopped_days:N` for "stopped for N days", and `cleaned_days:N` for "cleaned
 - The clean time (`cleaned_at`) is set when a clean finishes. A deploy clears it. The upgrade sets it for drafts from their last successful clean log.
 - Existing policies with `status:stopped,age_days:N` keep their meaning: created more than N days ago.
 
-**Cleanup policy update.** `PUT /admin/cleanup-policies/:id` is a partial update. Only the fields in the body change, for example `{"enabled": false}` or `{"dry_run": true}`. The API validates the merged policy, and the scheduler reloads. The Enabled and Dry Run switches in the policy table use this call.
+**Cleanup policy update.** `PUT /admin/cleanup-policies/:id` is a partial update. Only the fields in the body change, for example `{"enabled": false}` or `{"dry_run": true}`. The API validates the merged policy, and the scheduler reloads. The policy table shows one Mode: Live, Dry run or Disabled. The edit dialog sets it. Run in the UI starts with a dry run. Run for real acts on the stacks that match at that time.
 
 ### Custom actions
 

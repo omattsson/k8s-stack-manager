@@ -542,23 +542,33 @@ export const DIALOGS: DialogState[] = [
   // Cleanup policies
   {
     name: 'policies: create',
-    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup Policies'),
+    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup policies'),
     open: clickButton(/^(Add|Create|New)/),
   },
   {
     name: 'policies: edit',
-    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup Policies'),
+    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup policies'),
     open: (page) => page.getByRole('button', { name: `Edit ${admin.policyName}` }).click(),
   },
   {
     name: 'policies: delete',
-    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup Policies'),
+    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup policies'),
     open: (page) => page.getByRole('button', { name: `Delete ${admin.policyName}` }).click(),
   },
   {
     name: 'policies: run',
-    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup Policies'),
+    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup policies'),
     open: (page) => page.getByRole('button', { name: `Run ${admin.policyName}` }).click(),
+  },
+  {
+    name: 'policies: run results',
+    setup: () => adminPage('/admin/cleanup-policies', 'Cleanup policies'),
+    open: async (page) => {
+      await page.getByRole('button', { name: `Run ${admin.policyName}` }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Dry run', exact: true }).click();
+      await expect(dialog.getByRole('button', { name: 'Run for real' })).toBeEnabled({ timeout: 15_000 });
+    },
   },
   // Shared values
   {
