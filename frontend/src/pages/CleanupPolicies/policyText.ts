@@ -22,12 +22,15 @@ const SENTENCES: Partial<Record<string, (n: string) => string>> = {
   expires_within_hours: (n) => `Expires within ${count(n, 'hour')}`,
 };
 
+// Trims and accepts as conditions.go ParseCondition does.
 const sentence = (part: string): string | null => {
-  if (part === 'ttl_expired') return 'Expired';
-  const [key, value] = part.split(/:(.*)/s);
+  const [rawKey, rawValue] = part.split(/:(.*)/s);
+  const key = rawKey.trim();
+  const value = rawValue?.trim() ?? '';
+  if (key === 'ttl_expired') return 'Expired';
   if (key === 'status') return value ? `Status is ${value}` : null;
-  const make = SENTENCES[key];
-  return make && value !== undefined && /^\d+$/.test(value) ? make(value) : null;
+  const make = Object.prototype.hasOwnProperty.call(SENTENCES, key) ? SENTENCES[key] : undefined;
+  return make && /^\d+$/.test(value) ? make(String(Number(value))) : null;
 };
 
 /** The condition as a sentence, or as written when a part does not parse. */

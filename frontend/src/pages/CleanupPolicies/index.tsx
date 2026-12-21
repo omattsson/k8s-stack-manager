@@ -19,6 +19,7 @@ import {
   InputLabel,
   Select,
   MenuItem,
+  FormHelperText,
   Tooltip,
   Link as MuiLink,
   useMediaQuery,
@@ -153,6 +154,8 @@ const CleanupPolicies = () => {
   // Create/Edit dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Set on open, so a rename or refresh does not change the title while the dialog fades out.
+  const [editingName, setEditingName] = useState('');
   const [form, setForm] = useState<PolicyFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [formTouched, setFormTouched] = useState<Record<string, boolean>>({});
@@ -169,6 +172,8 @@ const CleanupPolicies = () => {
   const [runReal, setRunReal] = useState(false);
   const [running, setRunning] = useState<'dry' | 'real' | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
+  // Each open and close starts a new request id; a run that ends later does not touch the dialog.
+  const runSeq = useRef(0);
 
   // After a delete the row is gone, so focus goes to New policy.
   const [focusNew, setFocusNew] = useState(false);
@@ -218,6 +223,7 @@ const CleanupPolicies = () => {
 
   const openEditDialog = (policy: CleanupPolicy) => {
     setEditingId(policy.id);
+    setEditingName(policy.name);
     const condParts = parseConditionToForm(policy.condition);
     setForm({
       name: policy.name,
@@ -305,24 +311,48 @@ const CleanupPolicies = () => {
   };
 
   const handleRunClick = (policy: CleanupPolicy) => {
+    runSeq.current += 1;
     setRunTarget(policy);
     setRunResults(null);
     setRunReal(false);
+    setRunning(null);
     setRunError(null);
     setRunOpen(true);
   };
 
+  const handleRunClose = () => {
+    runSeq.current += 1;
+    setRunOpen(false);
+  };
+
   const handleRunExecute = async (dryRun: boolean) => {
     if (!runTarget) return;
+    const seq = runSeq.current;
+    const name = runTarget.name;
     setRunning(dryRun ? 'dry' : 'real');
     setRunError(null);
     try {
-      setRunResults(await cleanupPolicyService.run(runTarget.id, dryRun));
+      const results = await cleanupPolicyService.run(runTarget.id, dryRun);
+      if (seq !== runSeq.current) {
+        // A real run goes on after the dialog closes: report its result.
+        if (!dryRun) {
+          const failed = results.filter((r) => r.status !== 'success').length;
+          const text = `Run of ${name} ended: ${results.length - failed} succeeded, ${failed} failed.`;
+          if (failed) showError(text);
+          else showSuccess(text);
+        }
+        return;
+      }
+      setRunResults(results);
       setRunReal(!dryRun);
+      setRunning(null);
     } catch {
+      if (seq !== runSeq.current) {
+        if (!dryRun) showError(`Failed to run ${name}`);
+        return;
+      }
       setRunResults(null);
       setRunError('Failed to run cleanup policy');
-    } finally {
       setRunning(null);
     }
   };
@@ -382,7 +412,9 @@ const CleanupPolicies = () => {
                     <TableCell sx={{ verticalAlign: 'top' }}>{describeCondition(policy.condition)}</TableCell>
                     <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                       <Tooltip title={`${policy.schedule} (UTC)`} describeChild>
-                        <span>{describeCron(policy.schedule)}</span>
+                        {/* A tab stop, so keyboard users can open the tooltip with the cron text (#838). */}
+                        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+                        <span tabIndex={0}>{describeCron(policy.schedule)}</span>
                       </Tooltip>
                     </TableCell>
                     <TableCell sx={{ verticalAlign: 'top' }}>
@@ -411,7 +443,7 @@ const CleanupPolicies = () => {
       {/* Create/Edit Dialog */}
       <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="sm" fullWidth fullScreen={phone} aria-labelledby="policy-dialog-title">
         <DialogTitle id="policy-dialog-title">
-          {editingId ? `Edit ${policies.find((p) => p.id === editingId)?.name ?? ''}` : 'New policy'}
+          {editingId ? `Edit ${editingName}` : 'New policy'}
         </DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
@@ -572,6 +604,7 @@ const CleanupPolicies = () => {
                 labelId="mode-label"
                 value={policyMode(form)}
                 label="Mode"
+                SelectDisplayProps={{ 'aria-describedby': 'mode-help' }}
                 onChange={(e: SelectChangeEvent) => {
                   const mode = e.target.value as PolicyMode;
                   // Disabled keeps dry_run, so the mode before it comes back on a later enable.
@@ -582,9 +615,7 @@ const CleanupPolicies = () => {
                 <MenuItem value="Dry run">Dry run</MenuItem>
                 <MenuItem value="Disabled">Disabled</MenuItem>
               </Select>
-              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mx: 1.75 }}>
-                {MODE_HELP[policyMode(form)]}
-              </Typography>
+              <FormHelperText id="mode-help">{MODE_HELP[policyMode(form)]}</FormHelperText>
             </FormControl>
             {!editingId && (
               <Typography variant="body2" color="text.secondary" data-testid="policy-enabled-hint">
@@ -613,7 +644,7 @@ const CleanupPolicies = () => {
 
       <Dialog
         open={runOpen}
-        onClose={() => setRunOpen(false)}
+        onClose={handleRunClose}
         maxWidth="md"
         fullWidth
         fullScreen={phone}
@@ -656,7 +687,8 @@ const CleanupPolicies = () => {
                           {runReal ? (
                             <>
                               <Chip
-                                label={r.status === 'success' ? 'Done' : 'Failed'}
+                                // Stop and clean only start the operation (cleanup_policies.go run handler).
+                                label={r.status !== 'success' ? 'Failed' : r.action === 'delete' ? 'Done' : 'Started'}
                                 size="small"
                                 {...toneChipProps(r.status === 'success' ? 'ok' : 'error')}
                               />
@@ -675,12 +707,12 @@ const CleanupPolicies = () => {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRunOpen(false)}>{runReal ? 'Close' : 'Cancel'}</Button>
+          <Button onClick={handleRunClose}>{runReal ? 'Close' : 'Cancel'}</Button>
           <Button
             variant="outlined"
             color="error"
             onClick={() => handleRunExecute(false)}
-            disabled={!runResults || runReal || running !== null}
+            disabled={!runResults?.length || runReal || running !== null}
           >
             Run for real
           </Button>

@@ -567,7 +567,8 @@ export const DIALOGS: DialogState[] = [
       await page.getByRole('button', { name: `Run ${admin.policyName}` }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Dry run', exact: true }).click();
-      await expect(dialog.getByRole('button', { name: 'Run for real' })).toBeEnabled({ timeout: 15_000 });
+      await expect(dialog.getByText('No stacks match this policy.').or(dialog.getByRole('region', { name: 'Run results' })))
+        .toBeVisible({ timeout: 15_000 });
     },
   },
   // Shared values

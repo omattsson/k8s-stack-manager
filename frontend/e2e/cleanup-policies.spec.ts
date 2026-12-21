@@ -126,6 +126,12 @@ test.describe('Cleanup Policies', () => {
     });
     await expect(page.getByText(name)).toBeVisible({ timeout: 10_000 });
 
+    // The schedule tooltip opens on keyboard focus too.
+    const schedule = page.getByRole('row').filter({ hasText: name }).getByText('Daily 03:00');
+    await page.keyboard.press('Shift');
+    await schedule.focus();
+    await expect(page.getByRole('tooltip')).toHaveText('0 3 * * * (UTC)');
+
     // Cleanup
     await apiDeletePolicy(request, token, id);
   });
@@ -219,9 +225,11 @@ test.describe('Cleanup Policies', () => {
     await expect(real).toBeDisabled();
     await dialog.getByRole('button', { name: 'Dry run', exact: true }).click();
     // Do not click Run for real: it acts on the stacks that match.
-    await expect(dialog.getByText('No stacks match this policy.').or(dialog.getByRole('region', { name: 'Run results' })))
-      .toBeVisible({ timeout: 15_000 });
-    await expect(real).toBeEnabled();
+    const none = dialog.getByText('No stacks match this policy.');
+    await expect(none.or(dialog.getByRole('region', { name: 'Run results' }))).toBeVisible({ timeout: 15_000 });
+    // Run for real opens only when the dry run lists stacks.
+    if (await none.isVisible()) await expect(real).toBeDisabled();
+    else await expect(real).toBeEnabled();
 
     await apiDeletePolicy(request, token, id);
   });

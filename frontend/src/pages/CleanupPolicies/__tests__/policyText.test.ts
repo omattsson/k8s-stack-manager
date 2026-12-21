@@ -27,6 +27,8 @@ describe('describeCondition', () => {
 
   it.each([
     ['idle_days:1', 'Idle for 1 day'],
+    ['idle_days:01', 'Idle for 1 day'],
+    ['age_days:007', 'Created more than 7 days ago'],
     ['expires_within_hours:1', 'Expires within 1 hour'],
   ])('uses the singular for 1: %s', (condition, sentence) => {
     expect(describeCondition(condition)).toBe(sentence);
@@ -39,7 +41,16 @@ describe('describeCondition', () => {
     expect(describeCondition(condition)).toBe(sentence);
   });
 
-  it.each(['foo:1', 'idle_days:abc', 'idle_days:', 'ttl_expired:x', 'status:', '', 'idle_days:3,bad'])(
+  it.each([
+    ['idle_days: 3', 'Idle for 3 days'],
+    [' status : stopped ', 'Status is stopped'],
+    ['ttl_expired:x', 'Expired'],
+    ['ttl_expired:', 'Expired'],
+  ])('trims and accepts what the backend accepts: "%s"', (condition, sentence) => {
+    expect(describeCondition(condition)).toBe(sentence);
+  });
+
+  it.each(['foo:1', 'idle_days:abc', 'idle_days:', 'status:', '', 'idle_days:3,bad', 'valueOf:1', 'constructor:5', 'toString:1', 'hasOwnProperty:1'])(
     'shows "%s" as written when it does not parse',
     (condition) => {
       expect(describeCondition(condition)).toBe(condition);

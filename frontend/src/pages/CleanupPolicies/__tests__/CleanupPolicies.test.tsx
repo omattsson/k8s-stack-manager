@@ -286,8 +286,8 @@ describe('CleanupPolicies Page', () => {
       expect(real).toBeEnabled();
       await user.click(real);
       expect(cleanupPolicyService.run).toHaveBeenLastCalledWith('p1', false);
-      const done = await within(dialog).findByText('Done');
-      expect(done.closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
+      const started = await within(dialog).findByText('Started');
+      expect(started.closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
       expect(within(within(dialog).getByRole('region', { name: 'Run results' })).getAllByRole('columnheader').map((h) => h.textContent))
         .toEqual(['Stack', 'Namespace', 'Result']);
       expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
@@ -327,11 +327,43 @@ describe('CleanupPolicies Page', () => {
       expect(within(dialog).getByText('my-stack')).toBeInTheDocument();
     });
 
-    it('says when no stacks match', async () => {
+    it('says when no stacks match, and keeps Run for real disabled', async () => {
       (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       const { user, dialog } = await openRun();
       await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
       expect(await within(dialog).findByText('No stacks match this policy.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+    });
+
+    it('drops a dry run that ends after the dialog moved to another policy', async () => {
+      let finish: (v: unknown) => void = () => {};
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>).mockReturnValueOnce(new Promise((r) => { finish = r; }));
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(screen.getByRole('button', { name: 'Run TTL Enforcer' }));
+      const other = await screen.findByRole('dialog', { name: 'Run “TTL Enforcer” now?' });
+      expect(within(other).getByRole('button', { name: 'Dry run' })).toBeEnabled();
+      finish([dryRunResult]);
+      await waitFor(() => expect(cleanupPolicyService.run).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(within(other).queryByRole('region', { name: 'Run results' })).toBeNull();
+      expect(within(other).getByRole('button', { name: 'Run for real' })).toBeDisabled();
+    });
+
+    it('reports a real run that ends after the dialog closed', async () => {
+      let finish: (v: unknown) => void = () => {};
+      (cleanupPolicyService.run as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([dryRunResult])
+        .mockReturnValueOnce(new Promise((r) => { finish = r; }));
+      const { user, dialog } = await openRun();
+      await user.click(within(dialog).getByRole('button', { name: 'Dry run' }));
+      await user.click(await within(dialog).findByRole('button', { name: 'Run for real' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      finish([{ ...dryRunResult, status: 'success' }, { ...dryRunResult, instance_id: 'i2', status: 'error' }]);
+      expect(await screen.findByText('Run of Idle Cleanup ended: 1 succeeded, 1 failed.')).toBeInTheDocument();
     });
 
     it('shows the dry-run note only for a policy in Dry run mode', async () => {
@@ -399,6 +431,31 @@ describe('CleanupPolicies Page', () => {
       expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
     });
 
+    it('keeps the old name in the edit title while a renamed policy closes', async () => {
+      const user = userEvent.setup();
+      (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Edit Idle Cleanup' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Idle Cleanup' });
+      const title = within(dialog).getByRole('heading', { name: 'Edit Idle Cleanup' });
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockPolicies[0], name: 'Renamed' }, mockPolicies[1]]);
+      await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+      await screen.findByText('Renamed');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(title).toHaveTextContent('Edit Idle Cleanup');
+    });
+
+    it('describes the Mode select with its help', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Edit Idle Cleanup' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Idle Cleanup' });
+      expect(within(dialog).getByRole('combobox', { name: 'Mode' }))
+        .toHaveAccessibleDescription('Runs on the schedule and acts on the stacks.');
+    });
+
     it('keeps the edit title while the dialog closes', async () => {
       const user = userEvent.setup();
       renderPage();
@@ -458,6 +515,16 @@ describe('CleanupPolicies Page', () => {
       expect(time).toHaveTextContent(
         new Date('2026-03-20T02:00:00Z').toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
       );
+    });
+
+    // jsdom has no :focus-visible, so the tooltip on keyboard focus is checked in e2e (cleanup-policies.spec.ts).
+    it('makes the schedule a tab stop', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      const schedule = screen.getByText('Daily 02:00');
+      for (let i = 0; i < 10 && document.activeElement !== schedule; i++) await user.tab();
+      expect(schedule).toHaveFocus();
     });
 
     it('shows the cron text and UTC in the schedule tooltip', async () => {
