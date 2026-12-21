@@ -122,12 +122,11 @@ test.describe('Cluster Health', () => {
       timeout: 10_000,
     });
 
-    await expect(page.getByRole('columnheader', { name: 'Name' }).first()).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'CPU Capacity' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Memory Capacity' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Pods' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Conditions' })).toBeVisible();
+    const nodes = page.getByRole('region', { name: 'Nodes' });
+    for (const name of ['Name', 'Status', 'CPU', 'Memory', 'Pods']) {
+      await expect(nodes.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    await expect(nodes.getByRole('row', { name: /node-1/ })).toContainText('Ready');
   });
 
   test('namespaces table renders with correct column headers', async ({ page }) => {
@@ -136,11 +135,11 @@ test.describe('Cluster Health', () => {
       timeout: 10_000,
     });
 
-    // Use the second table to avoid ambiguity with the nodes table "Name" column.
-    const namespacesTable = page.locator('table').nth(1);
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Name' })).toBeVisible();
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Phase' })).toBeVisible();
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Created At' })).toBeVisible();
+    const namespaces = page.getByRole('region', { name: 'Namespaces' });
+    for (const name of ['Namespace', 'Stack', 'Phase', 'CPU requests / quota', 'Memory requests / quota', 'Pods / limit']) {
+      await expect(namespaces.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('textbox', { name: 'Filter namespaces' })).toBeVisible();
   });
 
   test('cluster selector changes selected cluster', async ({ page }) => {

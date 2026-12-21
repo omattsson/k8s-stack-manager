@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import ClusterHealth from '../index';
 
@@ -11,9 +12,16 @@ vi.mock('../../../api/client', () => ({
     getNamespaces: vi.fn(),
     getUtilization: vi.fn(),
   },
+  instanceService: { listAll: vi.fn(() => Promise.resolve([])) },
+  adminService: { listOrphanedNamespaces: vi.fn(() => Promise.resolve([])) },
 }));
 
-import { clusterService } from '../../../api/client';
+const authState = { role: 'admin' };
+vi.mock('../../../context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'u1', username: 'alice', role: authState.role } }),
+}));
+
+import { clusterService, instanceService, adminService } from '../../../api/client';
 
 const mockClusters = [
   {
@@ -55,7 +63,13 @@ const mockNodes = [
 const mockNamespaces = [
   { name: 'default', phase: 'Active', created_at: '2026-01-01T00:00:00Z' },
   { name: 'kube-system', phase: 'Active', created_at: '2026-01-01T00:00:00Z' },
+  { name: 'stack-myapp-dev', phase: 'Active', created_at: '2026-01-01T00:00:00Z' },
+  { name: 'stack-api-staging', phase: 'Active', created_at: '2026-01-01T00:00:00Z' },
+  { name: 'stack-big-quota', phase: 'Active', created_at: '2026-01-01T00:00:00Z' },
 ];
+
+const stack = (i: number) => ({ id: `i${i}`, name: `app-${i}`, namespace: `stack-app-${i}` });
+const nsRow = (name: string) => screen.getAllByRole('row').find((r) => within(r).queryByText(name, { exact: true }))!;
 
 const mockUtilization = {
   namespaces: [
@@ -84,6 +98,7 @@ describe('ClusterHealth Page', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.useRealTimers();
+    authState.role = 'admin';
   });
 
   const mockLoad = (summary: object = mockSummary) => {
@@ -191,19 +206,111 @@ describe('ClusterHealth Page', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Namespace Resource Usage')).toBeInTheDocument();
-    });
+    await screen.findByText('stack-myapp-dev');
+    expect(screen.queryByText('Namespace Resource Usage')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(expect.arrayContaining([
+      'Namespace', 'Stack', 'Phase', 'CPU requests / quota', 'Memory requests / quota', 'Pods / limit',
+    ]));
+    const dev = nsRow('stack-myapp-dev');
+    expect(dev).toHaveTextContent('0.2 / 2 cores');
+    expect(dev).toHaveTextContent('128 MiB / 1 GiB');
+    expect(dev).toHaveTextContent('5 / 50');
+    expect(within(dev).queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(nsRow('stack-api-staging')).toHaveTextContent('48 / 50');
+    expect(nsRow('default')).toHaveTextContent('No quota');
+  });
 
+  it('joins each namespace to its stack, reading the stacks 100 at a time', async () => {
+    mockLoad();
+    const stacks = Array.from({ length: 150 }, (_, i) => stack(i));
+    (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(stacks);
+    (clusterService.getNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: 'stack-app-149', phase: 'Active', created_at: '' },
+      { name: 'stack-gone', phase: 'Terminating', created_at: '' },
+    ]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: 'app-149' });
+    expect(link).toHaveAttribute('href', '/stack-instances/i149');
+    // One call: listAll reads the pages (pageSize 100), never one call per namespace.
+    expect(instanceService.listAll).toHaveBeenCalledTimes(1);
+    expect(instanceService.listAll).toHaveBeenCalledWith({ cluster_id: 'c1' });
+    const gone = nsRow('stack-gone');
+    expect(gone).toHaveTextContent('None');
+    expect(gone).toHaveTextContent('Terminating');
+    // Problems first: the terminating namespace leads.
+    const names = screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
+    expect(names.findIndex((t) => t.includes('stack-gone'))).toBeLessThan(names.findIndex((t) => t.includes('stack-app-149')));
+  });
+
+  it('marks orphaned namespaces for an admin on the default cluster only', async () => {
+    mockLoad();
+    (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: 'stack-myapp-dev', created_at: '', phase: 'Active', helm_releases: null, managed: true },
+    ]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText('stack-myapp-dev');
+    expect(adminService.listOrphanedNamespaces).toHaveBeenCalledWith(false);
+    expect(within(nsRow('stack-myapp-dev')).getByRole('link', { name: 'Orphaned' })).toHaveAttribute('href', '/admin/orphaned-namespaces');
+    expect(nsRow('stack-api-staging')).not.toHaveTextContent('Orphaned');
+    expect(screen.getByRole('link', { name: '1 orphaned' })).toHaveAttribute('href', '/admin/orphaned-namespaces');
+  });
+
+  it('asks for no orphaned list for a devops user', async () => {
+    authState.role = 'devops';
+    mockLoad();
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText('stack-myapp-dev');
+    expect(adminService.listOrphanedNamespaces).not.toHaveBeenCalled();
+    expect(screen.queryByText(/orphaned/i)).not.toBeInTheDocument();
+  });
+
+  it('asks for no orphaned list on a cluster that is not the default', async () => {
+    mockLoad();
+    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockClusters[0], is_default: false }]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText('stack-myapp-dev');
+    expect(adminService.listOrphanedNamespaces).not.toHaveBeenCalled();
+  });
+
+  it('filters the namespaces', async () => {
+    mockLoad();
+    const user = userEvent.setup();
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText('stack-myapp-dev');
+    await user.type(screen.getByRole('textbox', { name: 'Filter namespaces' }), 'myapp');
     expect(screen.getByText('stack-myapp-dev')).toBeInTheDocument();
-    expect(screen.getByText('stack-api-staging')).toBeInTheDocument();
-    // Check CPU usage text is rendered
-    expect(screen.getByText('0.2 / 2 cores (10%)')).toBeInTheDocument();
-    expect(screen.getByText('1.8 / 2 cores (90%)')).toBeInTheDocument();
-    expect(screen.getByText('128 MiB / 1 GiB (13%)')).toBeInTheDocument();
-    // Check pod counts
-    expect(screen.getByText('5 / 50')).toBeInTheDocument();
-    expect(screen.getByText('48 / 50')).toBeInTheDocument();
+    expect(screen.queryByText('stack-api-staging')).not.toBeInTheDocument();
+  });
+
+  it('lists nodes with problems first and names the failing condition', async () => {
+    mockLoad();
+    (clusterService.getNodes as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...mockNodes[0], name: 'a-ok' },
+      { ...mockNodes[0], name: 'b-pressure', conditions: [{ type: 'Ready', status: 'True' }, { type: 'MemoryPressure', status: 'True' }] },
+      { ...mockNodes[0], name: 'c-down', status: 'NotReady', conditions: [{ type: 'Ready', status: 'False', message: 'kubelet stopped' }] },
+      { ...mockNodes[0], name: 'd-disk', status: 'NotReady', conditions: [{ type: 'Ready', status: 'False' }, { type: 'DiskPressure', status: 'True' }] },
+    ]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    const region = await screen.findByRole('region', { name: 'Nodes' });
+    const rows = within(region).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['c-down', 'd-disk', 'b-pressure', 'a-ok']);
+    expect(rows[0]).toHaveTextContent('Not ready');
+    expect(rows[0]).toHaveTextContent('kubelet stopped');
+    expect(rows[1]).toHaveTextContent('Disk pressure');
+    expect(rows[2]).toHaveTextContent('Memory pressure');
+    expect(rows[3]).toHaveTextContent('Ready');
+    expect(within(region).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Status', 'CPU', 'Memory', 'Pods']);
+  });
+
+  it('keeps the page when the quota use or the stacks fail to load', async () => {
+    mockLoad();
+    (clusterService.getUtilization as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+    (instanceService.listAll as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    expect(await screen.findByText('Quota use could not load.')).toBeInTheDocument();
+    expect(screen.getByText('Stacks could not load.')).toBeInTheDocument();
+    const row = nsRow('stack-myapp-dev');
+    expect(within(row).getAllByText('Unknown').length).toBe(4);
   });
 
   it('renders error state', async () => {
@@ -269,8 +376,9 @@ describe('ClusterHealth Page', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('1.62 / 16 cores (10%)')).toBeInTheDocument();
-    expect(screen.getByText('2.5 GiB / 24 GiB (10%)')).toBeInTheDocument();
+    expect(await screen.findByText('1.62 / 16 cores')).toBeInTheDocument();
+    expect(screen.getByText('2.5 / 24 GiB')).toBeInTheDocument();
+    expect(screen.getByText('3 pods')).toBeInTheDocument();
     // Node capacity in readable units, not raw Ki.
     expect(screen.getByText('64 cores')).toBeInTheDocument();
     expect(screen.getByText('247 GiB')).toBeInTheDocument();

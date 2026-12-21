@@ -554,29 +554,29 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
             pod_count: 10,
             conditions: [{ type: 'Ready', status: 'True' }],
           }] satisfies NodeStatusInfo[]);
-          await json(/\/api\/v1\/clusters\/a11y-cluster\/namespaces$/, [{ name: 'a11y-namespace', phase: 'Active', created_at: '2026-01-01T00:00:00Z' }] satisfies ClusterNamespaceInfo[]);
+          await json(/\/api\/v1\/clusters\/a11y-cluster\/namespaces$/, ['stack-low', 'stack-mid', 'stack-high'].map(
+            (name) => ({ name, phase: 'Active', created_at: '2026-01-01T00:00:00Z' }),
+          ) satisfies ClusterNamespaceInfo[]);
           await json(/\/api\/v1\/clusters\/a11y-cluster\/utilization$/, {
             namespaces: [usage('stack-low', '500m', 50), usage('stack-mid', '800m', 80), usage('stack-high', '950m', 95)],
           } satisfies ClusterUtilization);
+          await json(/\/api\/v1\/admin\/orphaned-namespaces/, []);
         },
         ready: async (p, runAxe) => {
           // Each mock reached the page.
-          await expect(p.getByRole('progressbar', { name: /^CPU requested 95%/ }), 'the summary').toBeVisible();
+          const summaryBar = p.getByRole('progressbar', { name: /^CPU requested 95%/ });
+          await expect(summaryBar, 'the summary').toBeVisible();
+          const ratio = await nonTextRatio(summaryBar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', summaryBar);
+          test.info().annotations.push({ type: 'explicit', description: `cluster health bar 95% (${mode}): bar against track ${ratio.toFixed(2)}` });
+          expect(ratio, 'cluster health bar: bar against its track').toBeGreaterThanOrEqual(AA_NON_TEXT);
           // Above 90% is said in words, not by the colour of the bar alone.
           await expect(p.getByText('Above 90%: new stacks may not schedule')).toBeVisible();
           await expect(p.getByText('a11y-node'), 'the nodes').toBeVisible();
-          for (const [namespace, percent] of [['stack-low', '50%'], ['stack-mid', '80%'], ['stack-high', '95%']]) {
-            const row = p.getByRole('row', { name: new RegExp(namespace) });
-            // The value is in words, so the colour of the bar is not the only signal.
-            await expect(row, `${namespace}: the value is text`).toContainText(percent);
-            // Each bar says what it measures: a screen reader can list them all.
-            await expect(row.getByRole('progressbar', { name: `${namespace} memory 50% used` })).toBeVisible();
-            await expect(row.getByRole('progressbar', { name: new RegExp(`^${namespace} pods `) })).toBeVisible();
-            const bar = row.getByRole('progressbar', { name: `${namespace} CPU ${percent} used` });
-            await expect(bar, `${namespace}: the bar has a name`).toBeVisible();
-            const ratio = await nonTextRatio(bar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', bar);
-            test.info().annotations.push({ type: 'explicit', description: `cluster health bar ${percent} (${mode}): bar against track ${ratio.toFixed(2)}` });
-            expect(ratio, `cluster health bar ${percent}: bar against its track`).toBeGreaterThanOrEqual(AA_NON_TEXT);
+          // Namespace use is text only (#832): no row bars to check.
+          for (const [namespace, pods] of [['stack-low', '50'], ['stack-mid', '80'], ['stack-high', '95']]) {
+            const row = p.getByRole('region', { name: 'Namespaces' }).getByRole('row', { name: new RegExp(namespace) });
+            await expect(row, `${namespace}: the use is text`).toContainText(`${pods} / 100`);
+            await expect(row.getByRole('progressbar')).toHaveCount(0);
           }
           await runAxe({ selector: 'main', checked: p.getByRole('row', { name: /stack-high/ }) });
         },

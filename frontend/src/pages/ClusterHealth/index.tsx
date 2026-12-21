@@ -10,7 +10,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Paper,
@@ -21,37 +20,34 @@ import {
   FormControlLabel,
   Switch,
   LinearProgress,
+  Link as MuiLink,
+  TextField,
 } from '@mui/material';
+import { Link } from 'react-router-dom';
 import type { SelectChangeEvent } from '@mui/material';
-import { clusterService } from '../../api/client';
+import { adminService, clusterService, instanceService } from '../../api/client';
 import type {
   Cluster,
   ClusterSummary,
   NodeStatusInfo,
   ClusterNamespaceInfo,
   NamespaceResourceUsage,
+  StackInstance,
 } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+import Note from '../../components/Note';
+import TableScrollBox from '../../components/TableScrollBox';
+import { toneChipProps, type Tone } from '../../components/StatusChip';
 import LoadingState from '../../components/LoadingState';
 import PageHeader from '../../components/PageHeader';
 import { formatCpuCores, formatMemoryQuantity, quantityPercent } from '../../utils/quantity';
 
 const AUTO_REFRESH_INTERVAL = 30000;
 
-const ResourceBar = ({ label, percent, used, limit, minLabelWidth }: { label: string; percent: number; used: string; limit: string; minLabelWidth: number }) => (
-  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-    <Box sx={{ flexGrow: 1, minWidth: 80 }}>
-      <LinearProgress variant="determinate" value={Math.min(percent, 100)} color={getUsageColor(percent)} aria-label={`${label} ${percent}% used`} />
-    </Box>
-    <Typography variant="body2" sx={{ minWidth: minLabelWidth, textAlign: 'right' }}>
-      {used} / {limit} ({percent}%)
-    </Typography>
-  </Box>
-);
-
 /** "11.2 of 15 cores" when both values share a unit, else "128 MiB of 1 GiB". */
-const ofPair = (a: string, b: string): string => {
+const ofPair = (a: string, b: string, sep = ' of '): string => {
   const unit = (v: string) => v.slice(v.lastIndexOf(' ') + 1);
-  return unit(a) === unit(b) && a.includes(' ') ? `${a.slice(0, a.lastIndexOf(' '))} of ${b}` : `${a} of ${b}`;
+  return unit(a) === unit(b) && a.includes(' ') ? `${a.slice(0, a.lastIndexOf(' '))}${sep}${b}` : `${a}${sep}${b}`;
 };
 
 /** Seconds, then minutes, since a time. Only this text re-renders each second. */
@@ -115,49 +111,59 @@ const SummaryResourceCard = ({ title, requested, allocatable, capacity, format }
   );
 };
 
-const NamespaceUsageRow = ({ ns }: { ns: NamespaceResourceUsage }) => {
-  const hasCpuQuota = hasQuota(ns.cpu_used, ns.cpu_limit);
-  const hasMemQuota = hasQuota(ns.memory_used, ns.memory_limit);
-  const cpuPercent = quantityPercent(ns.cpu_used, ns.cpu_limit);
-  const memPercent = quantityPercent(ns.memory_used, ns.memory_limit);
-  const podPercent = ns.pod_limit > 0 ? Math.round((ns.pod_count / ns.pod_limit) * 100) : 0;
+const hasQuota = (used: string, limit: string): boolean => !!(used || limit);
 
+/** A node condition type in words: "MemoryPressure" gives "Memory pressure". */
+const conditionWords = (type: string): string => {
+  const [first, ...rest] = type.replace(/([a-z])([A-Z])/g, '$1 $2').split(' ');
+  return [first, ...rest.map((w) => w.toLowerCase())].join(' ');
+};
+
+const TONE_RANK: Record<Tone, number> = { error: 0, warning: 1, info: 2, neutral: 2, ok: 3 };
+
+/** The status word of a node: a problem names its condition (#832). */
+const nodeStatus = (node: NodeStatusInfo): { word: string; tone: Tone; message?: string } => {
+  const problem = node.conditions.find((c) => c.type !== 'Ready' && c.status === 'True');
+  if (node.status === 'Ready') return problem ? { word: conditionWords(problem.type), tone: 'warning' } : { word: 'Ready', tone: 'ok' };
+  const message = node.conditions.find((c) => c.type === 'Ready')?.message;
+  return { word: problem ? conditionWords(problem.type) : 'Not ready', tone: 'error', message };
+};
+
+interface NamespaceRow {
+  name: string;
+  phase: string;
+  /** Undefined: no stack owns it. Null: the stack list did not load. */
+  stack?: StackInstance | null;
+  orphaned: boolean;
+  /** Undefined: no quota. Null: the quota use did not load. */
+  usage?: NamespaceResourceUsage | null;
+}
+
+const StackCell = ({ row }: { row: NamespaceRow }) => {
+  if (row.stack === null) return <>Unknown</>;
+  if (row.stack) return <MuiLink component={Link} to={`/stack-instances/${row.stack.id}`}>{row.stack.name}</MuiLink>;
   return (
-    <TableRow>
-      <TableCell>
-        <Typography variant="body2" sx={{ fontWeight: 'medium' }}>{ns.namespace}</Typography>
-      </TableCell>
-      <TableCell>
-        {hasCpuQuota
-          ? <ResourceBar label={`${ns.namespace} CPU`} percent={cpuPercent} used={formatCpuCores(ns.cpu_used || '0')} limit={ns.cpu_limit ? `${formatCpuCores(ns.cpu_limit)} cores` : 'no limit'} minLabelWidth={140} />
-          : <Typography variant="body2" color="text.secondary">No quota</Typography>}
-      </TableCell>
-      <TableCell>
-        {hasMemQuota
-          ? <ResourceBar label={`${ns.namespace} memory`} percent={memPercent} used={formatMemoryQuantity(ns.memory_used || '0')} limit={ns.memory_limit ? formatMemoryQuantity(ns.memory_limit) : 'no limit'} minLabelWidth={160} />
-          : <Typography variant="body2" color="text.secondary">No quota</Typography>}
-      </TableCell>
-      <TableCell>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {ns.pod_limit > 0 ? (
-            <>
-              <Box sx={{ flexGrow: 1, minWidth: 60 }}>
-                <LinearProgress variant="determinate" value={Math.min(podPercent, 100)} color={getUsageColor(podPercent)} aria-label={`${ns.namespace} pods ${podPercent}% used`} />
-              </Box>
-              <Typography variant="body2" sx={{ minWidth: 70, textAlign: 'right' }}>
-                {ns.pod_count} / {ns.pod_limit}
-              </Typography>
-            </>
-          ) : (
-            <Typography variant="body2">{ns.pod_count} (no limit)</Typography>
-          )}
-        </Box>
-      </TableCell>
-    </TableRow>
+    <>
+      <Typography component="span" variant="body2" color="text.secondary">None</Typography>
+      {row.orphaned && <> <MuiLink component={Link} to="/admin/orphaned-namespaces">Orphaned</MuiLink></>}
+    </>
   );
 };
 
-const hasQuota = (used: string, limit: string): boolean => !!(used || limit);
+/** The CPU, memory and pod text of a namespace: "1.2 / 2 cores", "No quota" or "Unknown". */
+const usageCells = (usage: NamespaceResourceUsage | null | undefined) => {
+  if (usage === null) return { cpu: 'Unknown', memory: 'Unknown', pods: 'Unknown' };
+  if (!usage) return { cpu: 'No quota', memory: 'No quota', pods: 'No quota' };
+  const pair = (used: string, limit: string, format: (v: string) => string) => {
+    if (!hasQuota(used, limit)) return 'No quota';
+    return limit ? ofPair(format(used || '0'), format(limit), ' / ') : `${format(used || '0')}, no limit`;
+  };
+  return {
+    cpu: pair(usage.cpu_used, usage.cpu_limit, (v) => `${formatCpuCores(v)} cores`),
+    memory: pair(usage.memory_used, usage.memory_limit, formatMemoryQuantity),
+    pods: usage.pod_limit > 0 ? `${usage.pod_count} / ${usage.pod_limit}` : `${usage.pod_count} pods`,
+  };
+};
 
 const getUsageColor = (percent: number): 'error' | 'warning' | 'success' => {
   if (percent > 90) return 'error';
@@ -178,7 +184,12 @@ const ClusterHealth = () => {
   const [summary, setSummary] = useState<ClusterSummary | null>(null);
   const [nodes, setNodes] = useState<NodeStatusInfo[]>([]);
   const [namespaces, setNamespaces] = useState<ClusterNamespaceInfo[]>([]);
-  const [utilization, setUtilization] = useState<NamespaceResourceUsage[]>([]);
+  const [utilization, setUtilization] = useState<NamespaceResourceUsage[] | null>([]);
+  const [stacks, setStacks] = useState<StackInstance[] | null>([]);
+  const [orphaned, setOrphaned] = useState<Set<string> | null>(null);
+  const [nsFilter, setNsFilter] = useState('');
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -211,23 +222,29 @@ const ClusterHealth = () => {
     setLoading(true);
     setError(null);
     try {
-      const [summaryData, nodesData, namespacesData, utilizationData] = await Promise.all([
+      // The orphaned list covers only the default cluster, and only admins may read it.
+      const onDefault = clusters.find((c) => c.id === selectedCluster)?.is_default === true;
+      const [summaryData, nodesData, namespacesData, utilizationData, stackData, orphanedData] = await Promise.all([
         clusterService.getHealthSummary(selectedCluster),
         clusterService.getNodes(selectedCluster),
         clusterService.getNamespaces(selectedCluster),
-        clusterService.getUtilization(selectedCluster).catch(() => ({ namespaces: [] })),
+        clusterService.getUtilization(selectedCluster).catch(() => null),
+        instanceService.listAll({ cluster_id: selectedCluster }).catch(() => null),
+        isAdmin && onDefault ? adminService.listOrphanedNamespaces(false).catch(() => null) : null,
       ]);
       setSummary(summaryData);
       setNodes(nodesData ?? []);
       setNamespaces(namespacesData ?? []);
-      setUtilization(utilizationData.namespaces ?? []);
+      setUtilization(utilizationData ? utilizationData.namespaces ?? [] : null);
+      setStacks(stackData);
+      setOrphaned(orphanedData ? new Set(orphanedData.map((o) => o.name)) : null);
       setLoadedAt(Date.now());
     } catch {
       setError('Failed to load cluster health data');
     } finally {
       setLoading(false);
     }
-  }, [selectedCluster]);
+  }, [selectedCluster, clusters, isAdmin]);
 
   useEffect(() => {
     fetchHealthData();
@@ -253,31 +270,28 @@ const ClusterHealth = () => {
     setSelectedCluster(event.target.value);
   };
 
-  const formatDate = (dateStr: string): string => {
-    try {
-      return new Date(dateStr).toLocaleString();
-    } catch {
-      return dateStr;
-    }
-  };
-
-  const getNodeConditionChips = (node: NodeStatusInfo) => {
-    const warnings = node.conditions.filter(
-      (c) => c.type !== 'Ready' && c.status === 'True',
-    );
-    if (warnings.length === 0) {
-      return <Chip label="All OK" size="small" color="success" variant="outlined" />;
-    }
-    return (
-      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-        {warnings.map((c) => (
-          <Chip key={c.type} label={c.type} size="small" color="warning" />
-        ))}
-      </Box>
-    );
-  };
-
   const purpose = 'Nodes, capacity and namespaces of one cluster.';
+
+  const nodeRows = nodes
+    .map((node) => ({ node, ...nodeStatus(node) }))
+    .sort((x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone] || x.node.name.localeCompare(y.node.name));
+
+  const stackByNamespace = new Map((stacks ?? []).map((st) => [st.namespace, st]));
+  const usageByNamespace = new Map((utilization ?? []).map((u) => [u.namespace, u]));
+  const namespaceRows: NamespaceRow[] = namespaces.map((ns) => ({
+    name: ns.name,
+    phase: ns.phase,
+    stack: stacks === null ? null : stackByNamespace.get(ns.name),
+    orphaned: orphaned?.has(ns.name) ?? false,
+    usage: utilization === null ? null : usageByNamespace.get(ns.name),
+  }));
+  // Problems first: a phase other than Active, then orphaned namespaces.
+  const nsRank = (r: NamespaceRow) => (r.phase !== 'Active' ? 0 : r.orphaned ? 1 : 2);
+  namespaceRows.sort((x, y) => nsRank(x) - nsRank(y) || x.name.localeCompare(y.name));
+  const needle = nsFilter.trim().toLowerCase();
+  const visibleNamespaces = needle
+    ? namespaceRows.filter((r) => r.name.toLowerCase().includes(needle) || (r.stack?.name.toLowerCase().includes(needle) ?? false))
+    : namespaceRows;
 
   if (clusters.length === 0 && !loading && !error) {
     return (
@@ -377,119 +391,113 @@ const ClusterHealth = () => {
                   <Typography variant="h5" component="div">
                     {summary.namespace_count}
                   </Typography>
+                  {orphaned && orphaned.size > 0 && (
+                    <MuiLink component={Link} to="/admin/orphaned-namespaces" variant="caption">
+                      {orphaned.size} orphaned
+                    </MuiLink>
+                  )}
                 </CardContent>
               </Card>
             </Grid>
           </Grid>
 
-          {/* Nodes Table */}
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
             Nodes
           </Typography>
-          <TableContainer component={Paper} sx={{ mb: 3 }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Name</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell>CPU Capacity</TableCell>
-                  <TableCell>Memory Capacity</TableCell>
-                  <TableCell>Pods</TableCell>
-                  <TableCell>Conditions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {nodes.map((node) => (
-                  <TableRow key={node.name}>
-                    <TableCell>{node.name}</TableCell>
-                    <TableCell>
-                      <Chip
-                        label={node.status}
-                        size="small"
-                        color={node.status === 'Ready' ? 'success' : 'error'}
-                      />
-                    </TableCell>
-                    <TableCell>{formatCpuCores(node.capacity.cpu)} cores</TableCell>
-                    <TableCell>{formatMemoryQuantity(node.capacity.memory)}</TableCell>
-                    <TableCell>{node.pod_count}</TableCell>
-                    <TableCell>{getNodeConditionChips(node)}</TableCell>
-                  </TableRow>
-                ))}
-                {nodes.length === 0 && (
+          <Paper sx={{ mb: 3 }}>
+            <TableScrollBox label="Nodes">
+              <Table size="small">
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={6} align="center">
-                      No nodes found
-                    </TableCell>
+                    <TableCell>Name</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell>CPU</TableCell>
+                    <TableCell>Memory</TableCell>
+                    <TableCell align="right">Pods</TableCell>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-
-          {/* Namespaces Table */}
-          <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-            Namespaces
-          </Typography>
-          <TableContainer component={Paper}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Name</TableCell>
-                  <TableCell>Phase</TableCell>
-                  <TableCell>Created At</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {namespaces.map((ns) => (
-                  <TableRow key={ns.name}>
-                    <TableCell>{ns.name}</TableCell>
-                    <TableCell>
-                      <Chip
-                        label={ns.phase}
-                        size="small"
-                        color={ns.phase === 'Active' ? 'success' : 'default'}
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell>{formatDate(ns.created_at)}</TableCell>
-                  </TableRow>
-                ))}
-                {namespaces.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={3} align="center">
-                      No namespaces found
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-
-          {/* Namespace Resource Usage */}
-          {utilization.length > 0 && (
-            <>
-              <Typography variant="h6" component="h2" sx={{ mb: 1, mt: 3 }}>
-                Namespace Resource Usage
-              </Typography>
-              <TableContainer component={Paper}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Namespace</TableCell>
-                      <TableCell>CPU Requests / Quota</TableCell>
-                      <TableCell>Memory Requests / Quota</TableCell>
-                      <TableCell>Pods</TableCell>
+                </TableHead>
+                <TableBody>
+                  {nodeRows.map(({ node, word, tone, message }) => (
+                    <TableRow key={node.name}>
+                      <TableCell>{node.name}</TableCell>
+                      <TableCell>
+                        <Chip label={word} size="small" {...toneChipProps(tone)} />
+                        {message && <Typography variant="caption" component="div" color="text.secondary">{message}</Typography>}
+                      </TableCell>
+                      <TableCell>{formatCpuCores(node.capacity.cpu)} cores</TableCell>
+                      <TableCell>{formatMemoryQuantity(node.capacity.memory)}</TableCell>
+                      <TableCell align="right">{node.pod_count}</TableCell>
                     </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {utilization.map((ns) => (
-                      <NamespaceUsageRow key={ns.namespace} ns={ns} />
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </>
+                  ))}
+                  {nodes.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={5} align="center">
+                        No nodes found
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableScrollBox>
+          </Paper>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+            <Typography variant="h6" component="h2">
+              Namespaces
+            </Typography>
+            <TextField
+              size="small"
+              value={nsFilter}
+              onChange={(e) => setNsFilter(e.target.value)}
+              placeholder="Filter namespaces"
+              slotProps={{ htmlInput: { 'aria-label': 'Filter namespaces' } }}
+              sx={{ flex: '0 1 320px' }}
+            />
+          </Box>
+          {(stacks === null || utilization === null) && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 1 }}>
+              {utilization === null && <Note tone="warning">Quota use could not load.</Note>}
+              {stacks === null && <Note tone="warning">Stacks could not load.</Note>}
+            </Box>
           )}
+          <Paper>
+            <TableScrollBox label="Namespaces">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Namespace</TableCell>
+                    <TableCell>Stack</TableCell>
+                    <TableCell>Phase</TableCell>
+                    <TableCell>CPU requests / quota</TableCell>
+                    <TableCell>Memory requests / quota</TableCell>
+                    <TableCell>Pods / limit</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {visibleNamespaces.map((row) => {
+                    const usage = usageCells(row.usage);
+                    return (
+                      <TableRow key={row.name}>
+                        <TableCell sx={{ fontFamily: 'monospace' }}>{row.name}</TableCell>
+                        <TableCell><StackCell row={row} /></TableCell>
+                        <TableCell><Chip label={row.phase} size="small" {...toneChipProps(row.phase === 'Active' ? 'ok' : 'neutral')} /></TableCell>
+                        <TableCell>{usage.cpu}</TableCell>
+                        <TableCell>{usage.memory}</TableCell>
+                        <TableCell>{usage.pods}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {visibleNamespaces.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} align="center">
+                        No namespaces found
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableScrollBox>
+          </Paper>
         </>
       )}
     </Box>
