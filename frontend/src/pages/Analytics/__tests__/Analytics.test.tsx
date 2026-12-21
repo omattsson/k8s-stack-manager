@@ -238,6 +238,16 @@ describe('Analytics Page', () => {
     expect(within(region).queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
+  it('marks a low rate by the rounded value it shows', async () => {
+    load(mockOverview, [
+      { ...mockTemplates[0], template_id: 'a', template_name: 'Almost', success_rate: 89.6 },
+      { ...mockTemplates[0], template_id: 'b', template_name: 'Low', success_rate: 81 },
+    ]);
+    const region = await screen.findByRole('region', { name: 'Template usage' });
+    expect(within(region).getByText('90%')).not.toHaveStyle({ fontWeight: 600 });
+    expect(within(region).getByText('81%')).toHaveStyle({ fontWeight: 600 });
+  });
+
   describe('user activity', () => {
     const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
     const user = (i: number, lastActive: string | null) => ({ user_id: `u${i}`, username: `user-${i}`, instance_count: i, deploy_count: i * 10, last_active: lastActive });
@@ -263,6 +273,20 @@ describe('Analytics Page', () => {
       expect(names()).toEqual(['user-2', 'user-5', 'user-7', 'user-3', 'user-4', 'user-6', 'user-1']);
       expect(toggle).toHaveAttribute('aria-expanded', 'true');
       expect(toggle).toHaveTextContent('Show top 5');
+      expect(toggle).toHaveAttribute('aria-controls', region.id);
+      expect(region.id).not.toBe('');
+    });
+
+    it('sorts a user with an unreadable last active time last', async () => {
+      (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue(mockOverview);
+      (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplates);
+      (analyticsService.getUserStats as ReturnType<typeof vi.fn>).mockResolvedValue([
+        user(1, ago(60_000)), user(2, 'garbage'), user(3, ago(3 * 60_000)), user(4, ago(2 * 60_000)),
+      ]);
+      render(<MemoryRouter><Analytics /></MemoryRouter>);
+      const region = await screen.findByRole('region', { name: 'User activity' });
+      const names = within(region).getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent);
+      expect(names).toEqual(['user-1', 'user-4', 'user-3', 'user-2']);
     });
 
     it('shows no toggle for 5 users or fewer', async () => {

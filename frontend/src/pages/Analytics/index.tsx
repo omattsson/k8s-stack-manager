@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useId } from 'react';
 import {
   Box,
   Typography,
@@ -80,6 +80,7 @@ const Analytics = () => {
   const [usersError, setUsersError] = useState(false);
   const [allFailed, setAllFailed] = useState(false);
   const [showAllUsers, setShowAllUsers] = useState(false);
+  const usersTableId = useId();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -135,7 +136,7 @@ const Analytics = () => {
   }
   const drafts = templates.filter((t) => !t.is_published).length;
   // The API returns users unsorted: the most recent first, never active last.
-  const activeAt = (u: UserStats) => (u.last_active ? Date.parse(u.last_active) : 0);
+  const activeAt = (u: UserStats) => (u.last_active ? Date.parse(u.last_active) || 0 : 0);
   const byActivity = [...users].sort((a, b) => activeAt(b) - activeAt(a));
   const visibleUsers = showAllUsers ? byActivity : byActivity.slice(0, TOP_USERS);
 
@@ -218,7 +219,7 @@ const Analytics = () => {
                             ) : (
                               <Typography
                                 variant="body2"
-                                sx={t.success_rate < LOW_RATE ? { color: (th) => th.palette.tokens.warnInk, fontWeight: 600 } : undefined}
+                                sx={Math.round(t.success_rate) < LOW_RATE ? { color: (th) => th.palette.tokens.warnInk, fontWeight: 600 } : undefined}
                               >
                                 {Math.round(t.success_rate)}%
                               </Typography>
@@ -241,7 +242,7 @@ const Analytics = () => {
                   User activity
                 </Typography>
                 {!usersError && users.length > TOP_USERS && (
-                  <Button size="small" aria-expanded={showAllUsers} onClick={() => setShowAllUsers((v) => !v)}>
+                  <Button size="small" aria-expanded={showAllUsers} aria-controls={usersTableId} onClick={() => setShowAllUsers((v) => !v)}>
                     {showAllUsers ? `Show top ${TOP_USERS}` : `Show all ${users.length}`}
                   </Button>
                 )}
@@ -250,7 +251,7 @@ const Analytics = () => {
                 <Alert severity="error">Failed to load user activity</Alert>
               ) : (
                 <Paper>
-                  <TableScrollBox label="User activity">
+                  <TableScrollBox label="User activity" id={usersTableId}>
                     <Table size="small">
                       <TableHead>
                         <TableRow>

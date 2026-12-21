@@ -504,7 +504,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     });
 
     // ---------------------------------------------------------------------
-    // Bars. The only charts in the app: a value in words next to a coloured bar.
+    // Bars and rates: a value in words, with colour only as an extra signal.
 
     test(`text: analytics success rate (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
