@@ -1033,7 +1033,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
       allowed5xx: [/^GET \/api\/v1\/admin\/orphaned-namespaces$/],
     },
   },
-  { name: 'clusters', spec: { path: '/admin/clusters', heading: 'Cluster Management' } },
+  { name: 'clusters', spec: { path: '/admin/clusters', heading: 'Clusters' } },
   {
     name: 'cluster health',
     spec: {

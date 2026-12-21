@@ -80,7 +80,7 @@ test.describe('Navigation & Layout', () => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Clusters' }).click();
     await expect(page).toHaveURL('/admin/clusters');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Management' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible({
       timeout: 10_000,
     });
   });

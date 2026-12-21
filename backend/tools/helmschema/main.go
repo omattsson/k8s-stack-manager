@@ -476,7 +476,7 @@ func rules(root *Schema) {
 		"backend.leaderElection.enabled":             "Run the background workers only on the leader replica. Turn it off only with one replica.",
 		"backend.wsFanout.enabled":                   "Share WebSocket events between replicas through the database.",
 		"backend.portForward.enabled":                "Allow `stackctl stack port-forward` through the backend. Each cluster also needs \"Allow port-forward\".",
-		"backend.exec.enabled":                       "Allow `stackctl stack exec` through the backend. Each cluster also needs \"Allow exec\"; only containers in allowedContainers can be used.",
+		"backend.exec.enabled":                       "Allow `stackctl stack exec` through the backend. Each cluster also needs \"Allow exec into pods\"; only containers in allowedContainers can be used.",
 		"backend.serviceAccount.create":              "Create the backend service account and its RBAC (see backend.rbac).",
 		"backend.autoscaling":                        "HorizontalPodAutoscaler of the backend (instead of a fixed replica count).",
 		"frontend.autoscaling":                       "HorizontalPodAutoscaler of the frontend (instead of a fixed replica count).",
