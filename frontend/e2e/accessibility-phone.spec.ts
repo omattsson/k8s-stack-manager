@@ -97,10 +97,10 @@ test.describe('Accessibility: phone layout', () => {
     test(`dialog (${mode}, phone)`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/admin/notification-channels',
-        heading: 'Notification Channels',
+        heading: 'Notification channels',
         phone: true,
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: 'Create Channel' }).tap();
+          await p.getByRole('button', { name: 'New channel' }).tap();
           const dialog = p.getByRole('dialog');
           await expect(dialog).toBeVisible();
           await runAxe({ selector: '[role=dialog]', checked: dialog.locator('h2') });

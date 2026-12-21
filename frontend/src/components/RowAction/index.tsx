@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@mui/material';
+import { revealOnFocus } from '../../utils/visuallyHidden';
 
 type RowActionProps = {
   /** The visible word, for example "Edit". */
@@ -21,6 +22,7 @@ const RowAction = ({ label, rowName, onClick, to, destructive, disabled }: RowAc
     color={destructive ? 'error' : 'primary'}
     aria-label={`${label} ${rowName}`}
     onClick={onClick}
+    onFocus={revealOnFocus}
     disabled={disabled}
     {...(to ? { component: Link, to } : {})}
   >

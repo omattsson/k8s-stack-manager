@@ -600,24 +600,25 @@ export const DIALOGS: DialogState[] = [
   // Notification channels
   {
     name: 'channels: create',
-    setup: () => adminPage('/admin/notification-channels', 'Notification Channels'),
-    open: clickButton('Create Channel'),
+    setup: () => adminPage('/admin/notification-channels', 'Notification channels'),
+    open: clickButton('New channel'),
   },
   {
     name: 'channels: edit',
-    setup: () => adminPage('/admin/notification-channels', 'Notification Channels'),
+    setup: () => adminPage('/admin/notification-channels', 'Notification channels'),
     open: (page) => page.getByRole('button', { name: `Edit ${admin.channelName}` }).click(),
   },
   {
     name: 'channels: delete',
-    setup: () => adminPage('/admin/notification-channels', 'Notification Channels'),
+    setup: () => adminPage('/admin/notification-channels', 'Notification channels'),
     open: (page) => page.getByRole('button', { name: `Delete ${admin.channelName}` }).click(),
   },
   {
     name: 'channels: subscriptions',
-    setup: () => adminPage('/admin/notification-channels', 'Notification Channels'),
+    setup: () => adminPage('/admin/notification-channels', 'Notification channels'),
     open: async (page) => {
-      await page.getByRole('row', { name: new RegExp(admin.channelName) }).getByRole('button', { name: /^(Subscriptions|0)/ }).first().click();
+      await page.getByRole('button', { name: `Show details ${admin.channelName}` }).click();
+      await page.getByRole('button', { name: `Edit events ${admin.channelName}` }).click();
     },
   },
   // Teams

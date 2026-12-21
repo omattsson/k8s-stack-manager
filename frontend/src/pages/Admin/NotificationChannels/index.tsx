@@ -50,7 +50,7 @@ import RowAction from '../../../components/RowAction';
 import { toneChipProps } from '../../../components/StatusChip';
 import { useNotification } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
-import { visuallyHidden } from '../../../utils/visuallyHidden';
+import { revealOnFocus, visuallyHidden } from '../../../utils/visuallyHidden';
 import ChannelFiltersEditor from './ChannelFiltersEditor';
 import { filtersEmpty, filtersSummary, type FilterOption, type FilterOptions } from './channelFilters';
 
@@ -592,7 +592,7 @@ const NotificationChannels = () => {
                           checked={channel.enabled}
                           onChange={() => handleToggleEnabled(channel)}
                           size="small"
-                          slotProps={{ input: { 'aria-label': `Channel ${channel.name} enabled` } }}
+                          slotProps={{ input: { 'aria-label': `Channel ${channel.name} enabled`, onFocus: revealOnFocus } }}
                         />
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -602,6 +602,7 @@ const NotificationChannels = () => {
                           aria-expanded={open}
                           aria-label={`${open ? 'Hide' : 'Show'} details ${channel.name}`}
                           onClick={() => handleToggleExpand(channel.id)}
+                          onFocus={revealOnFocus}
                         >
                           Details
                         </Button>
