@@ -173,6 +173,8 @@ async function fetchAllPages<T extends { id: string }>(url: string, params?: obj
 
 /** Server filters of `instanceService.listAll`. */
 export interface InstanceListFilter {
+  /** Exact match: stacks with an empty cluster_id are not in the result. */
+  cluster_id?: string;
   owner?: 'me';
   following?: 'me';
   team?: 'mine';

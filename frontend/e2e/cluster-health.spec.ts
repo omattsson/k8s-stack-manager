@@ -86,13 +86,13 @@ test.describe('Cluster Health', () => {
     await loginAsAdmin(page);
     await mockClusterAPIs(page);
     await page.goto('/admin/cluster-health');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with correct heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible();
   });
 
   test('shows cluster selector dropdown', async ({ page }) => {
@@ -103,17 +103,17 @@ test.describe('Cluster Health', () => {
   });
 
   test('shows auto-refresh toggle', async ({ page }) => {
-    // FormControlLabel with label "Auto-refresh" wraps a Switch.
-    await expect(page.getByLabel('Auto-refresh')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('switch', { name: 'Refresh every 30 s' })).toBeVisible({ timeout: 10_000 });
   });
 
   test('summary cards render after loading', async ({ page }) => {
     // Wait for the loading spinner to disappear, then check card titles.
     await expect(page.getByRole('status')).toBeHidden({ timeout: 10_000 });
-    await expect(page.getByText('Nodes').first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('CPU', { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Memory', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Namespaces', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Nodes ready')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^CPU (requested|allocatable)$/)).toBeVisible();
+    await expect(page.getByText(/^Memory (requested|allocatable)$/)).toBeVisible();
+    await expect(page.getByText('Stack namespaces')).toBeVisible();
+    await expect(page.getByText(/Updated \d+ (s|min) ago\./)).toBeVisible();
   });
 
   test('nodes table renders with correct column headers', async ({ page }) => {
@@ -122,12 +122,11 @@ test.describe('Cluster Health', () => {
       timeout: 10_000,
     });
 
-    await expect(page.getByRole('columnheader', { name: 'Name' }).first()).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'CPU Capacity' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Memory Capacity' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Pods' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Conditions' })).toBeVisible();
+    const nodes = page.getByRole('region', { name: 'Nodes' });
+    for (const name of ['Name', 'Status', 'CPU', 'Memory', 'Pods']) {
+      await expect(nodes.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    await expect(nodes.getByRole('row', { name: /node-1/ })).toContainText('Ready');
   });
 
   test('namespaces table renders with correct column headers', async ({ page }) => {
@@ -136,11 +135,11 @@ test.describe('Cluster Health', () => {
       timeout: 10_000,
     });
 
-    // Use the second table to avoid ambiguity with the nodes table "Name" column.
-    const namespacesTable = page.locator('table').nth(1);
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Name' })).toBeVisible();
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Phase' })).toBeVisible();
-    await expect(namespacesTable.getByRole('columnheader', { name: 'Created At' })).toBeVisible();
+    const namespaces = page.getByRole('region', { name: 'Namespaces' });
+    for (const name of ['Namespace', 'Stack', 'Phase', 'CPU requests / quota', 'Memory requests / quota', 'Pods / limit']) {
+      await expect(namespaces.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('textbox', { name: 'Filter namespaces' })).toBeVisible();
   });
 
   test('cluster selector changes selected cluster', async ({ page }) => {
@@ -173,12 +172,43 @@ test.describe('Cluster Health', () => {
 
     // Reload to trigger the intercepted requests.
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Health' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster health' })).toBeVisible({
       timeout: 10_000,
     });
 
     await expect(page.getByRole('alert')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Failed to load cluster health data')).toBeVisible();
+  });
+});
+
+test.describe('Cluster Health - phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('shows the cards two by two and lists with problems first', async ({ page }) => {
+    await loginAsAdmin(page);
+    await mockClusterAPIs(page);
+    await page.route(`**/api/v1/clusters/${MOCK_CLUSTER_ID}/health/nodes`, (route) =>
+      route.fulfill({
+        json: [mockNodes[0], { ...mockNodes[1], name: 'node-down', status: 'NotReady', conditions: [{ type: 'Ready', status: 'False' }] }],
+      }),
+    );
+    await page.goto('/admin/cluster-health');
+    const nodes = page.getByRole('list', { name: 'Nodes' });
+    await expect(nodes.getByRole('listitem').first()).toContainText('node-down', { timeout: 10_000 });
+    await expect(nodes.getByRole('listitem').first()).toContainText('Not ready');
+    await expect(nodes.getByRole('listitem').nth(1)).toContainText('4 cores, 8 GiB, 10 pods');
+    await expect(page.getByRole('list', { name: 'Namespaces' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('table')).toHaveCount(0);
+
+    // 2 x 2: the first two cards share a row, the third starts the next.
+    const box = async (text: string) => (await page.getByText(text, { exact: true }).boundingBox())!;
+    const [nodesReady, stackNs] = [await box('Nodes ready'), await box('Stack namespaces')];
+    const cpu = await page.getByText(/^CPU (requested|allocatable)$/).boundingBox();
+    expect(Math.abs(cpu!.y - nodesReady.y)).toBeLessThan(4);
+    expect(stackNs.y).toBeGreaterThan(nodesReady.y + 20);
+
+    const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(scrolls, 'the page does not scroll sideways').toBe(false);
   });
 });
 

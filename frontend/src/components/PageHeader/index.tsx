@@ -11,7 +11,7 @@ export interface Crumb {
 interface PageHeaderProps {
   title: string;
   /** One line on what the page is for. */
-  description?: string;
+  description?: ReactNode;
   breadcrumbs?: Crumb[];
   actions?: ReactNode;
   /** Shown under the description, for example a status line. */
