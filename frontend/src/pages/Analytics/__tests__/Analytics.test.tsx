@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Analytics from '../index';
 
@@ -221,5 +221,54 @@ describe('Analytics Page', () => {
     );
     expect(await screen.findByLabelText('No deploys')).toHaveTextContent('—');
     expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  });
+
+  it('shows the template usage with the rate as text', async () => {
+    load(mockOverview, [...mockTemplates, { ...mockTemplates[0], template_id: '2', template_name: 'Kafka', is_published: false, success_rate: 81.4 }]);
+    const region = await screen.findByRole('region', { name: 'Template usage' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Template usage' })).toBeInTheDocument();
+    expect(within(region).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Template', 'Category', 'Status', 'Definitions', 'Stacks', 'Deploys', 'Succeeded'],
+    );
+    expect(within(region).getByRole('link', { name: 'Web App' })).toHaveAttribute('href', '/templates/1');
+    const kafka = within(region).getByRole('link', { name: 'Kafka' }).closest('tr')!;
+    expect(kafka).toHaveTextContent('Draft');
+    expect(kafka).toHaveTextContent('81%');
+    expect(within(region).getByText('90%')).toBeInTheDocument();
+    expect(within(region).queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  describe('user activity', () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const user = (i: number, lastActive: string | null) => ({ user_id: `u${i}`, username: `user-${i}`, instance_count: i, deploy_count: i * 10, last_active: lastActive });
+
+    it('shows the 5 most recently active users and expands to all', async () => {
+      (analyticsService.getOverview as ReturnType<typeof vi.fn>).mockResolvedValue(mockOverview);
+      (analyticsService.getTemplateStats as ReturnType<typeof vi.fn>).mockResolvedValue(mockTemplates);
+      (analyticsService.getUserStats as ReturnType<typeof vi.fn>).mockResolvedValue([
+        user(1, null), user(2, ago(2 * 60_000)), user(3, ago(25 * 3600_000)), user(4, ago(4 * 86400_000)),
+        user(5, ago(60_000 * 30)), user(6, ago(12 * 86400_000)), user(7, ago(3 * 3600_000)),
+      ]);
+      render(<MemoryRouter><Analytics /></MemoryRouter>);
+      const region = await screen.findByRole('region', { name: 'User activity' });
+      expect(screen.getByRole('heading', { level: 2, name: 'User activity' })).toBeInTheDocument();
+      expect(within(region).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Stacks', 'Deploys', 'Last active']);
+      const names = () => within(region).getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent);
+      expect(names()).toEqual(['user-2', 'user-5', 'user-7', 'user-3', 'user-4']);
+      expect(within(region).getAllByRole('row')[1]).toHaveTextContent('2 min ago');
+      expect(within(region).getAllByRole('row')[4]).toHaveTextContent('Yesterday');
+      const toggle = screen.getByRole('button', { name: 'Show all 7' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+      expect(names()).toEqual(['user-2', 'user-5', 'user-7', 'user-3', 'user-4', 'user-6', 'user-1']);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(toggle).toHaveTextContent('Show top 5');
+    });
+
+    it('shows no toggle for 5 users or fewer', async () => {
+      load();
+      await screen.findByRole('region', { name: 'User activity' });
+      expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
+    });
   });
 });

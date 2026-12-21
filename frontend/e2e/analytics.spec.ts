@@ -27,11 +27,11 @@ test.describe('Analytics Page', () => {
   });
 
   test('shows template statistics section', async ({ page }) => {
-    await expect(page.getByText('Template Usage')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 2, name: 'Template usage' })).toBeVisible({ timeout: 10_000 });
   });
 
   test('shows user activity section', async ({ page }) => {
-    await expect(page.getByText('User Activity')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 2, name: 'User activity' })).toBeVisible({ timeout: 10_000 });
   });
 
   test('handles empty data gracefully', async ({ page }) => {
@@ -53,7 +53,7 @@ test.describe('Analytics Page', () => {
 
     // Page should still show data after refresh (no errors)
     await expect(page.locator('#main-content').getByRole('link', { name: /^Templates/ })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Template Usage')).toBeVisible();
-    await expect(page.getByText('User Activity')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Template usage' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'User activity' })).toBeVisible();
   });
 });

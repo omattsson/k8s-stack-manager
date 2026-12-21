@@ -10,12 +10,10 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Paper,
   Button,
-  LinearProgress,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { analyticsService } from '../../api/client';
@@ -24,7 +22,9 @@ import LoadingState from '../../components/LoadingState';
 import PageHeader from '../../components/PageHeader';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { scrollBoxFocusSx } from '../../utils/visuallyHidden';
+import TableScrollBox from '../../components/TableScrollBox';
+import EntityLink from '../../components/EntityLink';
+import { toneChipProps } from '../../components/StatusChip';
 
 const formatRelativeTime = (dateStr: string | null): string => {
   if (!dateStr) return 'N/A';
@@ -34,11 +34,12 @@ const formatRelativeTime = (dateStr: string | null): string => {
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
     if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins} minute${diffMins === 1 ? '' : 's'} ago`;
+    if (diffMins < 60) return `${diffMins} min ago`;
     const diffHours = Math.floor(diffMins / 60);
     if (diffHours < 24) return `${diffHours} hour${diffHours === 1 ? '' : 's'} ago`;
     const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 30) return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays < 30) return `${diffDays} days ago`;
     return date.toLocaleDateString();
   } catch {
     return 'N/A';
@@ -61,11 +62,9 @@ const StatCard = ({ label, value, sub, to }: { label: string; value: number; sub
   );
 };
 
-const successRateColor = (rate: number): 'success' | 'warning' | 'error' => {
-  if (rate > 80) return 'success';
-  if (rate > 50) return 'warning';
-  return 'error';
-};
+/** Below this success rate the percent is shown in warning ink (the text still says it). */
+const LOW_RATE = 90;
+const TOP_USERS = 5;
 
 const Analytics = () => {
   const { user } = useAuth();
@@ -80,6 +79,7 @@ const Analytics = () => {
   const [templatesError, setTemplatesError] = useState(false);
   const [usersError, setUsersError] = useState(false);
   const [allFailed, setAllFailed] = useState(false);
+  const [showAllUsers, setShowAllUsers] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -134,6 +134,10 @@ const Analytics = () => {
       : 'Usage of templates, stacks and deploys. Deploy logs are kept without limit.';
   }
   const drafts = templates.filter((t) => !t.is_published).length;
+  // The API returns users unsorted: the most recent first, never active last.
+  const activeAt = (u: UserStats) => (u.last_active ? Date.parse(u.last_active) : 0);
+  const byActivity = [...users].sort((a, b) => activeAt(b) - activeAt(a));
+  const visibleUsers = showAllUsers ? byActivity : byActivity.slice(0, TOP_USERS);
 
   return (
     <Box>
@@ -164,120 +168,121 @@ const Analytics = () => {
             </Box>
           )}
 
-          {/* Template Usage Table */}
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-            Template Usage
+            Template usage
           </Typography>
           {templatesError ? (
             <Alert severity="error" sx={{ mb: 4 }}>Failed to load template statistics</Alert>
           ) : (
-            <TableContainer component={Paper} tabIndex={0} role="region" aria-label="Template usage" sx={{ mb: 4, ...scrollBoxFocusSx }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Category</TableCell>
-                    <TableCell>Published</TableCell>
-                    <TableCell align="right">Definitions</TableCell>
-                    <TableCell align="right">Instances</TableCell>
-                    <TableCell align="right">Deploys</TableCell>
-                    <TableCell>Success Rate</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {templates.length === 0 ? (
+            <Paper sx={{ mb: 4 }}>
+              <TableScrollBox label="Template usage">
+                <Table size="small">
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={7} align="center">
-                        <Typography color="text.secondary" sx={{ py: 2 }}>
-                          No template data available
-                        </Typography>
-                      </TableCell>
+                      <TableCell>Template</TableCell>
+                      <TableCell>Category</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell align="right">Definitions</TableCell>
+                      <TableCell align="right">Stacks</TableCell>
+                      <TableCell align="right">Deploys</TableCell>
+                      <TableCell align="right">Succeeded</TableCell>
                     </TableRow>
-                  ) : (
-                    templates.map((t) => (
-                      <TableRow key={t.template_id}>
-                        <TableCell>{t.template_name}</TableCell>
-                        <TableCell>{t.category || '—'}</TableCell>
-                        <TableCell>
-                          <Chip
-                            label={t.is_published ? 'Published' : 'Draft'}
-                            size="small"
-                            color={t.is_published ? 'success' : 'default'}
-                            variant="outlined"
-                          />
-                        </TableCell>
-                        <TableCell align="right">{t.definition_count}</TableCell>
-                        <TableCell align="right">{t.instance_count}</TableCell>
-                        <TableCell align="right">{t.deploy_count}</TableCell>
-                        <TableCell sx={{ minWidth: 150 }}>
-                          {t.deploy_count === 0 ? (
-                            <Typography variant="body2" color="text.secondary" aria-label="No deploys">
-                              —
-                            </Typography>
-                          ) : (
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <LinearProgress
-                                variant="determinate"
-                                value={t.success_rate}
-                                color={successRateColor(t.success_rate)}
-                                sx={{ flexGrow: 1 }}
-                                aria-label={`Success rate ${t.template_name}`}
-                              />
-                              <Typography variant="body2" sx={{ minWidth: 40 }}>
-                                {t.success_rate.toFixed(0)}%
-                              </Typography>
-                            </Box>
-                          )}
+                  </TableHead>
+                  <TableBody>
+                    {templates.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} align="center">
+                          <Typography color="text.secondary" sx={{ py: 2 }}>
+                            No template data available
+                          </Typography>
                         </TableCell>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                    ) : (
+                      templates.map((t) => (
+                        <TableRow key={t.template_id}>
+                          <TableCell>
+                            <EntityLink entityType="stack_template" entityId={t.template_id} entityName={t.template_name} />
+                          </TableCell>
+                          <TableCell>{t.category || '—'}</TableCell>
+                          <TableCell>
+                            <Chip label={t.is_published ? 'Published' : 'Draft'} size="small" {...toneChipProps(t.is_published ? 'ok' : 'neutral')} />
+                          </TableCell>
+                          <TableCell align="right">{t.definition_count}</TableCell>
+                          <TableCell align="right">{t.instance_count}</TableCell>
+                          <TableCell align="right">{t.deploy_count.toLocaleString('en-US')}</TableCell>
+                          <TableCell align="right">
+                            {t.deploy_count === 0 ? (
+                              <Typography variant="body2" color="text.secondary" aria-label="No deploys">
+                                —
+                              </Typography>
+                            ) : (
+                              <Typography
+                                variant="body2"
+                                sx={t.success_rate < LOW_RATE ? { color: (th) => th.palette.tokens.warnInk, fontWeight: 600 } : undefined}
+                              >
+                                {Math.round(t.success_rate)}%
+                              </Typography>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableScrollBox>
+            </Paper>
           )}
 
-          {/* User Activity Table (admin only) */}
+          {/* GET /analytics/users is admin only. */}
           {isAdmin && (
             <>
-              <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-                User Activity
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                <Typography variant="h6" component="h2">
+                  User activity
+                </Typography>
+                {!usersError && users.length > TOP_USERS && (
+                  <Button size="small" aria-expanded={showAllUsers} onClick={() => setShowAllUsers((v) => !v)}>
+                    {showAllUsers ? `Show top ${TOP_USERS}` : `Show all ${users.length}`}
+                  </Button>
+                )}
+              </Box>
               {usersError ? (
                 <Alert severity="error">Failed to load user activity</Alert>
               ) : (
-                <TableContainer component={Paper} tabIndex={0} role="region" aria-label="User activity" sx={scrollBoxFocusSx}>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Username</TableCell>
-                        <TableCell align="right">Instances</TableCell>
-                        <TableCell align="right">Deploys</TableCell>
-                        <TableCell>Last Active</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {users.length === 0 ? (
+                <Paper>
+                  <TableScrollBox label="User activity">
+                    <Table size="small">
+                      <TableHead>
                         <TableRow>
-                          <TableCell colSpan={4} align="center">
-                            <Typography color="text.secondary" sx={{ py: 2 }}>
-                              No user data available
-                            </Typography>
-                          </TableCell>
+                          <TableCell>User</TableCell>
+                          <TableCell align="right">Stacks</TableCell>
+                          <TableCell align="right">Deploys</TableCell>
+                          <TableCell align="right">Last active</TableCell>
                         </TableRow>
-                      ) : (
-                        users.map((u) => (
-                          <TableRow key={u.user_id}>
-                            <TableCell>{u.username}</TableCell>
-                            <TableCell align="right">{u.instance_count}</TableCell>
-                            <TableCell align="right">{u.deploy_count}</TableCell>
-                            <TableCell>{formatRelativeTime(u.last_active)}</TableCell>
+                      </TableHead>
+                      <TableBody>
+                        {users.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={4} align="center">
+                              <Typography color="text.secondary" sx={{ py: 2 }}>
+                                No user data available
+                              </Typography>
+                            </TableCell>
                           </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
+                        ) : (
+                          visibleUsers.map((u) => (
+                            <TableRow key={u.user_id}>
+                              <TableCell>{u.username}</TableCell>
+                              <TableCell align="right">{u.instance_count}</TableCell>
+                              <TableCell align="right">{u.deploy_count.toLocaleString('en-US')}</TableCell>
+                              <TableCell align="right">{formatRelativeTime(u.last_active)}</TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TableScrollBox>
+                </Paper>
               )}
             </>
           )}
