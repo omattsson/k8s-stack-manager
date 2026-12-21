@@ -157,6 +157,8 @@ type NotificationChannelRepository interface {
 	FindChannelsByEvent(ctx context.Context, eventType string) ([]NotificationChannel, error)
 	CreateDeliveryLog(ctx context.Context, log *NotificationDeliveryLog) error
 	ListDeliveryLogs(ctx context.Context, channelID string, limit, offset int) ([]NotificationDeliveryLog, int64, error)
+	// LatestDeliveryByChannel returns the newest delivery log per channel; channels without logs are absent.
+	LatestDeliveryByChannel(ctx context.Context) (map[string]NotificationDeliveryLog, error)
 }
 
 // Limits for NotificationChannelFilters.

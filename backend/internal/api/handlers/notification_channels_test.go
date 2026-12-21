@@ -32,6 +32,7 @@ type MockNotificationChannelRepository struct {
 	// refuseSecret simulates a repository without KUBECONFIG_ENCRYPTION_KEY:
 	// a non-empty secret to store gives the validation error.
 	refuseSecret bool
+	latestErr    error
 }
 
 func NewMockNotificationChannelRepository() *MockNotificationChannelRepository {
@@ -177,6 +178,23 @@ func (m *MockNotificationChannelRepository) CountSubscriptionsByChannel(_ contex
 		counts[chID] = len(subs)
 	}
 	return counts, nil
+}
+
+func (m *MockNotificationChannelRepository) LatestDeliveryByChannel(_ context.Context) (map[string]models.NotificationDeliveryLog, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.latestErr != nil {
+		return nil, m.latestErr
+	}
+	latest := make(map[string]models.NotificationDeliveryLog)
+	for chID, logs := range m.deliveryLogs {
+		for _, l := range logs {
+			if cur, ok := latest[chID]; !ok || l.CreatedAt.After(cur.CreatedAt) {
+				latest[chID] = l
+			}
+		}
+	}
+	return latest, nil
 }
 
 func (m *MockNotificationChannelRepository) FindChannelsByEvent(_ context.Context, eventType string) ([]models.NotificationChannel, error) {
@@ -354,6 +372,59 @@ func TestNotificationChannelHandler_ListChannels_RepoError(t *testing.T) {
 	var body map[string]string
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
 	assert.Equal(t, "Internal server error", body["error"])
+}
+
+func listChannelsByID(t *testing.T, router *gin.Engine) map[string]map[string]interface{} {
+	t.Helper()
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/admin/notification-channels", nil)
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var result []map[string]interface{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	byID := map[string]map[string]interface{}{}
+	for _, ch := range result {
+		byID[ch["id"].(string)] = ch
+	}
+	return byID
+}
+
+func TestNotificationChannelHandler_ListChannels_LatestDelivery(t *testing.T) {
+	t.Parallel()
+	router, repo := setupNotificationChannelRouter()
+	seedChannel(t, repo, "ch1", "slack-prod", "https://hooks.slack.com/1", true)
+	seedChannel(t, repo, "ch2", "teams-dev", "https://outlook.office.com/webhook/2", true)
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	require.NoError(t, repo.CreateDeliveryLog(ctx, &models.NotificationDeliveryLog{ID: "l1", ChannelID: "ch1", Status: "success", StatusCode: 200, CreatedAt: t0}))
+	require.NoError(t, repo.CreateDeliveryLog(ctx, &models.NotificationDeliveryLog{ID: "l2", ChannelID: "ch1", Status: "failed", StatusCode: 502, CreatedAt: t0.Add(time.Hour)}))
+
+	byID := listChannelsByID(t, router)
+	ch1 := byID["ch1"]
+	assert.Equal(t, "failed", ch1["last_delivery_status"])
+	assert.EqualValues(t, 502, ch1["last_delivery_status_code"])
+	assert.Equal(t, t0.Add(time.Hour).Format(time.RFC3339), ch1["last_delivery_at"])
+
+	ch2 := byID["ch2"]
+	for _, key := range []string{"last_delivery_status", "last_delivery_status_code", "last_delivery_at"} {
+		v, ok := ch2[key]
+		assert.True(t, ok, "key %s is present", key)
+		assert.Nil(t, v, "key %s is null without logs", key)
+	}
+}
+
+func TestNotificationChannelHandler_ListChannels_LatestDeliveryError(t *testing.T) {
+	t.Parallel()
+	router, repo := setupNotificationChannelRouter()
+	seedChannel(t, repo, "ch1", "slack-prod", "https://hooks.slack.com/1", true)
+	require.NoError(t, repo.SetSubscriptions(context.Background(), "ch1", []string{"deployment.success"}))
+	repo.mu.Lock()
+	repo.latestErr = fmt.Errorf("db failure")
+	repo.mu.Unlock()
+
+	ch1 := listChannelsByID(t, router)["ch1"]
+	assert.Nil(t, ch1["last_delivery_status"])
+	assert.EqualValues(t, 1, ch1["subscription_count"])
 }
 
 func TestNotificationChannelHandler_CreateChannel(t *testing.T) {

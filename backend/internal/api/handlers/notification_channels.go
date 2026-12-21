@@ -173,12 +173,15 @@ type updateSubscriptionsRequest struct {
 // notificationChannelWithCount is the list response DTO.
 type notificationChannelWithCount struct {
 	models.NotificationChannel
-	SubscriptionCount int `json:"subscription_count"`
+	SubscriptionCount      int        `json:"subscription_count"`
+	LastDeliveryStatus     *string    `json:"last_delivery_status"`
+	LastDeliveryStatusCode *int       `json:"last_delivery_status_code"`
+	LastDeliveryAt         *time.Time `json:"last_delivery_at"`
 }
 
 // ListChannels godoc
 // @Summary     List all notification channels
-// @Description Returns all notification channels with subscription counts
+// @Description Returns all notification channels with subscription counts and the newest delivery (status, status code, time; null when the channel has no deliveries).
 // @Tags        notification-channels
 // @Produce     json
 // @Success     200 {array}  notificationChannelWithCount
@@ -199,10 +202,20 @@ func (h *NotificationChannelHandler) ListChannels(c *gin.Context) {
 		counts = make(map[string]int)
 	}
 
+	latest, err := h.repo.LatestDeliveryByChannel(c.Request.Context())
+	if err != nil {
+		slog.Error("Failed to load latest deliveries", "error", err)
+	}
+
 	result := make([]notificationChannelWithCount, len(channels))
 	for i, ch := range channels {
 		result[i].NotificationChannel = ch
 		result[i].SubscriptionCount = counts[ch.ID]
+		if log, ok := latest[ch.ID]; ok {
+			result[i].LastDeliveryStatus = &log.Status
+			result[i].LastDeliveryStatusCode = &log.StatusCode
+			result[i].LastDeliveryAt = &log.CreatedAt
+		}
 	}
 	c.JSON(http.StatusOK, result)
 }

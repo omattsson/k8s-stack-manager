@@ -419,6 +419,27 @@ func (r *GORMNotificationChannelRepository) CreateDeliveryLog(ctx context.Contex
 	return nil
 }
 
+// LatestDeliveryByChannel returns the newest delivery log of each channel.
+// Rows that tie on created_at resolve to the lowest id.
+func (r *GORMNotificationChannelRepository) LatestDeliveryByChannel(ctx context.Context) (map[string]models.NotificationDeliveryLog, error) {
+	var rows []models.NotificationDeliveryLog
+	err := r.db.WithContext(ctx).Raw(`SELECT l.channel_id, l.status, l.status_code, l.created_at
+		FROM notification_delivery_logs l
+		JOIN (SELECT channel_id, MAX(created_at) AS max_at FROM notification_delivery_logs GROUP BY channel_id) m
+		  ON m.channel_id = l.channel_id AND m.max_at = l.created_at
+		ORDER BY l.id`).Scan(&rows).Error
+	if err != nil {
+		return nil, dberrors.NewDatabaseError("latest_delivery_by_channel", err)
+	}
+	latest := make(map[string]models.NotificationDeliveryLog, len(rows))
+	for _, row := range rows {
+		if _, seen := latest[row.ChannelID]; !seen {
+			latest[row.ChannelID] = row
+		}
+	}
+	return latest, nil
+}
+
 // ListDeliveryLogs returns paginated delivery logs for a channel, ordered by created_at DESC.
 func (r *GORMNotificationChannelRepository) ListDeliveryLogs(ctx context.Context, channelID string, limit, offset int) ([]models.NotificationDeliveryLog, int64, error) {
 	query := r.db.WithContext(ctx).Where("channel_id = ?", channelID)

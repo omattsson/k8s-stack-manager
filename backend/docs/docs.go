@@ -322,7 +322,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns all notification channels with subscription counts",
+                "description": "Returns all notification channels with subscription counts and the newest delivery (status, status code, time; null when the channel has no deliveries).",
                 "produces": [
                     "application/json"
                 ],
@@ -13696,6 +13696,15 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "last_delivery_at": {
+                    "type": "string"
+                },
+                "last_delivery_status": {
+                    "type": "string"
+                },
+                "last_delivery_status_code": {
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
