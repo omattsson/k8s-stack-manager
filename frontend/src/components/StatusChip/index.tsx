@@ -1,7 +1,7 @@
-import { Chip } from '@mui/material';
+import { Chip, type Theme } from '@mui/material';
 import type { DesignTokens } from '../../theme/palette';
 
-type Tone = 'ok' | 'error' | 'warning' | 'info' | 'neutral';
+export type Tone = 'ok' | 'error' | 'warning' | 'info' | 'neutral';
 
 const TONE_COLORS: Record<Tone, [keyof DesignTokens, keyof DesignTokens]> = {
   ok: ['okInk', 'okBg'],
@@ -38,6 +38,15 @@ interface StatusChipProps {
   deleting?: boolean;
 }
 
+/** The ink and background of a tone, as Chip props. */
+export const toneChipProps = (tone: Tone) => {
+  const [ink, bg] = TONE_COLORS[tone];
+  return {
+    'data-tone': tone,
+    sx: { color: (t: Theme) => t.palette.tokens[ink], bgcolor: (t: Theme) => t.palette.tokens[bg], fontWeight: 500 },
+  };
+};
+
 const lookup = (status: string, kind: StatusChipProps['kind']): [string, Tone] => {
   const map = kind === 'deploy' ? DEPLOY : STACK;
   return Object.prototype.hasOwnProperty.call(map, status) ? map[status] : [status, 'neutral'];
@@ -48,15 +57,7 @@ export const statusWord = (status: string, kind: StatusChipProps['kind'] = 'stac
 
 const StatusChip = ({ status, kind = 'stack', deleting = false }: StatusChipProps) => {
   const [word, tone] = deleting && kind === 'stack' && status === 'cleaning' ? ['Deleting…', 'info' as const] : lookup(status, kind);
-  const [ink, bg] = TONE_COLORS[tone];
-  return (
-    <Chip
-      label={word}
-      size="small"
-      data-tone={tone}
-      sx={{ color: (t) => t.palette.tokens[ink], bgcolor: (t) => t.palette.tokens[bg], fontWeight: 500 }}
-    />
-  );
+  return <Chip label={word} size="small" {...toneChipProps(tone)} />;
 };
 
 export default StatusChip;

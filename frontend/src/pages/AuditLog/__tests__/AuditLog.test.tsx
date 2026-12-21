@@ -174,6 +174,14 @@ describe('Audit Log Page', () => {
       const dialog = screen.getByRole('dialog', { name: 'Filters' });
       for (const l of ['User', 'Action', 'Entity type', 'Entity ID']) expect(within(dialog).getByLabelText(l)).toBeInTheDocument();
       expect(within(dialog).getByRole('group', { name: 'Range' })).toBeInTheDocument();
+      // Full screen, so the four range buttons fit on a 320 px phone.
+      expect(dialog).toHaveClass('MuiDialog-paperFullScreen');
+
+      // The button counts the filters that are set in the dialog.
+      await user.type(within(dialog).getByLabelText('User'), 'bob');
+      await user.click(within(dialog).getByRole('button', { name: '7 days' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+      expect(await screen.findByRole('button', { name: 'Filters (2)' })).toBeInTheDocument();
     } finally {
       window.matchMedia = original;
     }
@@ -428,6 +436,19 @@ describe('Audit Log Page', () => {
     }
   });
 
+  it('counts an Entity ID filter on the Filters button', async () => {
+    (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
+    const user = userEvent.setup();
+    render(<MemoryRouter><AuditLog /></MemoryRouter>);
+    await user.type(screen.getByLabelText('User'), 'bob');
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(screen.getByRole('dialog', { name: 'Filters' })).not.toHaveClass('MuiDialog-paperFullScreen');
+    await user.type(screen.getByLabelText('Entity ID'), 'inst-1');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByRole('button', { name: 'Filters (1)' })).toBeInTheDocument();
+  });
+
   it('passes the entity ID filter to the export', async () => {
     (auditService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockAuditData);
     (auditService.export as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
@@ -491,7 +512,7 @@ describe('Audit Log Page', () => {
     expect(rows[0]).not.toHaveTextContent('i-123');
     expect(rows[1]).toHaveTextContent('Cluster c-old');
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'User', 'Action', 'Entity', 'Details']);
-    expect(screen.getByText('deploy').closest('.MuiChip-root')).not.toBeNull();
+    expect(screen.getByText('deploy').closest('.MuiChip-root')).toHaveAttribute('data-tone', 'info');
     expect(screen.getByText('update').closest('.MuiChip-root')).toBeNull();
   });
 

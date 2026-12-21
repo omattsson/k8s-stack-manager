@@ -2,9 +2,10 @@ import { Fragment, useState } from 'react';
 import { Box, Button, Chip, Collapse, TableCell, TableRow, Typography } from '@mui/material';
 import type { AuditLog } from '../../types';
 import EntityLink from '../EntityLink';
+import { toneChipProps, type Tone } from '../StatusChip';
 import { detailRows, entityTypeLabel } from './auditFormat';
 
-const ACTION_CHIP_COLOR: Record<string, 'info' | 'error'> = { deploy: 'info', delete: 'error' };
+const ACTION_TONE: Record<string, Tone> = { deploy: 'info', delete: 'error' };
 
 interface AuditEntryRowProps {
   log: AuditLog;
@@ -20,13 +21,13 @@ const AuditEntryRow = ({ log, showEntity = false, showType = false, isAdmin = fa
   const [open, setOpen] = useState(false);
   const rows = detailRows(log, showEntity);
   const columns = 4 + (showEntity ? 1 : 0) + (showType ? 1 : 0);
-  const chipColor = ACTION_CHIP_COLOR[log.action];
+  const tone = ACTION_TONE[log.action];
   return (
     <Fragment>
       <TableRow sx={{ '& > *': { borderBottom: open ? 'unset' : undefined } }}>
         <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(log.timestamp).toLocaleString()}</TableCell>
         <TableCell>{log.username}</TableCell>
-        <TableCell>{chipColor ? <Chip size="small" color={chipColor} label={log.action} /> : log.action}</TableCell>
+        <TableCell>{tone ? <Chip size="small" label={log.action} {...toneChipProps(tone)} /> : log.action}</TableCell>
         {showType && <TableCell>{log.entity_type}</TableCell>}
         {showEntity && (
           <TableCell>

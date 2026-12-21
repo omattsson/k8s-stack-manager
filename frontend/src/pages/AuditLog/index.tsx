@@ -212,6 +212,15 @@ const AuditLog = () => {
     </>
   );
 
+  // The filters that are out of sight in the Filters dialog.
+  const dialogFilters = [
+    entityID,
+    phone && username.trim(),
+    phone && action !== 'All',
+    phone && entityType !== 'All',
+    phone && range,
+  ].filter(Boolean).length;
+
   return (
     <Box>
       <PageHeader
@@ -227,10 +236,12 @@ const AuditLog = () => {
 
       <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 3 }}>
         {!phone && filterFields}
-        <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>Filters</Button>
+        <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+          {dialogFilters ? `Filters (${dialogFilters})` : 'Filters'}
+        </Button>
       </Box>
 
-      <Dialog open={filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth aria-labelledby="audit-filters-title">
+      <Dialog open={filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth fullScreen={phone} aria-labelledby="audit-filters-title">
         <DialogTitle id="audit-filters-title">Filters</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, pt: 1 }}>
