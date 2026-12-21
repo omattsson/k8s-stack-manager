@@ -345,8 +345,8 @@ const Clusters = () => {
         fullScreen={phone}
         aria-labelledby="cluster-dialog-title"
         disableRestoreFocus={deleted}
-        // The full-screen confirm covers it on a phone; hidden, axe can measure the confirm text (#836).
-        sx={phone && deleteTarget ? { visibility: 'hidden' } : undefined}
+        // Hidden under the delete confirm: a stacked dialog gives axe no single background (#836).
+        sx={deleteTarget ? { visibility: 'hidden' } : undefined}
         slotProps={{ transition: { onExited: () => { if (deleted) addButtonRef.current?.focus(); } } }}
       >
         <DialogTitle id="cluster-dialog-title">{editingCluster ? `Edit ${editingCluster.name}` : 'Add cluster'}</DialogTitle>
