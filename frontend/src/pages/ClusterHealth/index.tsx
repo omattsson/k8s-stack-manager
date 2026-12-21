@@ -117,7 +117,7 @@ const hasQuota = (used: string, limit: string): boolean => !!(used || limit);
 
 /** A node condition type in words: "MemoryPressure" gives "Memory pressure". */
 const conditionWords = (type: string): string => {
-  const [first, ...rest] = type.replace(/([a-z])([A-Z])/g, '$1 $2').split(' ');
+  const [first, ...rest] = type.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').split(' ');
   return [first, ...rest.map((w) => w.toLowerCase())].join(' ');
 };
 
@@ -141,13 +141,16 @@ interface NamespaceRow {
   usage?: NamespaceResourceUsage | null;
 }
 
+const OrphanedLink = ({ row }: { row: NamespaceRow }) =>
+  row.orphaned ? <> <MuiLink component={Link} to="/admin/orphaned-namespaces">Orphaned</MuiLink></> : null;
+
 const StackCell = ({ row }: { row: NamespaceRow }) => {
-  if (row.stack === null) return <>Unknown</>;
+  if (row.stack === null) return <>Unknown<OrphanedLink row={row} /></>;
   if (row.stack) return <MuiLink component={Link} to={`/stack-instances/${row.stack.id}`}>{row.stack.name}</MuiLink>;
   return (
     <>
       <Typography component="span" variant="body2" color="text.secondary">None</Typography>
-      {row.orphaned && <> <MuiLink component={Link} to="/admin/orphaned-namespaces">Orphaned</MuiLink></>}
+      <OrphanedLink row={row} />
     </>
   );
 };
@@ -176,9 +179,9 @@ const usageLine = (usage: NamespaceResourceUsage | null | undefined): string => 
 };
 
 const PhoneStack = ({ row }: { row: NamespaceRow }) => {
-  if (row.stack === null) return <>Stack unknown</>;
+  if (row.stack === null) return <>Stack unknown.<OrphanedLink row={row} /></>;
   if (row.stack) return <>Stack <MuiLink component={Link} to={`/stack-instances/${row.stack.id}`}>{row.stack.name}</MuiLink></>;
-  return <>No stack.{row.orphaned && <> <MuiLink component={Link} to="/admin/orphaned-namespaces">Orphaned</MuiLink></>}</>;
+  return <>No stack.<OrphanedLink row={row} /></>;
 };
 
 /** One phone list row: a name and a chip, then lines of detail. */
@@ -215,7 +218,8 @@ const ClusterHealth = () => {
   const [namespaces, setNamespaces] = useState<ClusterNamespaceInfo[]>([]);
   const [utilization, setUtilization] = useState<NamespaceResourceUsage[] | null>([]);
   const [stacks, setStacks] = useState<StackInstance[] | null>([]);
-  const [orphaned, setOrphaned] = useState<Set<string> | null>(null);
+  /** Undefined: not asked for. Null: the list did not load. */
+  const [orphaned, setOrphaned] = useState<Set<string> | null>();
   const [nsFilter, setNsFilter] = useState('');
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -226,6 +230,7 @@ const ClusterHealth = () => {
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const requestRef = useRef(0);
 
   // Fetch cluster list
   useEffect(() => {
@@ -250,30 +255,34 @@ const ClusterHealth = () => {
   // Fetch health data when cluster changes
   const fetchHealthData = useCallback(async () => {
     if (!selectedCluster) return;
+    // Only the newest request may set the state: an older answer can arrive last.
+    const request = ++requestRef.current;
     setLoading(true);
     setError(null);
     try {
       // The orphaned list covers only the default cluster, and only admins may read it.
       const onDefault = clusters.find((c) => c.id === selectedCluster)?.is_default === true;
+      const askOrphaned = isAdmin && onDefault;
       const [summaryData, nodesData, namespacesData, utilizationData, stackData, orphanedData] = await Promise.all([
         clusterService.getHealthSummary(selectedCluster),
         clusterService.getNodes(selectedCluster),
         clusterService.getNamespaces(selectedCluster),
         clusterService.getUtilization(selectedCluster).catch(() => null),
         instanceService.listAll({ cluster_id: selectedCluster }).catch(() => null),
-        isAdmin && onDefault ? adminService.listOrphanedNamespaces(false).catch(() => null) : null,
+        askOrphaned ? adminService.listOrphanedNamespaces(false).catch(() => null) : null,
       ]);
+      if (request !== requestRef.current) return;
       setSummary(summaryData);
       setNodes(nodesData ?? []);
       setNamespaces(namespacesData ?? []);
       setUtilization(utilizationData ? utilizationData.namespaces ?? [] : null);
       setStacks(stackData);
-      setOrphaned(orphanedData ? new Set(orphanedData.map((o) => o.name)) : null);
+      setOrphaned(askOrphaned ? orphanedData && new Set(orphanedData.map((o) => o.name)) : undefined);
       setLoadedAt(Date.now());
     } catch {
-      setError('Failed to load cluster health data');
+      if (request === requestRef.current) setError('Failed to load cluster health data');
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, [selectedCluster, clusters, isAdmin]);
 
@@ -299,6 +308,9 @@ const ClusterHealth = () => {
 
   const handleClusterChange = (event: SelectChangeEvent<string>) => {
     setSelectedCluster(event.target.value);
+    // The data of the old cluster must not show as the data of the new one.
+    setSummary(null);
+    setLoadedAt(null);
   };
 
   const purpose = 'Nodes, capacity and namespaces of one cluster.';
@@ -370,9 +382,10 @@ const ClusterHealth = () => {
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {loading && <LoadingState label="Loading health data..." />}
+      {/* A refresh keeps the page, so the filter keeps its focus. */}
+      {loading && !summary && <LoadingState label="Loading health data..." />}
 
-      {!loading && summary && (
+      {summary && (
         <>
           {/* Summary Cards */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
@@ -501,10 +514,11 @@ const ClusterHealth = () => {
               sx={{ flex: '0 1 320px' }}
             />
           </Box>
-          {(stacks === null || utilization === null) && (
+          {(stacks === null || utilization === null || orphaned === null) && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 1 }}>
               {utilization === null && <Note tone="warning">Quota use could not load.</Note>}
               {stacks === null && <Note tone="warning">Stacks could not load.</Note>}
+              {orphaned === null && <Note tone="warning">Orphaned namespaces could not load.</Note>}
             </Box>
           )}
           {phone ? (

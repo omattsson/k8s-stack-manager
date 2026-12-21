@@ -220,7 +220,7 @@ describe('ClusterHealth Page', () => {
     expect(nsRow('default')).toHaveTextContent('No quota');
   });
 
-  it('joins each namespace to its stack, reading the stacks 100 at a time', async () => {
+  it('joins each namespace to its stack with one list call', async () => {
     mockLoad();
     const stacks = Array.from({ length: 150 }, (_, i) => stack(i));
     (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(stacks);
@@ -300,6 +300,70 @@ describe('ClusterHealth Page', () => {
     expect(rows[2]).toHaveTextContent('Memory pressure');
     expect(rows[3]).toHaveTextContent('Ready');
     expect(within(region).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Status', 'CPU', 'Memory', 'Pods']);
+  });
+
+  it('splits an acronym in a condition name', async () => {
+    mockLoad();
+    (clusterService.getNodes as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...mockNodes[0], conditions: [{ type: 'Ready', status: 'True' }, { type: 'PIDPressure', status: 'True' }] },
+    ]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    const region = await screen.findByRole('region', { name: 'Nodes' });
+    expect(within(region).getByText('PID pressure')).toBeInTheDocument();
+  });
+
+  it('says when the orphaned list did not load', async () => {
+    mockLoad();
+    (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    expect(await screen.findByText('Orphaned namespaces could not load.')).toBeInTheDocument();
+  });
+
+  it('marks an orphaned namespace when the stacks did not load', async () => {
+    mockLoad();
+    (instanceService.listAll as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+    (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: 'stack-myapp-dev', created_at: '', phase: 'Active', helm_releases: null, managed: true },
+    ]);
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await screen.findByText('Stacks could not load.');
+    expect(within(nsRow('stack-myapp-dev')).getByRole('link', { name: 'Orphaned' })).toBeInTheDocument();
+  });
+
+  it('keeps the page and the filter focus during an auto-refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    mockLoad();
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    const filter = await screen.findByRole('textbox', { name: 'Filter namespaces' });
+    (clusterService.getHealthSummary as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('switch', { name: 'Refresh every 30 s' }));
+    filter.focus();
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(clusterService.getHealthSummary).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('textbox', { name: 'Filter namespaces' })).toBe(filter);
+    expect(filter).toHaveFocus();
+  });
+
+  it('ignores a slow answer for a cluster that is no longer selected', async () => {
+    mockLoad();
+    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+      mockClusters[0],
+      { ...mockClusters[0], id: 'c2', name: 'staging', is_default: false },
+    ]);
+    let finishC1: (v: unknown) => void = () => {};
+    (clusterService.getNodes as ReturnType<typeof vi.fn>).mockImplementation((id: string) =>
+      id === 'c1'
+        ? new Promise((r) => { finishC1 = r; })
+        : Promise.resolve([{ ...mockNodes[0], name: 'node-c2' }]),
+    );
+    render(<MemoryRouter><ClusterHealth /></MemoryRouter>);
+    await waitFor(() => expect(clusterService.getNodes).toHaveBeenCalledWith('c1'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Cluster' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'staging' }));
+    expect(await screen.findByText('node-c2')).toBeInTheDocument();
+    await act(async () => { finishC1([{ ...mockNodes[0], name: 'node-c1' }]); });
+    expect(screen.getByText('node-c2')).toBeInTheDocument();
+    expect(screen.queryByText('node-c1')).not.toBeInTheDocument();
   });
 
   it('keeps the page when the quota use or the stacks fail to load', async () => {
