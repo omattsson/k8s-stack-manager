@@ -563,17 +563,17 @@ export const DIALOGS: DialogState[] = [
   // Shared values
   {
     name: 'shared values: edit',
-    setup: () => adminPage('/admin/shared-values', 'Shared Values'),
+    setup: () => adminPage('/admin/shared-values', 'Shared values'),
     open: (page) => page.getByRole('button', { name: `Edit ${admin.sharedName}` }).click(),
   },
   {
     name: 'shared values: add',
-    setup: () => adminPage('/admin/shared-values', 'Shared Values'),
+    setup: () => adminPage('/admin/shared-values', 'Shared values'),
     open: clickButton(/^Add/),
   },
   {
     name: 'shared values: delete',
-    setup: () => adminPage('/admin/shared-values', 'Shared Values'),
+    setup: () => adminPage('/admin/shared-values', 'Shared values'),
     open: (page) => page.getByRole('button', { name: `Delete ${admin.sharedName}` }).click(),
   },
   // Clusters
