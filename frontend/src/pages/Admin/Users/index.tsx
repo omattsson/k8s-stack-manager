@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useCallback, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -8,10 +8,9 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
-  Paper,
   IconButton,
   Chip,
   Collapse,
@@ -22,8 +21,8 @@ import {
   DialogActions,
   TextField,
   MenuItem,
-  Breadcrumbs,
-  Link as MuiLink,
+  ButtonGroup,
+  InputAdornment,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
@@ -34,7 +33,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CheckIcon from '@mui/icons-material/Check';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
+import SearchIcon from '@mui/icons-material/Search';
 import LockResetIcon from '@mui/icons-material/LockReset';
 import PersonOffIcon from '@mui/icons-material/PersonOff';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
@@ -43,16 +42,19 @@ import { userService, apiKeyService } from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
 import type { User, UserRole, APIKey, CreateUserRequest, CreateAPIKeyRequest, CreateAPIKeyResponse } from '../../../types';
 import LoadingState from '../../../components/LoadingState';
-import { Link } from 'react-router-dom';
 import { visuallyHidden } from '../../../utils/visuallyHidden';
+import PageHeader from '../../../components/PageHeader';
+import TableScrollBox from '../../../components/TableScrollBox';
+import PagerActions from '../../../components/PagerActions';
+import { toneChipProps } from '../../../components/StatusChip';
 
 const defaultKeyForm = (): CreateAPIKeyRequest => ({ name: '', expires_in_days: 90 });
 
-const getRoleChipColor = (role: string): 'error' | 'warning' | 'default' => {
-  if (role === 'admin') return 'error';
-  if (role === 'devops') return 'warning';
-  return 'default';
-};
+const ROLE_LABEL: Record<string, string> = { admin: 'Admin', devops: 'Devops', user: 'User' };
+
+type StatusFilter = 'all' | 'active' | 'disabled';
+
+const PAGE_SIZE = 25;
 
 /** Label for the sign-in method: "Local" for a password account, otherwise "SSO". */
 const authProviderLabel = (provider: string | undefined): string =>
@@ -68,15 +70,34 @@ const serverErrorMessage = (err: unknown): string | undefined =>
   (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
 
 const AdminUsers = () => {
-  // Phones hide the Display Name, Sign-in and Status columns.
   const theme = useTheme();
-  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
+  const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // The Filters button is gone on a wide screen: close its dialog, so it does not reopen later.
+  if (!phone && filtersOpen) setFiltersOpen(false);
   const { user: currentUser } = useAuth();
 
   // Users list
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [page, setPage] = useState(0);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users
+      .filter((u) => !q || u.username.toLowerCase().includes(q) || (u.display_name ?? '').toLowerCase().includes(q))
+      .filter((u) => roleFilter === 'all' || u.role === roleFilter)
+      .filter((u) => statusFilter === 'all' || u.disabled === (statusFilter === 'disabled'))
+      .sort((a, b) => a.username.localeCompare(b.username));
+  }, [users, search, roleFilter, statusFilter]);
+  // A delete can empty the last page: show the new last page.
+  const safePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1));
+  const visible = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
   // Expanded rows & lazy-loaded API keys
   const [expandedUsers, setExpandedUsers] = useState<Set<string>>(new Set());
@@ -329,53 +350,119 @@ const AdminUsers = () => {
     );
   }
 
+  const activeFilters = Number(roleFilter !== 'all') + Number(statusFilter !== 'all');
+
+  const filterGroups = (stacked = false) => {
+    const groupProps = { orientation: stacked ? 'vertical' : 'horizontal', fullWidth: stacked } as const;
+    return (
+      <>
+        <ButtonGroup aria-label="Role" {...groupProps}>
+          {(['all', 'admin', 'devops', 'user'] as const).map((r) => (
+            <Button
+              key={r}
+              aria-pressed={roleFilter === r}
+              variant={roleFilter === r ? 'contained' : 'outlined'}
+              onClick={() => { setRoleFilter(r); setPage(0); }}
+            >
+              {r === 'all' ? 'All' : ROLE_LABEL[r]}
+            </Button>
+          ))}
+        </ButtonGroup>
+        <ButtonGroup aria-label="Status" {...groupProps}>
+          {(['active', 'disabled'] as const).map((st) => (
+            <Button
+              key={st}
+              aria-pressed={statusFilter === st}
+              variant={statusFilter === st ? 'contained' : 'outlined'}
+              onClick={() => { setStatusFilter(statusFilter === st ? 'all' : st); setPage(0); }}
+            >
+              {st === 'active' ? 'Active' : 'Disabled'}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </>
+    );
+  };
+
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Users</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          User Management
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateUserOpen(true)}>
-          Add User
-        </Button>
+      <PageHeader
+        title="Users"
+        description="Local and SSO accounts. SSO users are created on first sign-in; their role follows the role claim of the identity provider."
+        actions={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateUserOpen(true)}>
+            New local user
+          </Button>
+        )}
+      />
+
+      <Box sx={{ display: 'flex', gap: 1.5, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+        <TextField
+          size="small"
+          placeholder="Search username or name"
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+          slotProps={{
+            htmlInput: { 'aria-label': 'Search username or name' },
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+            },
+          }}
+          sx={{ flex: '1 1 280px' }}
+        />
+        {phone ? (
+          <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+            {activeFilters ? `Filters (${activeFilters})` : 'Filters'}
+          </Button>
+        ) : filterGroups()}
       </Box>
+
+      <Dialog open={filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth aria-labelledby="user-filters-title">
+        <DialogTitle id="user-filters-title">Filters</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{filterGroups(true)}</DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={() => setFiltersOpen(false)}>Done</Button>
+        </DialogActions>
+      </Dialog>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {loading ? (
         <LoadingState label="Loading users..." />
       ) : (
-        <TableContainer component={Paper} sx={{ maxHeight: 600, scrollPaddingTop: '64px' }}>
-          <Table stickyHeader>
+        <>
+        <TableScrollBox label="Users">
+          <Table>
             <TableHead>
               <TableRow>
                 <TableCell width={48}>
                   <Box component="span" sx={visuallyHidden}>API keys</Box>
                 </TableCell>
-                <TableCell>Username</TableCell>
-                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Display Name</TableCell>
+                <TableCell>User</TableCell>
                 <TableCell>Role</TableCell>
-                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Sign-in</TableCell>
-                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Status</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created At</TableCell>
-                <TableCell>Actions</TableCell>
+                <TableCell>Sign-in</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Created</TableCell>
+                <TableCell align="right">
+                  <Box component="span" sx={visuallyHidden}>Actions</Box>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {users.length === 0 ? (
+              {visible.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} align="center">
+                  <TableCell colSpan={7} align="center">
                     <Typography color="text.secondary" sx={{ py: 2 }}>
-                      No users found.
+                      {users.length === 0 ? 'No users found.' : 'No users match the filters.'}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                users.map((u) => (
+                visible.map((u) => (
                   <Fragment key={u.id}>
                     <TableRow hover>
                       <TableCell>
@@ -388,20 +475,19 @@ const AdminUsers = () => {
                         </IconButton>
                       </TableCell>
                       <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                        <Typography variant="body2" data-testid="user-username" sx={{ fontWeight: 600 }}>
                           {u.username}
                         </Typography>
-                        {/* Phones hide the Display Name and Status columns: show them here. */}
-                        {isPhone && u.display_name && (
+                        {(u.display_name || u.service_account) && (
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                            {u.display_name}
+                            {u.service_account
+                              ? (u.display_name ? `${u.display_name}, service account` : 'Service account')
+                              : u.display_name}
                           </Typography>
                         )}
-                        {isPhone && u.disabled && <Chip label="Disabled" size="small" variant="outlined" sx={{ mt: 0.5 }} />}
                       </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{u.display_name || '—'}</TableCell>
                       <TableCell>
-                        <Chip label={u.role} size="small" color={getRoleChipColor(u.role)} />
+                        {ROLE_LABEL[u.role] ?? u.role}
                         {!isLocalUser(u) && (
                           <Typography
                             variant="caption"
@@ -412,19 +498,12 @@ const AdminUsers = () => {
                           </Typography>
                         )}
                       </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        <Chip label={authProviderLabel(u.auth_provider)} size="small" variant="outlined" />
+                      <TableCell>{authProviderLabel(u.auth_provider)}</TableCell>
+                      <TableCell>
+                        <Chip label={u.disabled ? 'Disabled' : 'Active'} size="small" {...toneChipProps(u.disabled ? 'neutral' : 'ok')} />
                       </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        <Chip
-                          label={u.disabled ? 'Disabled' : 'Active'}
-                          size="small"
-                          color={u.disabled ? 'default' : 'success'}
-                          variant="outlined"
-                        />
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{new Date(u.created_at).toLocaleDateString()}</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(u.created_at).toLocaleDateString()}</TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {isLocalUser(u) && (
                           <Tooltip title={u.id === currentUser.id ? 'Cannot change your own role' : 'Edit role'}>
                             <span>
@@ -487,7 +566,7 @@ const AdminUsers = () => {
                     </TableRow>
                     <TableRow>
                       <TableCell
-                        colSpan={8}
+                        colSpan={7}
                         sx={{ py: 0, borderBottom: expandedUsers.has(u.id) ? undefined : 'none' }}
                       >
                         <Collapse in={expandedUsers.has(u.id)} timeout="auto" unmountOnExit>
@@ -578,12 +657,27 @@ const AdminUsers = () => {
               )}
             </TableBody>
           </Table>
-        </TableContainer>
+        </TableScrollBox>
+        {filtered.length > 0 && (
+          <TablePagination
+            component="div"
+            count={filtered.length}
+            page={safePage}
+            onPageChange={(_e, newPage) => setPage(newPage)}
+            rowsPerPage={PAGE_SIZE}
+            rowsPerPageOptions={[]}
+            labelDisplayedRows={({ from, to, count }) => `${from} to ${to} of ${count}`}
+            ActionsComponent={PagerActions}
+            // The toolbar wraps, so the root needs no scroll that clips the focus ring of Next.
+            sx={{ overflow: 'visible', '& .MuiTablePagination-toolbar': { flexWrap: 'wrap' } }}
+          />
+        )}
+        </>
       )}
 
       {/* ── Create User Dialog ─────────────────────────────────────── */}
       <Dialog open={createUserOpen} onClose={() => setCreateUserOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Add User</DialogTitle>
+        <DialogTitle>New local user</DialogTitle>
         <DialogContent>
           {createUserError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{createUserError}</Alert>}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
