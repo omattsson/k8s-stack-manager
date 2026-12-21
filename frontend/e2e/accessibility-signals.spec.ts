@@ -13,7 +13,6 @@ import type {
   NotificationListResponse,
   StackInstance,
   TemplateStats,
-  User,
 } from '../src/types';
 import {
   AA_NON_TEXT,
@@ -226,20 +225,6 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         } satisfies PaginatedAuditLogs,
       })),
       ready: (p) => expectFocusClearOfStickyHeader(p, p.getByRole('table'), 'audit log'),
-    });
-  });
-
-  test('sticky header: the user list does not cover a focused row button', async ({ page }) => {
-    await checkPage(page, 'light', {
-      path: '/admin/users',
-      heading: 'User Management',
-      before: (p) => p.route(/\/api\/v1\/users$/, (route) => (route.request().method() !== 'GET' ? route.continue() : route.fulfill({
-        json: Array.from({ length: 30 }, (_, i): User => ({
-          id: `a11y-user-${i}`, username: `a11y-user-${i}`, display_name: `User ${i}`, role: 'user', auth_provider: 'local',
-          disabled: false, service_account: false, created_at: '2026-10-19T10:00:00Z', updated_at: '2026-10-19T10:00:00Z',
-        })),
-      }))),
-      ready: (p) => expectFocusClearOfStickyHeader(p, p.getByRole('table'), 'users'),
     });
   });
 

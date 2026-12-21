@@ -613,11 +613,11 @@ The leader replica deletes old rows of five tables once at the start and then ev
 
 ### Users
 
-`/admin/users` (`admin`) shows the sign-in method (Local or SSO) and the status (Active or Disabled) of each user.
+`/admin/users` (`admin`) shows the sign-in method (Local or SSO) and the status (Active or Disabled) of each user. A search (username or display name) and the Role and Status filters narrow the list; the table shows 25 users per page, sorted by username. API keys opens the keys of a user under the row.
 
 - Disable (with a confirmation) and Enable call `PUT /users/:id/disable` and `/enable`.
-- An `admin` cannot disable, enable, or delete the own account. The buttons on the own row are disabled.
-- Reset password shows only for local users.
+- An `admin` cannot disable, enable, or delete the own account. The own row has only API keys.
+- Reset password shows only for local users, and not on the own row.
 
 Rules for delete, disable, enable, and role change (guarded admin changes):
 
@@ -626,11 +626,11 @@ Rules for delete, disable, enable, and role change (guarded admin changes):
 - The last enabled `admin` cannot be demoted, disabled, or deleted. Over the API, the earlier rules already prevent it: an admin cannot change the own role (403), status or account (400), and the caller must be an enabled `admin` (403), so another enabled admin always exists. The database guard (409 "last enabled admin") is a second line of defense. Two admins who demote, disable, or delete each other at the same time are serialized: exactly one change succeeds, and the other gets 403. An index on `users.role` (migration 50) keeps the lock on the admin rows.
 - Every user change writes only its own columns (role, disabled, password hash, SSO profile). No change saves the full row. So a password reset or an SSO profile sync never undoes a concurrent role change or disable. An SSO login sets the role from the identity provider only for SSO users.
 
-Edit role (local users only) opens a dialog with a role select (`user`, `devops`, `admin`) and a warning that the user is signed out. It calls `PUT /api/v1/users/:id/role` with `{"role": "devops"}`. The rules are:
+Change role (local users only) opens a dialog with a role select (User, Devops, Admin) and a warning that the user is signed out. It calls `PUT /api/v1/users/:id/role` with `{"role": "devops"}`. The rules are:
 
 - Only an `admin` can change a role.
-- The role of an SSO user comes from the identity provider (`OIDC_ROLE_CLAIM`). It is set again at each SSO login. The API refuses the change with 409 "Role is managed by the identity provider". The page shows the role read-only with the hint "managed by SSO".
-- An `admin` cannot change the own role (403). The button on the own row is disabled.
+- The role of an SSO user comes from the identity provider (`OIDC_ROLE_CLAIM`). It is set again at each SSO login. The API refuses the change with 409 "Role is managed by the identity provider". The page shows the role read-only, with "Role from SSO" in place of Change role.
+- An `admin` cannot change the own role (403). The own row has no Change role.
 - The last enabled `admin` cannot lose the `admin` role, and the caller must still be an enabled `admin` (403). See the rules above.
 - An unchanged role is a no-op: 200 with `"changed": false`. The sessions of the user stay valid, and no `change_role` audit entry is written.
 - A change signs the user out (see [Revoking a user](#revoking-a-user)): it revokes the access tokens and refresh tokens of the user and closes the open WebSockets (1008). The next request needs a new login, which gives a token with the new role. API keys stay valid and use the new role at once, because the API-key auth reads the role from the database on each request.
