@@ -11,8 +11,6 @@ import {
   TableRow,
   Paper,
   Button,
-  IconButton,
-  Switch,
   Chip,
   Dialog,
   DialogTitle,
@@ -23,23 +21,21 @@ import {
   InputLabel,
   Select,
   MenuItem,
-  FormControlLabel,
   Tooltip,
-  Breadcrumbs,
-  Link as MuiLink,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import { cleanupPolicyService, clusterService } from '../../api/client';
 import type { CleanupPolicy, CleanupResult, Cluster } from '../../types';
 import LoadingState from '../../components/LoadingState';
-import { Link } from 'react-router-dom';
+import PageHeader from '../../components/PageHeader';
+import TableScrollBox from '../../components/TableScrollBox';
+import RowAction from '../../components/RowAction';
+import EmptyState from '../../components/EmptyState';
+import { toneChipProps } from '../../components/StatusChip';
+import { visuallyHidden } from '../../utils/visuallyHidden';
 import { useNotification } from '../../context/NotificationContext';
-import { describeApiError } from '../../utils/apiError';
+import { ACTION_WORDS, MODE_TONE, describeCondition, describeCron, policyMode, type PolicyMode } from './policyText';
 
 /**
  * Condition presets. `stopped_age` is the old "status:stopped,age_days:N" form:
@@ -76,12 +72,6 @@ const emptyForm: PolicyFormState = {
   schedule: '0 2 * * *',
   enabled: false,
   dry_run: true,
-};
-
-const actionColors: Record<string, 'primary' | 'warning' | 'error'> = {
-  stop: 'primary',
-  clean: 'warning',
-  delete: 'error',
 };
 
 const actionDescriptions: Record<string, string> = {
@@ -132,19 +122,6 @@ function parseConditionToForm(condition: string): ConditionFormFields {
   return { ...defaults, customCondition: condition };
 }
 
-function formatCondition(condition: string): string {
-  if (condition === 'ttl_expired') return 'TTL expired';
-  const idleMatch = /^idle_days:(\d+)$/.exec(condition);
-  if (idleMatch) return `Idle > ${idleMatch[1]} days`;
-  const stoppedDaysMatch = /^stopped_days:(\d+)$/.exec(condition);
-  if (stoppedDaysMatch) return `Stopped > ${stoppedDaysMatch[1]} days`;
-  const ageMatch = /^age_days:(\d+)$/.exec(condition);
-  if (ageMatch) return `Created more than ${ageMatch[1]} days ago`;
-  const stoppedAgeMatch = /^status:stopped,age_days:(\d+)$/.exec(condition);
-  if (stoppedAgeMatch) return `Stopped, created more than ${stoppedAgeMatch[1]} days ago`;
-  return condition;
-}
-
 /** Meaning of each condition key, shown as help in the policy dialog. */
 const CONDITION_HELP: ReadonlyArray<{ key: string; meaning: string }> = [
   { key: 'idle_days:N', meaning: 'Not deployed for more than N days (since the last deploy, or since creation when never deployed). A running or partial stack whose time to live (TTL) expiry is in the future never matches.' },
@@ -156,31 +133,11 @@ const CONDITION_HELP: ReadonlyArray<{ key: string; meaning: string }> = [
   { key: 'expires_within_hours:N', meaning: 'No expiry, or the expiry is at most N hours away. A stack whose owner extended the TTL past that does not match; a stack with no expiry matches. Combine it with status:. Example for a Friday stop: status:running,expires_within_hours:12.' },
 ];
 
-function describeCron(cron: string): string {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return cron;
-  const [min, hour, dom, mon, dow] = parts;
-  if (dom === '*' && mon === '*' && dow === '*') {
-    return `Daily at ${hour}:${min.padStart(2, '0')}`;
-  }
-  if (dom === '*' && mon === '*' && dow !== '*') {
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const dayName = days[Number.parseInt(dow)] ?? dow;
-    return `Weekly on ${dayName} at ${hour}:${min.padStart(2, '0')}`;
-  }
-  return cron;
-}
-
-function timeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
+const MODE_HELP: Record<PolicyMode, string> = {
+  Live: 'Runs on the schedule and acts on the stacks.',
+  'Dry run': 'Runs on the schedule and only reports what would happen.',
+  Disabled: 'Does not run on the schedule. Run can still start it by hand.',
+};
 
 const CleanupPolicies = () => {
   const [policies, setPolicies] = useState<CleanupPolicy[]>([]);
@@ -228,7 +185,7 @@ const CleanupPolicies = () => {
   }, [fetchData]);
 
   const clusterName = (clusterId: string): string => {
-    if (clusterId === 'all') return 'All Clusters';
+    if (clusterId === 'all') return 'All clusters';
     return clusters.find((c) => c.id === clusterId)?.name ?? clusterId;
   };
 
@@ -308,31 +265,6 @@ const CleanupPolicies = () => {
     }
   };
 
-  /**
-   * Flip one boolean field of a policy from the table. The API does a partial
-   * update, so only the changed field is sent. The switch shows the new state
-   * only after the API accepts it; on error it keeps the old state.
-   */
-  const handleToggleField = async (policy: CleanupPolicy, field: 'enabled' | 'dry_run') => {
-    try {
-      const updated = await cleanupPolicyService.update(policy.id, { [field]: !policy[field] });
-      const value = updated?.[field] ?? !policy[field];
-      setPolicies((prev) =>
-        prev.map((p) =>
-          p.id === policy.id ? { ...p, [field]: value } : p,
-        ),
-      );
-      showSuccess(
-        field === 'enabled'
-          ? `Policy "${policy.name}" is ${value ? 'enabled' : 'disabled'}`
-          : `Dry run is ${value ? 'on' : 'off'} for policy "${policy.name}"`,
-      );
-    } catch (err) {
-      const label = field === 'enabled' ? 'Failed to toggle policy' : 'Failed to toggle dry run';
-      showError(await describeApiError(err, label));
-    }
-  };
-
   const handleDeleteClick = (policy: CleanupPolicy) => {
     setDeleteTarget(policy);
   };
@@ -389,113 +321,90 @@ const CleanupPolicies = () => {
 
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Cleanup Policies</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Cleanup Policies
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
-          Add Policy
-        </Button>
-      </Box>
+      <PageHeader
+        title="Cleanup policies"
+        description="Rules that stop or delete stacks on a schedule, so clusters do not fill up."
+        actions={
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+            New policy
+          </Button>
+        }
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {loading && <LoadingState label="Loading policies..." />}
 
       {!loading && !error && policies.length === 0 && (
-        <Alert severity="info">No cleanup policies configured. Create one to automate instance lifecycle management.</Alert>
+        <EmptyState
+          title="No cleanup policies"
+          description="A policy stops, cleans or deletes stacks on a schedule. A new policy starts as Disabled."
+          action={<Button variant="outlined" onClick={openCreateDialog}>New policy</Button>}
+        />
       )}
 
       {!loading && policies.length > 0 && (
-        <TableContainer component={Paper}>
+        <TableScrollBox label="Cleanup policies">
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Cluster</TableCell>
-                <TableCell>Action</TableCell>
-                <TableCell>Condition</TableCell>
+                <TableCell>Policy</TableCell>
+                <TableCell>Does</TableCell>
+                <TableCell>When</TableCell>
                 <TableCell>Schedule</TableCell>
-                <TableCell>Enabled</TableCell>
-                <TableCell>Dry Run</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Last Run</TableCell>
-                <TableCell align="right">Actions</TableCell>
+                <TableCell>Mode</TableCell>
+                <TableCell>Last run</TableCell>
+                <TableCell align="right">
+                  <Box component="span" sx={visuallyHidden}>Actions</Box>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {policies.map((policy) => (
-                <TableRow key={policy.id}>
-                  <TableCell>{policy.name}</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                    {policy.cluster_id === 'all' ? (
-                      <Chip label="All Clusters" size="small" variant="outlined" />
-                    ) : (
-                      clusterName(policy.cluster_id)
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Chip
-                      label={policy.action}
-                      size="small"
-                      color={actionColors[policy.action] ?? 'default'}
-                    />
-                  </TableCell>
-                  <TableCell>{formatCondition(policy.condition)}</TableCell>
-                  <TableCell>
-                    <Tooltip title={policy.schedule}>
-                      <Typography variant="body2">{describeCron(policy.schedule)}</Typography>
-                    </Tooltip>
-                  </TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={policy.enabled}
-                      onChange={() => handleToggleField(policy, 'enabled')}
-                      size="small"
-                      slotProps={{ input: { 'aria-label': `Toggle ${policy.name}` } }}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={policy.dry_run}
-                      onChange={() => handleToggleField(policy, 'dry_run')}
-                      size="small"
-                      slotProps={{ input: { 'aria-label': `Dry run ${policy.name}` } }}
-                    />
-                  </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                    {policy.last_run_at ? timeAgo(policy.last_run_at) : 'Never'}
-                  </TableCell>
-                  <TableCell align="right">
-                    <Tooltip title="Run Now">
-                      <IconButton size="small" onClick={() => handleRunClick(policy)} aria-label={`Run ${policy.name}`}>
-                        <PlayArrowIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Edit">
-                      <IconButton size="small" onClick={() => openEditDialog(policy)} aria-label={`Edit ${policy.name}`}>
-                        <EditIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton size="small" onClick={() => handleDeleteClick(policy)} aria-label={`Delete ${policy.name}`}>
-                        <DeleteIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {policies.map((policy) => {
+                const mode = policyMode(policy);
+                return (
+                  <TableRow key={policy.id} hover>
+                    <TableCell sx={{ verticalAlign: 'top' }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{policy.name}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {clusterName(policy.cluster_id)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ verticalAlign: 'top' }}>{ACTION_WORDS[policy.action] ?? policy.action}</TableCell>
+                    <TableCell sx={{ verticalAlign: 'top' }}>{describeCondition(policy.condition)}</TableCell>
+                    <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                      <Tooltip title={`${policy.schedule} (UTC)`} describeChild>
+                        <span>{describeCron(policy.schedule)}</span>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell sx={{ verticalAlign: 'top' }}>
+                      <Chip label={mode} size="small" {...toneChipProps(MODE_TONE[mode])} />
+                    </TableCell>
+                    <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                      {policy.last_run_at ? (
+                        <time dateTime={policy.last_run_at}>
+                          {new Date(policy.last_run_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                        </time>
+                      ) : 'Never'}
+                    </TableCell>
+                    <TableCell align="right" sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                      <RowAction label="Run" rowName={policy.name} onClick={() => handleRunClick(policy)} />
+                      <RowAction label="Edit" rowName={policy.name} onClick={() => openEditDialog(policy)} />
+                      <RowAction label="Delete" rowName={policy.name} destructive onClick={() => handleDeleteClick(policy)} />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
-        </TableContainer>
+        </TableScrollBox>
       )}
 
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingId ? 'Edit Policy' : 'Create Cleanup Policy'}</DialogTitle>
+      <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="sm" fullWidth aria-labelledby="policy-dialog-title">
+        <DialogTitle id="policy-dialog-title">
+          {editingId ? `Edit ${policies.find((p) => p.id === editingId)?.name ?? ''}` : 'New policy'}
+        </DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
@@ -518,7 +427,7 @@ const CleanupPolicies = () => {
                 label="Cluster"
                 onChange={(e: SelectChangeEvent) => setForm({ ...form, cluster_id: e.target.value })}
               >
-                <MenuItem value="all">All Clusters</MenuItem>
+                <MenuItem value="all">All clusters</MenuItem>
                 {clusters.map((c) => (
                   <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
                 ))}
@@ -635,7 +544,7 @@ const CleanupPolicies = () => {
             </Alert>
 
             <Typography variant="body2" color="text.secondary">
-              Preview: <strong>{formatCondition(buildConditionString(form))}</strong>
+              Preview: <strong>{describeCondition(buildConditionString(form))}</strong>
             </Typography>
 
             <TextField
@@ -649,29 +558,29 @@ const CleanupPolicies = () => {
               helperText={formTouched.schedule === true && !form.schedule.trim() ? 'Schedule is required' : `${describeCron(form.schedule)} — Format: minute hour day month weekday`}
             />
 
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.enabled}
-                    onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                  />
-                }
-                label="Enabled"
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.dry_run}
-                    onChange={(e) => setForm({ ...form, dry_run: e.target.checked })}
-                  />
-                }
-                label="Dry Run"
-              />
-            </Box>
+            <FormControl fullWidth>
+              <InputLabel id="mode-label">Mode</InputLabel>
+              <Select
+                labelId="mode-label"
+                value={policyMode(form)}
+                label="Mode"
+                onChange={(e: SelectChangeEvent) => {
+                  const mode = e.target.value as PolicyMode;
+                  // Disabled keeps dry_run, so the mode before it comes back on a later enable.
+                  setForm(mode === 'Disabled' ? { ...form, enabled: false } : { ...form, enabled: true, dry_run: mode === 'Dry run' });
+                }}
+              >
+                <MenuItem value="Live">Live</MenuItem>
+                <MenuItem value="Dry run">Dry run</MenuItem>
+                <MenuItem value="Disabled">Disabled</MenuItem>
+              </Select>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mx: 1.75 }}>
+                {MODE_HELP[policyMode(form)]}
+              </Typography>
+            </FormControl>
             {!editingId && (
               <Typography variant="body2" color="text.secondary" data-testid="policy-enabled-hint">
-                A new policy is disabled. Run it with Dry Run first to see which instances match. Then enable it.
+                A new policy starts as Disabled. Use Run to see which stacks match. Then set the mode.
               </Typography>
             )}
           </Box>

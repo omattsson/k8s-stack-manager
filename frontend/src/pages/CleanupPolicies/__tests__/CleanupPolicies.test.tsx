@@ -86,7 +86,7 @@ describe('CleanupPolicies Page', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Cleanup Policies' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Cleanup policies' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 
@@ -104,12 +104,14 @@ describe('CleanupPolicies Page', () => {
     });
 
     expect(screen.getByText('TTL Enforcer')).toBeInTheDocument();
-    expect(screen.getByText('All Clusters')).toBeInTheDocument();
+    expect(screen.getByText('All clusters')).toBeInTheDocument();
     expect(screen.getByText('production')).toBeInTheDocument();
-    expect(screen.getByText('Idle > 7 days')).toBeInTheDocument();
-    expect(screen.getByText('TTL expired')).toBeInTheDocument();
-    expect(screen.getByText('stop')).toBeInTheDocument();
-    expect(screen.getByText('clean')).toBeInTheDocument();
+    expect(screen.getByText('Idle for 7 days')).toBeInTheDocument();
+    expect(screen.getByText('Expired')).toBeInTheDocument();
+    expect(screen.getByText('Stops')).toBeInTheDocument();
+    expect(screen.getByText('Cleans namespace')).toBeInTheDocument();
+    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.getByText('Never')).toBeInTheDocument();
   });
 
@@ -129,9 +131,9 @@ describe('CleanupPolicies Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add policy/i }));
+    await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
 
-    expect(screen.getByText('Create Cleanup Policy')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'New policy' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toBeInTheDocument();
   });
 
@@ -156,11 +158,14 @@ describe('CleanupPolicies Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add policy/i }));
-    expect(screen.getByText('Create Cleanup Policy')).toBeInTheDocument();
-    // A new policy is disabled by default, with a hint
-    expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
-    expect(screen.getByTestId('policy-enabled-hint')).toHaveTextContent(/new policy is disabled/i);
+    await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
+    expect(screen.getByRole('dialog', { name: 'New policy' })).toBeInTheDocument();
+    // A new policy starts as Disabled, with a hint
+    expect(screen.getByRole('combobox', { name: 'Mode' })).toHaveTextContent('Disabled');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('policy-enabled-hint')).toHaveTextContent(
+      'A new policy starts as Disabled. Use Run to see which stacks match. Then set the mode.',
+    );
 
     // Fill in name
     const nameInput = screen.getByLabelText(/^Name/);
@@ -196,7 +201,7 @@ describe('CleanupPolicies Page', () => {
 
     await user.click(screen.getByRole('button', { name: /edit idle cleanup/i }));
 
-    expect(screen.getByText('Edit Policy')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Idle Cleanup' })).toBeInTheDocument();
     expect(screen.getByDisplayValue('Idle Cleanup')).toBeInTheDocument();
     expect(screen.getByDisplayValue('0 2 * * *')).toBeInTheDocument();
   });
@@ -234,39 +239,6 @@ describe('CleanupPolicies Page', () => {
     });
   });
 
-  it('toggles policy enabled state', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ...mockPolicies[0], enabled: false,
-    });
-
-    render(
-      <MemoryRouter>
-        <NotificationProvider>
-          <CleanupPolicies />
-        </NotificationProvider>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
-    });
-
-    // MUI Switch's input exposes role="switch" (overrides the implicit
-    // checkbox role of <input type="checkbox">). Wait for the row's
-    // switch to render before clicking.
-    const switches = await screen.findAllByRole('switch');
-    const idleSwitch = switches[0];
-    expect(idleSwitch).toBeDefined();
-    await user.click(idleSwitch);
-
-    await waitFor(() => {
-      expect(cleanupPolicyService.update).toHaveBeenCalledWith('p1', expect.objectContaining({
-        enabled: false,
-      }));
-    });
-  });
-
   const renderPage = () =>
     render(
       <MemoryRouter>
@@ -276,59 +248,118 @@ describe('CleanupPolicies Page', () => {
       </MemoryRouter>,
     );
 
-  it('sends only the enabled field and shows the new state', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ...mockPolicies[0], enabled: false,
+  describe('design A (#838)', () => {
+    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
+    it('shows the page header without a breadcrumb', async () => {
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      expect(screen.getByRole('heading', { level: 1, name: 'Cleanup policies' })).toBeInTheDocument();
+      expect(screen.getByText('Rules that stop or delete stacks on a schedule, so clusters do not fill up.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'New policy' })).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull();
     });
-    renderPage();
 
-    const toggle = await screen.findByRole('switch', { name: 'Toggle Idle Cleanup' });
-    expect(toggle).toBeChecked();
-    await user.click(toggle);
-
-    await waitFor(() => {
-      expect(cleanupPolicyService.update).toHaveBeenCalledWith('p1', { enabled: false });
+    it('shows the columns in a labelled region, with no switches', async () => {
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      const region = screen.getByRole('region', { name: 'Cleanup policies' });
+      expect(within(region).getAllByRole('columnheader').map((h) => h.textContent))
+        .toEqual(['Policy', 'Does', 'When', 'Schedule', 'Mode', 'Last run', 'Actions']);
+      expect(within(region).queryByRole('switch')).toBeNull();
+      expect(within(region).queryByRole('checkbox')).toBeNull();
     });
-    await waitFor(() => {
-      expect(screen.getByRole('switch', { name: 'Toggle Idle Cleanup' })).not.toBeChecked();
+
+    it('shows the cluster under the name and the mode as a chip', async () => {
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      expect(within(rowOf('Idle Cleanup')).getByText('All clusters')).toBeInTheDocument();
+      expect(within(rowOf('TTL Enforcer')).getByText('production')).toBeInTheDocument();
+      expect(within(rowOf('Idle Cleanup')).getByText('Live').closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
+      expect(within(rowOf('TTL Enforcer')).getByText('Disabled').closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
     });
-    expect(await screen.findByText('Policy "Idle Cleanup" is disabled')).toBeInTheDocument();
-  });
 
-  it('keeps the old state and shows the API error when the toggle fails', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockRejectedValue({
-      response: { status: 400, data: { error: 'name is required' } },
+    it('shows Dry run for an enabled policy in dry-run mode', async () => {
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockPolicies[1], enabled: true }]);
+      renderPage();
+      await screen.findByText('TTL Enforcer');
+      expect(within(rowOf('TTL Enforcer')).getByText('Dry run').closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
     });
-    renderPage();
 
-    const toggle = await screen.findByRole('switch', { name: 'Toggle Idle Cleanup' });
-    await user.click(toggle);
-
-    expect(await screen.findByText(/Failed to toggle policy \(HTTP 400: name is required\)/)).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Toggle Idle Cleanup' })).toBeChecked();
-  });
-
-  it('toggles dry run from the table with an accessible switch', async () => {
-    const user = userEvent.setup();
-    (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ...mockPolicies[1], dry_run: false,
+    it('shows the last run as a time', async () => {
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      const time = rowOf('Idle Cleanup').querySelector('time');
+      expect(time).toHaveAttribute('dateTime', '2026-03-20T02:00:00Z');
+      expect(time).toHaveTextContent(
+        new Date('2026-03-20T02:00:00Z').toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
+      );
     });
-    renderPage();
 
-    const dryRun = await screen.findByRole('switch', { name: 'Dry run TTL Enforcer' });
-    expect(dryRun).toBeChecked();
-    expect(dryRun).toBeEnabled();
-    await user.click(dryRun);
+    it('shows the cron text and UTC in the schedule tooltip', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      await user.hover(screen.getByText('Daily 02:00'));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('0 2 * * * (UTC)');
+    });
 
-    await waitFor(() => {
-      expect(cleanupPolicyService.update).toHaveBeenCalledWith('p2', { dry_run: false });
+    it('has text row actions', async () => {
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      expect(screen.getByRole('button', { name: 'Run Idle Cleanup' })).toHaveTextContent('Run');
+      expect(screen.getByRole('button', { name: 'Edit Idle Cleanup' })).toHaveTextContent('Edit');
+      expect(screen.getByRole('button', { name: 'Delete Idle Cleanup' })).toHaveTextContent('Delete');
     });
-    await waitFor(() => {
-      expect(screen.getByRole('switch', { name: 'Dry run TTL Enforcer' })).not.toBeChecked();
+
+    it('names the empty state and offers New policy', async () => {
+      const user = userEvent.setup();
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      renderPage();
+      expect(await screen.findByRole('heading', { level: 2, name: 'No cleanup policies' })).toBeInTheDocument();
+      const buttons = screen.getAllByRole('button', { name: 'New policy' });
+      expect(buttons).toHaveLength(2);
+      await user.click(buttons[1]);
+      expect(await screen.findByRole('dialog', { name: 'New policy' })).toBeInTheDocument();
     });
-    expect(await screen.findByText('Dry run is off for policy "TTL Enforcer"')).toBeInTheDocument();
+
+    it.each([
+      ['p1', 'Idle Cleanup', 'Dry run', { enabled: true, dry_run: true }],
+      ['p2', 'TTL Enforcer', 'Live', { enabled: true, dry_run: false }],
+      ['p1', 'Idle Cleanup', 'Disabled', { enabled: false, dry_run: false }],
+      ['p2', 'TTL Enforcer', 'Disabled', { enabled: false, dry_run: true }],
+    ] as const)('saves %s with Mode %s', async (id, name, mode, fields) => {
+      const user = userEvent.setup();
+      (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderPage();
+      await screen.findByText(name);
+      await user.click(screen.getByRole('button', { name: `Edit ${name}` }));
+      const dialog = await screen.findByRole('dialog', { name: `Edit ${name}` });
+      await user.click(within(dialog).getByRole('combobox', { name: 'Mode' }));
+      await user.click(screen.getByRole('option', { name: mode }));
+      await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+      await waitFor(() => {
+        expect(cleanupPolicyService.update).toHaveBeenCalledWith(id, expect.objectContaining(fields));
+      });
+    });
+
+    it('keeps the row mounted on refresh and focuses Edit after a save', async () => {
+      const user = userEvent.setup();
+      (cleanupPolicyService.update as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      renderPage();
+      await screen.findByText('Idle Cleanup');
+      const before = rowOf('Idle Cleanup');
+      await user.click(screen.getByRole('button', { name: 'Edit Idle Cleanup' }));
+      const dialog = await screen.findByRole('dialog');
+      let release: (v: typeof mockPolicies) => void = () => {};
+      (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((r) => { release = r; }));
+      await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+      await waitFor(() => expect(cleanupPolicyService.list).toHaveBeenCalledTimes(2));
+      expect(before).toBeInTheDocument();
+      release(mockPolicies);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Idle Cleanup' })).toHaveFocus());
+      expect(rowOf('Idle Cleanup')).toBe(before);
+    });
   });
 
   it('shows delete confirmation and deletes policy', async () => {
@@ -353,7 +384,7 @@ describe('CleanupPolicies Page', () => {
     await waitFor(() => {
       expect(screen.getByText(/delete policy/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/idle cleanup/i, { selector: 'p strong, p' })).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText(/idle cleanup/i, { selector: 'p strong, p' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
 
@@ -489,7 +520,7 @@ describe('CleanupPolicies Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByText(/no cleanup policies/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No cleanup policies' })).toBeInTheDocument();
   });
 
   it('displays cron schedule description', async () => {
@@ -505,10 +536,9 @@ describe('CleanupPolicies Page', () => {
       expect(screen.getByText('Idle Cleanup')).toBeInTheDocument();
     });
 
-    // describeCron('0 2 * * *') → 'Daily at 2:00' rendered in Typography with cron in tooltip
-    expect(screen.getByText('Daily at 2:00')).toBeInTheDocument();
-    // describeCron('*/30 * * * *') → 'Daily at *:*/30' (dom/mon/dow all *)
-    expect(screen.getByText('Daily at *:*/30')).toBeInTheDocument();
+    expect(screen.getByText('Daily 02:00')).toBeInTheDocument();
+    // No words for every 30 minutes: the cron text shows as written.
+    expect(screen.getByText('*/30 * * * *')).toBeInTheDocument();
   });
 
   it('shows stopped condition display', async () => {
@@ -528,7 +558,7 @@ describe('CleanupPolicies Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Stopped, created more than 14 days ago')).toBeInTheDocument();
+      expect(screen.getByText('Status is stopped and created more than 14 days ago')).toBeInTheDocument();
     });
   });
 
@@ -548,13 +578,13 @@ describe('CleanupPolicies Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add policy/i }));
-    expect(screen.getByText('Create Cleanup Policy')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
+    expect(screen.getByRole('dialog', { name: 'New policy' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /cancel/i }));
 
     await waitFor(() => {
-      expect(screen.queryByText('Create Cleanup Policy')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 
@@ -574,7 +604,7 @@ describe('CleanupPolicies Page', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /add policy/i }));
+    await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
 
     // Try to create without name
     await user.click(screen.getByRole('button', { name: /^create$/i }));
@@ -595,7 +625,7 @@ describe('CleanupPolicies Page', () => {
       );
 
     it.each([
-      ['stopped_days:3', 'Stopped > 3 days'],
+      ['stopped_days:3', 'Stopped for 3 days'],
       ['age_days:30', 'Created more than 30 days ago'],
     ])('shows %s as "%s"', async (condition, label) => {
       (cleanupPolicyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockPolicies[0], condition }]);
@@ -612,7 +642,7 @@ describe('CleanupPolicies Page', () => {
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /add policy/i }));
+      await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
       const dialog = screen.getByRole('dialog');
       // Help lists stopped_days with an example and explains age_days.
       expect(within(dialog).getByText('stopped_days:3')).toBeInTheDocument();
@@ -622,7 +652,7 @@ describe('CleanupPolicies Page', () => {
       await user.type(within(dialog).getByLabelText(/^Name/), 'Clean stopped');
       await user.click(within(dialog).getByRole('combobox', { name: 'Condition' }));
       await user.click(screen.getByRole('option', { name: 'Stopped for X days' }));
-      expect(within(dialog).getByText('Stopped > 3 days')).toBeInTheDocument();
+      expect(within(dialog).getByText('Stopped for 3 days')).toBeInTheDocument();
 
       await user.click(within(dialog).getByRole('button', { name: /^create$/i }));
       await waitFor(() => {
@@ -639,7 +669,7 @@ describe('CleanupPolicies Page', () => {
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /add policy/i }));
+      await user.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
       const dialog = screen.getByRole('dialog');
       await user.type(within(dialog).getByLabelText(/^Name/), 'Old stacks');
       await user.click(within(dialog).getByRole('combobox', { name: 'Condition' }));
