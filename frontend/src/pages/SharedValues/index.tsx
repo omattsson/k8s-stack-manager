@@ -18,7 +18,8 @@ import {
   DialogContent,
   DialogActions,
   TextField,
-  Tooltip,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -30,7 +31,9 @@ import TableScrollBox from '../../components/TableScrollBox';
 import RowAction from '../../components/RowAction';
 import EmptyState from '../../components/EmptyState';
 import Note from '../../components/Note';
-import { visuallyHidden } from '../../utils/visuallyHidden';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { revealOnFocus, scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
+import { FONT_FAMILY_MONO } from '../../theme/typography';
 import { useNotification } from '../../context/NotificationContext';
 
 interface FormState {
@@ -45,6 +48,45 @@ const emptyForm: FormState = {
   description: '',
   priority: '0',
   values: '',
+};
+
+const PREVIEW_LINES = 5;
+
+const ValuesCell = ({ sv }: { sv: SharedValues }) => {
+  const [open, setOpen] = useState(false);
+  const lines = sv.values.trimEnd().split('\n');
+  if (!sv.values.trim()) return <Typography variant="body2" color="text.secondary">None</Typography>;
+  const long = lines.length > PREVIEW_LINES;
+  const id = `values-${sv.id}`;
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}>
+      <Box
+        component="pre"
+        id={id}
+        tabIndex={0}
+        role="region"
+        aria-label={`Values of ${sv.name}`}
+        sx={{
+          m: 0, p: 1, maxWidth: 480, overflowX: 'auto', borderRadius: 1, border: 1, borderColor: 'divider',
+          bgcolor: (t) => t.palette.tokens.codeBg, fontFamily: FONT_FAMILY_MONO, fontSize: 12, ...scrollBoxFocusSx,
+        }}
+      >
+        {long && !open ? lines.slice(0, PREVIEW_LINES).join('\n') : sv.values.trimEnd()}
+      </Box>
+      {long && (
+        <Button
+          size="small"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={`${open ? 'Show less' : 'Show all'} ${sv.name}`}
+          onFocus={revealOnFocus}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Show less' : 'Show all'}
+        </Button>
+      )}
+    </Box>
+  );
 };
 
 const SharedValuesPage = () => {
@@ -64,12 +106,16 @@ const SharedValuesPage = () => {
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<SharedValues | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const { showSuccess, showError } = useNotification();
 
   // Rows stay mounted on a refresh, so focus can move to a row after an action.
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
+  // After a delete the row is gone, so focus goes to Add shared values.
+  const [focusAdd, setFocusAdd] = useState(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
 
   // Fetch clusters on mount
   useEffect(() => {
@@ -116,6 +162,12 @@ const SharedValuesPage = () => {
     rowRefs.current[focusEditId]?.querySelector<HTMLElement>('button[aria-label^="Edit "]')?.focus();
     setFocusEditId(null);
   }, [sharedValues, focusEditId]);
+
+  useEffect(() => {
+    if (!focusAdd) return;
+    addButtonRef.current?.focus();
+    setFocusAdd(false);
+  }, [sharedValues, focusAdd]);
 
   const handleClusterChange = (event: SelectChangeEvent<string>) => {
     setSelectedCluster(event.target.value);
@@ -192,22 +244,16 @@ const SharedValuesPage = () => {
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
+    const target = deleteTarget;
+    setDeleteTarget(null);
     try {
-      await sharedValuesService.delete(selectedCluster, deleteTarget.id);
+      await sharedValuesService.delete(selectedCluster, target.id);
       showSuccess('Shared values deleted');
-      setDeleteTarget(null);
       await fetchSharedValues(true);
+      setFocusAdd(true);
     } catch {
       showError('Failed to delete shared values');
-    } finally {
-      setDeleting(false);
     }
-  };
-
-  const truncateYaml = (yaml: string, maxLen = 80): string => {
-    if (yaml.length <= maxLen) return yaml;
-    return yaml.substring(0, maxLen) + '…';
   };
 
   const clusterName = clusters.find((c) => c.id === selectedCluster)?.name ?? '';
@@ -238,6 +284,7 @@ const SharedValuesPage = () => {
               </FormControl>
             )}
             <Button
+              ref={addButtonRef}
               variant="contained"
               startIcon={<AddIcon />}
               onClick={openCreateDialog}
@@ -296,14 +343,7 @@ const SharedValuesPage = () => {
                     )}
                   </TableCell>
                   <TableCell sx={{ verticalAlign: 'top' }}>
-                    <Tooltip title={sv.values} placement="top-start">
-                      <Typography
-                        variant="body2"
-                        sx={{ fontFamily: 'monospace', whiteSpace: 'pre', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}
-                      >
-                        {truncateYaml(sv.values)}
-                      </Typography>
-                    </Tooltip>
+                    <ValuesCell sv={sv} />
                   </TableCell>
                   <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>{new Date(sv.updated_at).toLocaleDateString()}</TableCell>
                   <TableCell align="right" sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
@@ -320,8 +360,17 @@ const SharedValuesPage = () => {
       )}
 
       {/* Create / Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={handleDialogClose} maxWidth="md" fullWidth>
-        <DialogTitle>{editingId ? 'Edit Shared Values' : 'Add Shared Values'}</DialogTitle>
+      <Dialog
+        open={dialogOpen}
+        onClose={handleDialogClose}
+        maxWidth="md"
+        fullWidth
+        fullScreen={phone}
+        aria-labelledby="shared-values-dialog-title"
+      >
+        <DialogTitle id="shared-values-dialog-title">
+          {editingId ? `Edit ${sharedValues.find((v) => v.id === editingId)?.name ?? ''}` : 'Add shared values'}
+        </DialogTitle>
         <DialogContent>
           {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
           <TextField
@@ -352,7 +401,7 @@ const SharedValuesPage = () => {
             onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))}
             fullWidth
             margin="normal"
-            helperText="Lower number = applied first (base), higher = overrides"
+            helperText="Lower priority applies first. A higher priority overrides it."
           />
           <TextField
             label="Values (YAML)"
@@ -373,21 +422,14 @@ const SharedValuesPage = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <DialogTitle>Delete Shared Values</DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete &quot;{deleteTarget?.name}&quot;? This action cannot be undone.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} color="error" variant="contained" disabled={deleting}>
-            {deleting ? 'Deleting…' : 'Delete'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete shared values"
+        message={<>Delete <strong>{deleteTarget?.name}</strong>? Stacks on {clusterName} no longer get these values at their next deploy.</>}
+        confirmText="Delete"
+        onConfirm={handleDeleteConfirm}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
     </Box>
   );

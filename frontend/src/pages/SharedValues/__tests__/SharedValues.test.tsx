@@ -249,7 +249,7 @@ describe('SharedValues Page', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /delete base config/i }));
-    expect(screen.getByText(/are you sure you want to delete/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Delete shared values' })).toHaveTextContent('Delete Base Config? Stacks on production no longer get these values at their next deploy.');
 
     // Re-mock for post-delete refresh
     (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
@@ -442,6 +442,96 @@ describe('SharedValues Page', () => {
       release(mockSharedValues);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Base Config' })).toHaveFocus());
       expect(rowOf('Base Config')).toBe(before);
+    });
+  });
+  describe('design A values and dialogs (#837)', () => {
+    const long = {
+      ...mockSharedValues[1], id: 'sv3', name: 'Long', priority: 20,
+      values: ['l1: 1', 'l2: 2', 'l3: 3', 'l4: 4', 'l5: 5', 'l6: 6', 'l7: 7', 'l8: 8'].join('\n'),
+    };
+    const empty = { ...mockSharedValues[1], id: 'sv4', name: 'Empty', priority: 30, values: '' };
+    const renderPage = async (list = [...mockSharedValues, long, empty]) => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockClusters);
+      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue(list);
+      render(
+        <MemoryRouter>
+          <NotificationProvider>
+            <SharedValuesPage />
+          </NotificationProvider>
+        </MemoryRouter>,
+      );
+      await screen.findByText(list[0].name);
+    };
+
+    it('shows the values inline in a focusable region, without a tooltip', async () => {
+      const user = userEvent.setup();
+      await renderPage();
+      const region = screen.getByRole('region', { name: 'Values of Base Config' });
+      expect(region).toHaveTextContent('global:\n  env: production', { normalizeWhitespace: false });
+      expect(region).toHaveAttribute('tabindex', '0');
+      await user.hover(region);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Show all Base Config' })).toBeNull();
+    });
+
+    it('shows the first 5 lines of long values and a Show all toggle', async () => {
+      const user = userEvent.setup();
+      await renderPage();
+      const region = screen.getByRole('region', { name: 'Values of Long' });
+      expect(region).toHaveTextContent('l5: 5');
+      expect(region).not.toHaveTextContent('l6: 6');
+      const toggle = screen.getByRole('button', { name: 'Show all Long' });
+      expect(toggle).toHaveTextContent('Show all');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveAttribute('aria-controls', region.id);
+      await user.click(toggle);
+      expect(region).toHaveTextContent('l8: 8');
+      const less = screen.getByRole('button', { name: 'Show less Long' });
+      expect(less).toHaveAttribute('aria-expanded', 'true');
+      expect(less).toHaveTextContent('Show less');
+    });
+
+    it('shows None for empty values', async () => {
+      await renderPage();
+      const row = screen.getByText('Empty').closest('tr') as HTMLElement;
+      expect(within(row).getByText('None')).toBeInTheDocument();
+      expect(within(row).queryByRole('region')).toBeNull();
+    });
+
+    it('titles the add and edit dialogs', async () => {
+      const user = userEvent.setup();
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Add shared values' }));
+      expect(await screen.findByRole('dialog', { name: 'Add shared values' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(screen.getByRole('button', { name: 'Edit Base Config' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Base Config' });
+      expect(within(dialog).getByText('Lower priority applies first. A higher priority overrides it.')).toBeInTheDocument();
+    });
+
+    it('deletes after the confirm and focuses Add shared values', async () => {
+      const user = userEvent.setup();
+      (sharedValuesService.delete as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Delete Base Config' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete shared values' });
+      (sharedValuesService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockSharedValues[1]]);
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(sharedValuesService.delete).toHaveBeenCalledWith('c1', 'sv1'));
+      await waitFor(() => expect(screen.queryByText('Base Config')).toBeNull());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add shared values' })).toHaveFocus());
+    });
+
+    it('keeps the row when the delete fails', async () => {
+      const user = userEvent.setup();
+      (sharedValuesService.delete as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('x'));
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'Delete Base Config' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Delete shared values' });
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Failed to delete shared values')).toBeInTheDocument();
+      expect(screen.getByText('Base Config')).toBeInTheDocument();
     });
   });
 });
