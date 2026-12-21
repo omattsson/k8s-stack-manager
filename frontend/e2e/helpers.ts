@@ -17,6 +17,18 @@ export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
 /** Repository root (docker compose runs there). This file is frontend/e2e/helpers.ts. */
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** The username line of a user's row on Admin > Users. */
+export const userCell = (page: Page, username: string): Locator => {
+  const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.getByTestId('user-username').filter({ hasText: new RegExp(`^${escaped}$`) });
+};
+
+/** Search for the user on Admin > Users, so the row is on the first page of the pager. */
+export async function showUser(page: Page, username: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'Search username or name' }).fill(username);
+  await expect(userCell(page, username)).toBeVisible({ timeout: 10_000 });
+}
+
 /** Values that go into SQL: lowercase letters, digits and dashes only (uniqueName output). */
 const SAFE_SQL_VALUE = /^[a-z0-9-]{1,100}$/;
 /** Database name and user: passed as separate arguments, never into SQL text. */

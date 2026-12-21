@@ -671,9 +671,9 @@ const AdminUsers = () => {
               fullWidth
               size="small"
             >
-              <MenuItem value="user">user</MenuItem>
-              <MenuItem value="devops">devops</MenuItem>
-              <MenuItem value="admin">admin</MenuItem>
+              {ROLE_OPTIONS.map((role) => (
+                <MenuItem key={role} value={role}>{ROLE_LABEL[role]}</MenuItem>
+              ))}
             </TextField>
           </Box>
         </DialogContent>
@@ -734,7 +734,7 @@ const AdminUsers = () => {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle>Generate API Key</DialogTitle>
+        <DialogTitle>Generate API key</DialogTitle>
         <DialogContent>
           {generateKeyError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{generateKeyError}</Alert>}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
@@ -880,12 +880,12 @@ const AdminUsers = () => {
             size="small"
           >
             {ROLE_OPTIONS.map((role) => (
-              <MenuItem key={role} value={role}>{role}</MenuItem>
+              <MenuItem key={role} value={role}>{ROLE_LABEL[role]}</MenuItem>
             ))}
           </TextField>
           {editRoleTarget && editRoleValue !== editRoleTarget.role && (
             <Alert severity="warning" sx={{ mt: 2 }}>
-              The role changes from <strong>{editRoleTarget.role}</strong> to <strong>{editRoleValue}</strong>.
+              The role changes from <strong>{ROLE_LABEL[editRoleTarget.role] ?? editRoleTarget.role}</strong> to <strong>{ROLE_LABEL[editRoleValue]}</strong>.
               The user is signed out and must sign in again. API keys of the user keep working and get the new role.
             </Alert>
           )}

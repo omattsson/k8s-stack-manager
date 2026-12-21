@@ -491,7 +491,9 @@ describe('AdminUsers Page', () => {
       expect(submit).toBeDisabled(); // unchanged role
 
       await user.click(screen.getByRole('combobox', { name: /role/i }));
-      await user.click(screen.getByRole('option', { name: 'admin' }));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['User', 'Devops', 'Admin']);
+      await user.click(screen.getByRole('option', { name: 'Admin' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('The role changes from Devops to Admin.');
       expect(screen.getByText(/must sign in again/i)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Change Role' }));
 
@@ -514,7 +516,7 @@ describe('AdminUsers Page', () => {
 
       await user.click(screen.getByRole('button', { name: 'Change role alice' }));
       await user.click(screen.getByRole('combobox', { name: /role/i }));
-      await user.click(screen.getByRole('option', { name: 'user' }));
+      await user.click(screen.getByRole('option', { name: 'User' }));
       await user.click(screen.getByRole('button', { name: 'Change Role' }));
 
       expect(await screen.findByText('Cannot remove the admin role from the last enabled admin')).toBeInTheDocument();
@@ -541,6 +543,24 @@ describe('AdminUsers Page', () => {
       await user.click(screen.getByRole('button', { name: 'New local user' }));
       const dialog = await screen.findByRole('dialog', { name: 'New local user' });
       expect(within(dialog).getByRole('textbox', { name: /username/i })).toBeInTheDocument();
+    });
+
+    it('shows the roles as words in the New local user dialog', async () => {
+      const user = userEvent.setup();
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'New local user' }));
+      const dialog = await screen.findByRole('dialog', { name: 'New local user' });
+      await user.click(within(dialog).getByRole('combobox', { name: /role/i }));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['User', 'Devops', 'Admin']);
+    });
+
+    it('names the key dialog Generate API key, like its button', async () => {
+      const user = userEvent.setup();
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      await renderPage();
+      await user.click(screen.getByRole('button', { name: 'API keys alice' }));
+      await user.click(await screen.findByRole('button', { name: 'Generate API key' }));
+      expect(await screen.findByRole('dialog', { name: 'Generate API key' })).toBeInTheDocument();
     });
 
     it('creates a user through the dialog', async () => {
@@ -728,6 +748,26 @@ describe('AdminUsers Page', () => {
       await renderWith([]);
       expect(screen.getByText('No users found.')).toBeInTheDocument();
       expect(screen.queryByText(/ to .* of /)).not.toBeInTheDocument();
+    });
+
+    it('goes back a page when a delete empties the last page', async () => {
+      const user = userEvent.setup();
+      const many = Array.from({ length: 26 }, (_, i) => makeUser(i + 1));
+      (userService.list as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(many)
+        .mockResolvedValue(many.slice(0, 25));
+      (userService.delete as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      render(
+        <MemoryRouter>
+          <AdminUsers />
+        </MemoryRouter>
+      );
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      expect(usernamesShown()).toEqual(['user26']);
+      await user.click(screen.getByRole('button', { name: 'Delete user26' }));
+      await user.click(screen.getByRole('button', { name: /^delete$/i }));
+      expect(await screen.findByText('1 to 25 of 25')).toBeInTheDocument();
+      expect(usernamesShown()).toHaveLength(25);
     });
 
     it('sorts by username and shows 25 rows per page', async () => {

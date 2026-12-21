@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
-import { apiLogin, loginAsAdmin, uniqueName, API_BASE } from './helpers';
+import { test, expect } from '@playwright/test';
+import { apiLogin, loginAsAdmin, showUser, uniqueName, userCell, API_BASE } from './helpers';
 
 /**
  * Helper: create a user via API and return their ID.
@@ -30,16 +30,6 @@ async function apiDeleteUser(
   await request.delete(`${API_BASE}/api/v1/users/${id}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-}
-
-/** The username line of a user's row. */
-const userCell = (page: Page, username: string) =>
-  page.getByTestId('user-username').filter({ hasText: new RegExp(`^${username}$`) });
-
-/** Search for the user, so the row is on the first page of the pager. */
-async function showUser(page: Page, username: string): Promise<void> {
-  await page.getByRole('textbox', { name: 'Search username or name' }).fill(username);
-  await expect(userCell(page, username)).toBeVisible({ timeout: 10_000 });
 }
 
 test.describe('Admin User Management', () => {
@@ -81,7 +71,7 @@ test.describe('Admin User Management', () => {
 
     // Select role
     await dialog.getByLabel('Role').click();
-    await page.getByRole('option', { name: 'user' }).click();
+    await page.getByRole('option', { name: 'User', exact: true }).click();
 
     await dialog.getByRole('button', { name: 'Create' }).click();
 
@@ -112,7 +102,7 @@ test.describe('Admin User Management', () => {
 
     // Select devops role
     await dialog.getByLabel('Role').click();
-    await page.getByRole('option', { name: 'devops' }).click();
+    await page.getByRole('option', { name: 'Devops', exact: true }).click();
 
     await dialog.getByRole('button', { name: 'Create' }).click();
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
@@ -206,7 +196,7 @@ test.describe('Admin User Management', () => {
     await apiDeleteUser(request, token, userId);
   });
 
-  test('reset password button is visible for local users', async ({ page, request }) => {
+  test('reset password shows on other local users, not on the own row', async ({ page, request }) => {
     // Create a local user and verify button exists
     const token = await apiLogin(request);
     const localUser = uniqueName('local');
