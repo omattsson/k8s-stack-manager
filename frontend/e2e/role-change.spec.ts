@@ -218,11 +218,13 @@ test.describe('User role change (#585)', () => {
     try {
       await loginAsAdmin(page);
       await page.goto('/admin/users');
-      await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible({ timeout: 10_000 });
 
-      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: target.username, exact: true }) });
-      await expect(row.getByText('user', { exact: true })).toBeVisible({ timeout: 10_000 });
-      await row.getByRole('button', { name: `Edit role of ${target.username}` }).click();
+      const search = page.getByRole('textbox', { name: 'Search username or name' });
+      await search.fill(target.username);
+      const row = page.getByRole('row').filter({ has: page.getByTestId('user-username').filter({ hasText: new RegExp(`^${target.username}$`) }) });
+      await expect(row.getByText('User', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await row.getByRole('button', { name: `Change role ${target.username}` }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Edit Role' });
       await expect(dialog).toBeVisible();
@@ -248,11 +250,12 @@ test.describe('User role change (#585)', () => {
         message: 'Role changed',
       });
       await expect(dialog).toBeHidden();
-      await expect(row.getByText('devops', { exact: true })).toBeVisible();
+      await expect(row.getByText('Devops', { exact: true })).toBeVisible();
 
       // Stored: the role survives a reload and the API agrees.
       await page.reload();
-      await expect(row.getByText('devops', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await search.fill(target.username);
+      await expect(row.getByText('Devops', { exact: true })).toBeVisible({ timeout: 10_000 });
       expect((await findUser(request, adminToken, target.id)).role).toBe('devops');
 
       // Audit: one change_role entry by admin with the old and the new role.
@@ -394,9 +397,10 @@ test.describe('User role change (#585)', () => {
       // The page shows the role read-only.
       await loginAsAdmin(page);
       await page.goto('/admin/users');
-      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: target.username, exact: true }) });
-      await expect(row.getByText('managed by SSO')).toBeVisible({ timeout: 10_000 });
-      await expect(row.getByRole('button', { name: `Edit role of ${target.username}` })).toHaveCount(0);
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(target.username);
+      const row = page.getByRole('row').filter({ has: page.getByTestId('user-username').filter({ hasText: new RegExp(`^${target.username}$`) }) });
+      await expect(row.getByText('Role from SSO')).toBeVisible({ timeout: 10_000 });
+      await expect(row.getByRole('button', { name: `Change role ${target.username}` })).toHaveCount(0);
     } finally {
       await deleteUser(request, adminToken, target.id);
     }

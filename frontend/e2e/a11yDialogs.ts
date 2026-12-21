@@ -645,43 +645,57 @@ export const DIALOGS: DialogState[] = [
   // Users
   {
     name: 'users: add',
-    setup: () => adminPage('/admin/users', 'User Management'),
-    open: clickButton('Add User'),
+    setup: () => adminPage('/admin/users', 'Users'),
+    open: clickButton('New local user'),
   },
   {
     name: 'users: disable',
-    setup: () => adminPage('/admin/users', 'User Management'),
-    open: (page) => page.getByRole('button', { name: `Disable user ${admin.userName}` }).click(),
+    setup: () => adminPage('/admin/users', 'Users'),
+    open: async (page) => {
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `Disable ${admin.userName}` }).click();
+    },
   },
   {
     name: 'users: delete',
-    setup: () => adminPage('/admin/users', 'User Management'),
-    open: (page) => page.getByRole('button', { name: `Delete user ${admin.userName}` }).click(),
+    setup: () => adminPage('/admin/users', 'Users'),
+    open: async (page) => {
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `Delete ${admin.userName}` }).click();
+    },
   },
   {
     name: 'users: reset password',
-    setup: () => adminPage('/admin/users', 'User Management'),
-    open: (page) => page.getByRole('button', { name: `Reset password for ${admin.userName}` }).click(),
+    setup: () => adminPage('/admin/users', 'Users'),
+    open: async (page) => {
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `Reset password ${admin.userName}` }).click();
+    },
   },
   {
     name: 'users: edit role',
-    setup: () => adminPage('/admin/users', 'User Management'),
-    open: (page) => page.getByRole('button', { name: `Edit role of ${admin.userName}` }).click(),
+    setup: () => adminPage('/admin/users', 'Users'),
+    open: async (page) => {
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `Change role ${admin.userName}` }).click();
+    },
   },
   {
     name: 'users: generate API key',
-    setup: () => adminPage('/admin/users', 'User Management'),
+    setup: () => adminPage('/admin/users', 'Users'),
     open: async (page) => {
-      await page.getByRole('row', { name: new RegExp(admin.userName) }).getByRole('button', { name: 'Expand API keys' }).click();
-      await page.getByRole('button', { name: 'Generate API Key' }).click();
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `API keys ${admin.userName}` }).click();
+      await page.getByRole('button', { name: 'Generate API key' }).click();
     },
   },
   {
     name: 'users: API key generated',
-    setup: () => adminPage('/admin/users', 'User Management', { before: mockGeneratedKey }),
+    setup: () => adminPage('/admin/users', 'Users', { before: mockGeneratedKey }),
     open: async (page, dialog) => {
-      await page.getByRole('row', { name: new RegExp(admin.userName) }).getByRole('button', { name: 'Expand API keys' }).click();
-      await page.getByRole('button', { name: 'Generate API Key' }).click();
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `API keys ${admin.userName}` }).click();
+      await page.getByRole('button', { name: 'Generate API key' }).click();
       await dialog.getByRole('textbox', { name: /Name/ }).fill('a11y-key');
       await dialog.getByRole('button', { name: /^(Generate|Create)/ }).click();
       await expect(page.getByRole('heading', { name: 'API Key Generated' })).toBeVisible();
@@ -690,10 +704,11 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'users: revoke API key',
-    setup: () => adminPage('/admin/users', 'User Management', { before: mockGeneratedKey }),
+    setup: () => adminPage('/admin/users', 'Users', { before: mockGeneratedKey }),
     open: async (page) => {
-      await page.getByRole('row', { name: new RegExp(admin.userName) }).getByRole('button', { name: 'Expand API keys' }).click();
-      await page.getByRole('button', { name: 'Revoke key a11y-key' }).click();
+      await page.getByRole('textbox', { name: 'Search username or name' }).fill(admin.userName);
+      await page.getByRole('button', { name: `API keys ${admin.userName}` }).click();
+      await page.getByRole('button', { name: 'Revoke a11y-key' }).click();
     },
     checked: (d) => d.getByText('a11y-key'),
   },

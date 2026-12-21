@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { apiLogin, loginAsAdmin, uniqueName, API_BASE } from './helpers';
 
 /**
@@ -32,38 +32,48 @@ async function apiDeleteUser(
   });
 }
 
+/** The username line of a user's row. */
+const userCell = (page: Page, username: string) =>
+  page.getByTestId('user-username').filter({ hasText: new RegExp(`^${username}$`) });
+
+/** Search for the user, so the row is on the first page of the pager. */
+async function showUser(page: Page, username: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'Search username or name' }).fill(username);
+  await expect(userCell(page, username)).toBeVisible({ timeout: 10_000 });
+}
+
 test.describe('Admin User Management', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/admin/users');
-    await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with heading and table', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add User' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New local user' })).toBeVisible();
   });
 
   test('shows current users in table', async ({ page }) => {
     // Column headers
-    await expect(page.getByRole('columnheader', { name: 'Username' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Display Name' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Role' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
+    for (const name of ['User', 'Role', 'Sign-in', 'Status', 'Created']) {
+      await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    // Visually hidden: present for a screen reader only.
+    await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeAttached();
 
-    // Admin user should be visible
-    await expect(page.getByRole('cell', { name: 'admin' }).first()).toBeVisible();
+    await showUser(page, 'admin');
   });
 
   test('create a new user via dialog', async ({ page }) => {
     const username = uniqueName('user');
 
-    await page.getByRole('button', { name: 'Add User' }).click();
+    await page.getByRole('button', { name: 'New local user' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Add User')).toBeVisible();
+    await expect(dialog.getByText('New local user')).toBeVisible();
 
     await dialog.getByLabel('Username').fill(username);
     await dialog.getByLabel('Password').fill('testpass123');
@@ -77,7 +87,7 @@ test.describe('Admin User Management', () => {
 
     // Dialog closes and user appears
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('cell', { name: username, exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await showUser(page, username);
 
     // Cleanup via API
     const token = await page.evaluate(() => localStorage.getItem('token'));
@@ -94,7 +104,7 @@ test.describe('Admin User Management', () => {
   test('create user with specific role', async ({ page }) => {
     const username = uniqueName('devops-user');
 
-    await page.getByRole('button', { name: 'Add User' }).click();
+    await page.getByRole('button', { name: 'New local user' }).click();
 
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Username').fill(username);
@@ -107,10 +117,10 @@ test.describe('Admin User Management', () => {
     await dialog.getByRole('button', { name: 'Create' }).click();
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
 
-    // User should appear with devops role chip
-    await expect(page.getByRole('cell', { name: username, exact: true }).first()).toBeVisible({ timeout: 10_000 });
-    const row = page.getByRole('row').filter({ hasText: username });
-    await expect(row.getByText('devops', { exact: true })).toBeVisible();
+    // User should appear with the Devops role
+    await showUser(page, username);
+    const row = page.getByRole('row').filter({ has: userCell(page, username) });
+    await expect(row.getByText('Devops', { exact: true })).toBeVisible();
 
     // Cleanup
     const token = await page.evaluate(() => localStorage.getItem('token'));
@@ -132,13 +142,13 @@ test.describe('Admin User Management', () => {
 
     // Reload to see the user
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByRole('cell', { name: username, exact: true })).toBeVisible({ timeout: 10_000 });
+    await showUser(page, username);
 
     // Click delete button
-    await page.getByRole('button', { name: `Delete user ${username}` }).click();
+    await page.getByRole('button', { name: `Delete ${username}` }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Delete User' })).toBeVisible();
@@ -146,7 +156,7 @@ test.describe('Admin User Management', () => {
 
     // Dialog closes and user disappears
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('cell', { name: username, exact: true })).not.toBeVisible({ timeout: 10_000 });
+    await expect(userCell(page, username)).toHaveCount(0, { timeout: 10_000 });
 
     // Already deleted, try cleanup just in case
     await apiDeleteUser(request, token, userId).catch(() => {});
@@ -158,13 +168,13 @@ test.describe('Admin User Management', () => {
     const userId = await apiCreateUser(request, token, username);
 
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByRole('cell', { name: username, exact: true })).toBeVisible({ timeout: 10_000 });
+    await showUser(page, username);
 
     // Click reset password button
-    await page.getByRole('button', { name: `Reset password for ${username}` }).click();
+    await page.getByRole('button', { name: `Reset password ${username}` }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Reset Password' })).toBeVisible();
@@ -203,13 +213,15 @@ test.describe('Admin User Management', () => {
     const localId = await apiCreateUser(request, token, localUser);
 
     await page.reload();
-    await expect(page.getByRole('cell', { name: localUser, exact: true })).toBeVisible({ timeout: 10_000 });
+    await showUser(page, localUser);
 
     // Local user should have the reset button
-    await expect(page.getByRole('button', { name: `Reset password for ${localUser}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Reset password ${localUser}` })).toBeVisible();
 
-    // The admin user (also local) should have the reset button
-    await expect(page.getByRole('button', { name: /reset password for admin/i })).toBeVisible();
+    // The own row has only API keys, not Reset password.
+    await showUser(page, 'admin');
+    await expect(page.getByRole('button', { name: 'API keys admin', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset password admin', exact: true })).toHaveCount(0);
 
     // Cleanup
     await apiDeleteUser(request, token, localId);
@@ -221,9 +233,9 @@ test.describe('Admin User Management', () => {
     const userId = await apiCreateUser(request, token, username);
 
     await page.reload();
-    await expect(page.getByRole('cell', { name: username, exact: true })).toBeVisible({ timeout: 10_000 });
+    await showUser(page, username);
 
-    await page.getByRole('button', { name: `Reset password for ${username}` }).click();
+    await page.getByRole('button', { name: `Reset password ${username}` }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Reset Password' })).toBeVisible();

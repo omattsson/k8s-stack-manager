@@ -12,7 +12,8 @@ interface TableScrollBoxProps {
 
 /** Scrolls a wide table sideways inside its own box; a Tab stop so keyboard users can scroll it. */
 const TableScrollBox = ({ label, id, children }: TableScrollBoxProps) => (
-  <TableContainer id={id} tabIndex={0} role="region" aria-label={label} sx={{ maxWidth: '100%', ...scrollBoxFocusSx }}>
+  // relative: a visually hidden header (position absolute) stays inside the box and does not widen the page (#835).
+  <TableContainer id={id} tabIndex={0} role="region" aria-label={label} sx={{ maxWidth: '100%', position: 'relative', ...scrollBoxFocusSx }}>
     {children}
   </TableContainer>
 );
