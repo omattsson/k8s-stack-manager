@@ -119,7 +119,8 @@ test.describe('Accessibility: phone layout', () => {
             route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
           )),
           ready: async (p, runAxe) => {
-            await p.getByRole('button', { name: 'Save', exact: true }).tap();
+            await p.getByRole('switch', { name: 'Notify me: Stack created' }).tap();
+            await p.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).tap();
             const toast = p.locator(`[data-testid=toast-stack] .MuiAlert-color${severity}`);
             await expect(toast, `the ${severity} toast did not appear`).toBeVisible();
             await expect(toast.locator('.MuiAlert-message')).toHaveText(

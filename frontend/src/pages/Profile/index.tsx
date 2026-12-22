@@ -30,13 +30,15 @@ import {
 import KeyIcon from '@mui/icons-material/Key';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
-import SaveIcon from '@mui/icons-material/Save';
 import { apiKeyService, notificationService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import type { APIKey, CreateAPIKeyRequest, CreateAPIKeyResponse, NotificationPreference } from '../../types';
 import LoadingState from '../../components/LoadingState';
-import { eventTypeLabel, mergePreferences } from '../../utils/notificationEventTypes';
+import { EVENT_GROUPS, eventTypeLabel, mergePreferences } from '../../utils/notificationEventTypes';
+import BottomBar from '../../components/BottomBar';
+import EditedTag from '../../components/EditedTag';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import PageHeader from '../../components/PageHeader';
 import EmptyState from '../../components/EmptyState';
 import TableScrollBox from '../../components/TableScrollBox';
@@ -124,6 +126,10 @@ const Profile = () => {
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreference[]>([]);
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsSaving, setNotifPrefsSaving] = useState(false);
+  const [savedPrefs, setSavedPrefs] = useState<NotificationPreference[]>([]);
+  // A failed PUT can be partly written: Discard then reloads from the server.
+  const saveFailed = useRef(false);
+  const notifHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const fetchApiKeys = useCallback(async () => {
     if (!currentUser) return;
@@ -152,11 +158,14 @@ const Profile = () => {
   const fetchNotifPrefs = useCallback(async () => {
     setNotifPrefsLoading(true);
     try {
-      const prefs = await notificationService.getPreferences();
-      setNotifPrefs(mergePreferences(prefs ?? [], currentUser?.role));
+      const prefs = mergePreferences((await notificationService.getPreferences()) ?? [], currentUser?.role);
+      setNotifPrefs(prefs);
+      setSavedPrefs(prefs);
     } catch {
       // Initialize with defaults (all on) on error
-      setNotifPrefs(mergePreferences([], currentUser?.role));
+      const prefs = mergePreferences([], currentUser?.role);
+      setNotifPrefs(prefs);
+      setSavedPrefs(prefs);
     } finally {
       setNotifPrefsLoading(false);
     }
@@ -172,18 +181,42 @@ const Profile = () => {
     );
   };
 
+  const savedByType = new Map(savedPrefs.map((p) => [p.event_type, p.enabled]));
+  const changes = notifPrefs.filter((p) => savedByType.get(p.event_type) !== p.enabled);
+  const isDirty = changes.length > 0;
+  useUnsavedChanges(isDirty && !notifPrefsSaving);
+  const changeSummary = changes.length === 1
+    ? `Unsaved change: ${eventTypeLabel(changes[0].event_type)} turned ${changes[0].enabled ? 'on' : 'off'}`
+    : `Unsaved changes: ${changes.length} notifications`;
+
   const handleSavePrefs = async () => {
+    const sent = changes.map(({ event_type, enabled }) => ({ event_type, enabled }));
     setNotifPrefsSaving(true);
     try {
-      await notificationService.updatePreferences(
-        notifPrefs.map((p) => ({ event_type: p.event_type, enabled: p.enabled })),
-      );
+      await notificationService.updatePreferences(sent);
+      const sentByType = new Map(sent.map((p) => [p.event_type, p.enabled]));
+      setSavedPrefs((prev) => prev.map((p) => (sentByType.has(p.event_type) ? { ...p, enabled: sentByType.get(p.event_type)! } : p)));
+      saveFailed.current = false;
       showPrefSuccess('Notification preferences saved');
+      // Only from the bar or from nothing: a toggle made while the request ran keeps its focus.
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest('[role="region"][aria-label="Page actions"]')) notifHeadingRef.current?.focus();
     } catch {
+      saveFailed.current = true;
       showPrefError('Failed to save notification preferences');
     } finally {
       setNotifPrefsSaving(false);
     }
+  };
+
+  const handleDiscardPrefs = () => {
+    if (saveFailed.current) {
+      saveFailed.current = false;
+      fetchNotifPrefs();
+    } else {
+      setNotifPrefs(savedPrefs);
+    }
+    notifHeadingRef.current?.focus();
   };
 
   const handleGenerateKey = async () => {
@@ -343,53 +376,65 @@ const Profile = () => {
         )}
       </Paper>
 
-      {/* ── Notification Preferences ──────────────────────────────── */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, mt: 4 }}>
-        <Typography variant="h5" component="h2">Notification Preferences</Typography>
-        <Button
-          variant="outlined"
-          startIcon={notifPrefsSaving ? <CircularProgress size={16} /> : <SaveIcon />}
-          onClick={handleSavePrefs}
-          disabled={notifPrefsSaving || notifPrefsLoading}
+      <Paper component="section" sx={{ p: 3, mb: 3 }}>
+        <Typography
+          variant="h6"
+          component="h2"
+          ref={notifHeadingRef}
+          tabIndex={-1}
+          sx={{ '&:focus': { outline: 'none' } }}
         >
-          Save
-        </Button>
-      </Box>
+          Notifications
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          For your stacks and the stacks you follow.
+        </Typography>
 
-      {notifPrefsLoading ? (
-        <LoadingState label="Loading preferences..." />
-      ) : (
-        <Paper>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Event Type</TableCell>
-                <TableCell align="right">Enabled</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {notifPrefs.map((pref) => (
-                <TableRow key={pref.event_type}>
-                  <TableCell>
-                    {eventTypeLabel(pref.event_type)}
-                  </TableCell>
-                  <TableCell align="right">
-                    <Switch
-                      checked={pref.enabled}
-                      onChange={() => handleTogglePref(pref.event_type)}
-                      slotProps={{
-                        input: {
-                          'aria-label': `Toggle ${eventTypeLabel(pref.event_type)}`,
-                        },
-                      }}
-                    />
-                  </TableCell>
+        {notifPrefsLoading ? (
+          <LoadingState label="Loading preferences..." />
+        ) : (
+          <TableScrollBox label="Notifications">
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Event</TableCell>
+                  <TableCell align="center">In the app</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Paper>
-      )}
+              </TableHead>
+              {EVENT_GROUPS.map(([group, types]) => {
+                const rows = types.flatMap((t) => notifPrefs.filter((p) => p.event_type === t));
+                if (rows.length === 0) return null;
+                return (
+                  <TableBody key={group}>
+                    <TableRow>
+                      <TableCell component="th" scope="rowgroup" colSpan={2} sx={{ fontWeight: 600, bgcolor: 'action.hover' }}>
+                        {group}
+                      </TableCell>
+                    </TableRow>
+                    {rows.map((pref) => {
+                      const label = eventTypeLabel(pref.event_type);
+                      return (
+                        <TableRow key={pref.event_type}>
+                          <TableCell component="th" scope="row">{label}</TableCell>
+                          {/* The switch input is 3 times as wide as its thumb: the padding keeps it inside the phone scroll box. */}
+                          <TableCell align="center" sx={{ whiteSpace: 'nowrap', pr: { xs: 7, md: 2 } }}>
+                            <Switch
+                              checked={pref.enabled}
+                              onChange={() => handleTogglePref(pref.event_type)}
+                              slotProps={{ input: { 'aria-label': `Notify me: ${label}` } }}
+                            />
+                            {savedByType.get(pref.event_type) !== pref.enabled && <EditedTag />}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                );
+              })}
+            </Table>
+          </TableScrollBox>
+        )}
+      </Paper>
 
       {/* ── Generate API Key Dialog ──────────────────────────────── */}
       <Dialog open={generateKeyOpen} onClose={() => setGenerateKeyOpen(false)} maxWidth="xs" fullWidth>
@@ -534,6 +579,15 @@ const Profile = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={changeSummary}
+          actions={[{ label: 'Discard', onClick: handleDiscardPrefs, disabled: notifPrefsSaving }]}
+          mainAction={{ label: 'Save', onClick: handleSavePrefs, disabled: notifPrefsSaving }}
+        />
+      )}
     </Box>
   );
 };

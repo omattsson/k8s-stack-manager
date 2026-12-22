@@ -229,7 +229,10 @@ test.describe('Accessibility: colour contrast and lists', () => {
       route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
     )),
   });
-  const savePreferences = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+  const savePreferences = async (page: Page) => {
+    await page.getByRole('switch', { name: 'Notify me: Stack created' }).click();
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
+  };
 
   const TOASTS: ToastState[] = [
     { severity: 'Success', text: 'Notification preferences saved', setup: () => preferencesSaveAnswers(200), trigger: savePreferences },
