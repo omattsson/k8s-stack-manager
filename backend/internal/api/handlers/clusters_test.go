@@ -789,6 +789,8 @@ func TestListClusters_FieldRestriction(t *testing.T) {
 			HealthStatus:     models.ClusterHealthy,
 			IsDefault:        true,
 			AllowPortForward: true,
+			// The create form shows the limit to role user (#755).
+			MaxInstancesPerUser: 5,
 		})
 		return repo
 	}
@@ -843,6 +845,7 @@ func TestListClusters_FieldRestriction(t *testing.T) {
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 				require.Len(t, raw, 1)
 				assert.Contains(t, raw[0], "allow_exec")
+				assert.EqualValues(t, 5, raw[0]["max_instances_per_user"])
 				for _, field := range []string{"api_server_url", "health_status", "region"} {
 					assert.NotContains(t, raw[0], field)
 				}
@@ -878,6 +881,8 @@ func TestGetCluster_FieldRestriction(t *testing.T) {
 				HealthStatus: models.ClusterHealthy,
 				IsDefault:    true,
 				AllowExec:    true,
+				// The create form shows the limit to role user (#755).
+				MaxInstancesPerUser: 5,
 			})
 			router := setupClusterRouter(clusterRepo, instanceRepo, nil, tt.role)
 
@@ -910,6 +915,7 @@ func TestGetCluster_FieldRestriction(t *testing.T) {
 				var raw map[string]interface{}
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 				assert.Contains(t, raw, "allow_port_forward")
+				assert.EqualValues(t, 5, raw["max_instances_per_user"])
 				for _, field := range []string{"api_server_url", "health_status", "region"} {
 					assert.NotContains(t, raw, field)
 				}

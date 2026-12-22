@@ -126,7 +126,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('three tabs are visible: Published, My Templates, All Drafts', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -194,13 +194,13 @@ test.describe('Template Gallery Tabs', () => {
       await checkbox.click();
 
       // Toolbar visible
-      await expect(page.getByRole('toolbar', { name: 'Bulk actions' })).toBeVisible({ timeout: 5_000 });
+      await expect(page.getByRole('region', { name: 'Bulk actions' })).toBeVisible({ timeout: 5_000 });
 
       // Switch tab
       await page.getByRole('tab', { name: 'Published' }).click();
 
       // Toolbar no longer visible
-      await expect(page.getByRole('toolbar', { name: 'Bulk actions' })).not.toBeVisible({ timeout: 5_000 });
+      await expect(page.getByRole('region', { name: 'Bulk actions' })).not.toBeVisible({ timeout: 5_000 });
     });
   });
 
@@ -211,7 +211,7 @@ test.describe('Template Gallery Tabs', () => {
 
     test('no tabs visible for regular user', async ({ page }) => {
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -224,7 +224,7 @@ test.describe('Template Gallery Tabs', () => {
       // We can't easily create a published template as a regular user,
       // so we just verify that no draft chip appears
       await page.goto('/templates');
-      await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+      await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
         timeout: 10_000,
       });
 
@@ -302,7 +302,7 @@ test.describe('Bulk Template Operations', () => {
     await page.getByRole('checkbox', { name: 'Select all templates' }).click();
 
     // Bulk toolbar should appear
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
     await expect(toolbar.getByText('selected')).toBeVisible();
   });
@@ -316,7 +316,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
     await expect(toolbar.getByText('1 selected')).toBeVisible();
   });
@@ -330,7 +330,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -351,7 +351,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Publish/ }).click();
@@ -374,7 +374,7 @@ test.describe('Bulk Template Operations', () => {
     });
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Unpublish/ }).click();
@@ -393,7 +393,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -416,7 +416,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: /Delete/ }).click();
@@ -439,7 +439,7 @@ test.describe('Bulk Template Operations', () => {
 
     await page.getByRole('checkbox', { name: new RegExp(`Select ${name}`) }).click();
 
-    const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+    const toolbar = page.getByRole('region', { name: 'Bulk actions' });
     await expect(toolbar).toBeVisible({ timeout: 5_000 });
 
     await toolbar.getByRole('button', { name: 'Clear Selection' }).click();
@@ -525,12 +525,12 @@ test.describe('Usage Count', () => {
 
     // Instantiate it to create a definition (increases definition_count)
     await page.goto(`/templates/${tplId}/use`);
-    await expect(page.getByRole('heading', { level: 1, name: /Use Template/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /^Use / })).toBeVisible({ timeout: 10_000 });
     const defName = uniqueName('usage-def');
-    const nameField = page.getByLabel('Definition Name');
+    const nameField = page.getByLabel('Definition name');
     await nameField.clear();
     await nameField.fill(defName);
-    await page.getByRole('button', { name: 'Create Stack Definition' }).click();
+    await page.getByRole('button', { name: 'Create definition', exact: true }).click();
     await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
 
     // Go to gallery and check for usage count chip
@@ -578,7 +578,7 @@ test.describe('Recently Used Section', () => {
 
   test('does NOT show "Recently Used" section when localStorage is empty', async ({ page }) => {
     await page.goto('/templates');
-    await expect(page.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -628,7 +628,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('instance cards show relative time (e.g., "2h ago")', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -638,7 +638,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('recently deployed instances show "Deployed Xh ago"', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -648,7 +648,7 @@ test.describe('Dashboard Relative Timestamps', () => {
 
   test('relative time does not show absolute date format on cards', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Stack Instances' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -675,36 +675,36 @@ test.describe('Dashboard Keyboard Shortcuts', () => {
 
   test('"/" key focuses the search input', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // Press "/" while not focused on any input
     await page.keyboard.press('/');
 
     // Search input should be focused
-    await expect(page.getByPlaceholder('Search instances...')).toBeFocused({ timeout: 5_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeFocused({ timeout: 5_000 });
   });
 
   test('Escape clears search text when search is active', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // Type some search text
-    await page.getByPlaceholder('Search instances...').fill('webapp');
-    await expect(page.getByPlaceholder('Search instances...')).toHaveValue('webapp');
+    await page.getByPlaceholder('Search stacks...').fill('webapp');
+    await expect(page.getByPlaceholder('Search stacks...')).toHaveValue('webapp');
 
     // Click elsewhere to unfocus the search input
-    await page.getByRole('heading', { level: 1, name: 'Stack Instances' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Stacks', exact: true }).click();
 
     // Press Escape
     await page.keyboard.press('Escape');
 
     // Search should be cleared
-    await expect(page.getByPlaceholder('Search instances...')).toHaveValue('', { timeout: 5_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toHaveValue('', { timeout: 5_000 });
   });
 
   test('"/" does NOT trigger when typing in the search input', async ({ page }) => {
     await page.goto('/');
-    const searchInput = page.getByPlaceholder('Search instances...');
+    const searchInput = page.getByPlaceholder('Search stacks...');
     await expect(searchInput).toBeVisible({ timeout: 10_000 });
 
     // Focus and type in search (including "/" character)
@@ -717,7 +717,7 @@ test.describe('Dashboard Keyboard Shortcuts', () => {
 
   test('keyboard hint near search shows "/" shortcut', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByPlaceholder('Search instances...')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Search stacks...')).toBeVisible({ timeout: 10_000 });
 
     // There should be a visible hint about the "/" shortcut
     await expect(page.getByText('to search')).toBeVisible({ timeout: 5_000 });
@@ -742,20 +742,19 @@ test.describe('Definitions Inline Deploy Button', () => {
     await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeVisible({ timeout: 10_000 });
   });
 
-  test('each definition row has a deploy (rocket) icon button', async ({ page }) => {
+  test('each definition row has a Create stack button', async ({ page }) => {
     await page.goto('/stack-definitions');
     await expect(page.getByText('My App')).toBeVisible({ timeout: 10_000 });
 
-    // Both definitions should have deploy buttons
-    await expect(page.getByRole('button', { name: /Deploy My App/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Deploy Backend Service/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create stack from My App', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create stack from Backend Service', exact: true })).toBeVisible();
   });
 
-  test('clicking deploy button opens the new instance form with the definition selected', async ({ page }) => {
+  test('clicking Create stack opens the new instance form with the definition selected', async ({ page }) => {
     await page.goto('/stack-definitions');
     await expect(page.getByText('My App')).toBeVisible({ timeout: 10_000 });
 
-    await page.getByRole('button', { name: /Deploy My App/ }).click();
+    await page.getByRole('button', { name: 'Create stack from My App', exact: true }).click();
 
     // Should navigate to new instance with definition query param
     await page.waitForURL(/\/stack-instances\/new\?definition=def-001/, { timeout: 10_000 });
@@ -764,7 +763,7 @@ test.describe('Definitions Inline Deploy Button', () => {
     await expect(page.getByRole('combobox', { name: 'Stack Definition' })).toHaveText(/My App/, {
       timeout: 10_000,
     });
-    await expect(page.getByRole('textbox', { name: 'Branch' })).toHaveValue('main');
+    await expect(page.getByRole('combobox', { name: 'Branch' })).toHaveValue('main');
   });
 });
 

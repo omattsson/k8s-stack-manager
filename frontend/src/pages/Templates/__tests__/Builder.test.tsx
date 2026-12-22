@@ -46,6 +46,7 @@ vi.mock('../../../components/YamlEditor', async () => {
   const { checkYamlValues } = await import('../../../utils/yamlValidation');
   const MockYamlEditor = (props: {
     label?: string;
+    labelEnd?: import('react').ReactNode;
     value: string;
     readOnly?: boolean;
     onChange?: (val: string) => void;
@@ -60,7 +61,7 @@ vi.mock('../../../components/YamlEditor', async () => {
     }, [blocking]);
     return (
       <div data-testid="yaml-editor">
-        <span>{props.label}</span>
+        <span>{props.label}</span>{props.labelEnd}
         <pre>{props.value}</pre>
         {props.readOnly && <span>read-only</span>}
         {!props.readOnly && props.onChange && (
@@ -85,7 +86,7 @@ describe('Templates Builder', () => {
     vi.clearAllMocks();
   });
 
-  it('shows Create Template heading in create mode', () => {
+  it('shows the New template header in create mode', () => {
     render(
       <MemoryRouter initialEntries={['/templates/new']}>
         <Routes>
@@ -93,7 +94,11 @@ describe('Templates Builder', () => {
         </Routes>
       </MemoryRouter>
     );
-    expect(screen.getByText('Create Template')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'New template' })).toBeInTheDocument();
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'Templates' })).toHaveAttribute('href', '/templates');
+    expect(screen.getByText('Save creates a draft. Publish to make it available to definitions.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
   });
 
   it('shows loading spinner in edit mode while fetching', () => {
@@ -126,9 +131,7 @@ describe('Templates Builder', () => {
         </Routes>
       </MemoryRouter>
     );
-    await waitFor(() => {
-      expect(screen.getByText('Edit Template')).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Edit template' })).toBeInTheDocument();
     expect(screen.getByDisplayValue('My Template')).toBeInTheDocument();
     expect(screen.getByDisplayValue('A cool template')).toBeInTheDocument();
     expect(screen.getByDisplayValue('2.0')).toBeInTheDocument();
@@ -167,7 +170,7 @@ describe('Templates Builder', () => {
     const nameInput = screen.getByRole('textbox', { name: /^name$/i });
     await user.type(nameInput, 'New Template');
 
-    await user.click(screen.getByRole('button', { name: /save template/i }));
+    await user.click(screen.getByRole('button', { name: /save draft/i }));
 
     await waitFor(() => {
       expect(templateService.create).toHaveBeenCalledWith(
@@ -189,12 +192,12 @@ describe('Templates Builder', () => {
     await user.click(screen.getByRole('button', { name: /add chart/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Chart #1')).toBeInTheDocument();
+      // A new chart is an edit: its title carries the tag.
+      expect(screen.getByRole('heading', { level: 3, name: '1. New chart Edited' })).toBeInTheDocument();
     });
   });
 
-  it('navigates back when Cancel is clicked', async () => {
-    const user = userEvent.setup();
+  it('has no Cancel button and no bar before the first edit', () => {
     render(
       <MemoryRouter initialEntries={['/templates/new']}>
         <Routes>
@@ -202,9 +205,8 @@ describe('Templates Builder', () => {
         </Routes>
       </MemoryRouter>
     );
-
-    await user.click(screen.getByRole('button', { name: /cancel/i }));
-    expect(mockNavigate).toHaveBeenCalledWith('/templates');
+    expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
   });
 
   const publishedTemplate = {
@@ -229,14 +231,105 @@ describe('Templates Builder', () => {
       </MemoryRouter>
     );
 
-  it('replaces the publish switch with a draft note for a released template', async () => {
+  /** The bar shows from the first edit: change the description. */
+  const editDescription = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(screen.getByRole('textbox', { name: /^description/i }), ' x');
+  };
+
+  it('tells what a save does for a released template, in the header and the bar', async () => {
+    const user = userEvent.setup();
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...publishedTemplate, version: '1.1.0' });
+    renderEdit();
+    expect(await screen.findByText('Changes go into the working copy (v1.1.0). Stacks keep using v1.0.0 until you publish.')).toBeInTheDocument();
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'My Template' })).toHaveAttribute('href', '/templates/t1');
+    expect(within(crumbs).getByText('Edit template')).toBeInTheDocument();
+    await editDescription(user);
+    const bar = screen.getByRole('region', { name: 'Page actions' });
+    expect(within(bar).getByText('Publishing makes v1.1.0 the version new definitions get. Existing definitions are offered an upgrade.')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: /save and publish/i })).toBeInTheDocument();
+  });
+
+  it('tells what a save does for a template without a release', async () => {
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...publishedTemplate, is_published: false, published_version: null });
+    renderEdit();
+    expect(await screen.findByText('Changes go into the working copy (v1.0.0). Publish to make it available to definitions.')).toBeInTheDocument();
+  });
+
+  it('shows the bar from the first edit with a summary, and marks the field Edited until the value returns', async () => {
+    const user = userEvent.setup();
     (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(publishedTemplate);
     renderEdit();
-    await waitFor(() => {
-      expect(screen.getByText(/users get version 1\.0\.0/i)).toBeInTheDocument();
+    await screen.findByDisplayValue('My Template');
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    const field = screen.getByRole('textbox', { name: /^description/i });
+    await user.type(field, 'x');
+    expect(screen.getByRole('region', { name: 'Page actions' })).toHaveTextContent('Unsaved changes: description');
+    expect(screen.getByRole('textbox', { name: 'Description Edited' })).toBe(field);
+    await user.clear(field);
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Edited')).not.toBeInTheDocument();
+  });
+
+  it('Discard restores the loaded values and hides the bar', async () => {
+    const user = userEvent.setup();
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...publishedTemplate, charts: twoCharts });
+    renderEdit();
+    await screen.findByDisplayValue('My Template');
+    await user.type(screen.getByRole('textbox', { name: /^name/i }), ' 2');
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByDisplayValue('My Template')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['1. api', '2. web']);
+    expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toHaveFocus();
+    expect(templateService.update).not.toHaveBeenCalled();
+  });
+
+  it('lists changed chart fields, chart order, added and removed charts in the summary', async () => {
+    const user = userEvent.setup();
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...publishedTemplate,
+      charts: [...twoCharts, { ...twoCharts[1], id: 'c3', chart_name: 'db', deploy_order: 3 }],
     });
-    expect(screen.queryByRole('switch', { name: /published|draft/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /save and publish/i })).toBeInTheDocument();
+    renderEdit();
+    await screen.findByDisplayValue('My Template');
+    await user.type(screen.getByRole('textbox', { name: /^chart version/i }), '2');
+    expect(screen.getByRole('textbox', { name: /^chart version Edited/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+    await user.click(screen.getByRole('button', { name: 'Remove 3. db' }));
+    await user.click(screen.getByRole('button', { name: /add chart/i }));
+    expect(screen.getByRole('heading', { level: 3, name: '3. New chart Edited' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Page actions' })).toHaveTextContent(
+      'Unsaved changes: api chart version, chart order, added new chart, removed db',
+    );
+  });
+
+  it('shows the YAML error hint as the bar warning', async () => {
+    const user = userEvent.setup();
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...publishedTemplate, charts: twoCharts });
+    renderEdit();
+    await screen.findByDisplayValue('My Template');
+    await user.click(screen.getByRole('button', { name: /break default values/i }));
+    const bar = await screen.findByRole('region', { name: 'Page actions' });
+    expect(within(bar).getByText('Fix the YAML errors before you save.')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: /save draft/i })).toBeDisabled();
+    expect(screen.getByText('Default values (YAML)').closest('[data-testid="yaml-editor"]')).toHaveTextContent('Edited');
+  });
+
+  it('warns on leave only while there are unsaved changes', async () => {
+    const user = userEvent.setup();
+    (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(publishedTemplate);
+    renderEdit();
+    await screen.findByDisplayValue('My Template');
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    await editDescription(user);
+    expect(leave()).toBe(true);
   });
 
   it('saves a released template as a draft and tells the user', async () => {
@@ -248,7 +341,8 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('My Template')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /save template/i }));
+    await editDescription(user);
+    await user.click(screen.getByRole('button', { name: /save draft/i }));
 
     await waitFor(() => {
       expect(mockShowInfo).toHaveBeenCalledWith('Saved as draft. Publish a new version to release the changes.');
@@ -268,7 +362,8 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('My Template')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /save template/i }));
+    await editDescription(user);
+    await user.click(screen.getByRole('button', { name: /save draft/i }));
 
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith('/templates/t1');
@@ -290,6 +385,7 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('My Template')).toBeInTheDocument();
     });
 
+    await editDescription(user);
     await user.click(screen.getByRole('button', { name: /save and publish/i }));
 
     const dialog = await screen.findByRole('dialog');
@@ -327,8 +423,8 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
-    await user.click(screen.getByRole('button', { name: /save template/i }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
+    await user.click(screen.getByRole('button', { name: /save draft/i }));
 
     await waitFor(() => {
       expect(templateService.deleteChart).toHaveBeenCalledWith('t1', 'c1');
@@ -353,7 +449,7 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
     await user.click(screen.getByRole('button', { name: /save and publish/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^publish$/i }));
@@ -377,8 +473,8 @@ describe('Templates Builder', () => {
       expect(screen.getByDisplayValue('api')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Remove chart 1' }));
-    await user.click(screen.getByRole('button', { name: /save template/i }));
+    await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
+    await user.click(screen.getByRole('button', { name: /save draft/i }));
 
     expect(await screen.findByText('Failed to save template')).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -444,15 +540,15 @@ describe('Templates Builder', () => {
           </Routes>
         </MemoryRouter>
       );
-      await screen.findByText('Edit Template');
+      await screen.findByRole('heading', { level: 1, name: 'Edit template' });
     };
 
     it('blocks both save buttons for a default values error and for a locked values error', async () => {
       const user = userEvent.setup();
       await renderChart();
-      const save = screen.getByRole('button', { name: /save template/i });
-      const publish = screen.getByRole('button', { name: /save and publish/i });
       await user.click(screen.getByRole('button', { name: /break default values/i }));
+      const save = await screen.findByRole('button', { name: /save draft/i });
+      const publish = screen.getByRole('button', { name: /save and publish/i });
       await waitFor(() => expect(save).toBeDisabled());
       expect(publish).toBeDisabled();
       await user.click(screen.getByRole('button', { name: /break locked values/i }));
@@ -467,16 +563,16 @@ describe('Templates Builder', () => {
       const user = userEvent.setup();
       await renderChart();
       await user.click(screen.getByRole('button', { name: /duplicate locked values/i }));
-      expect(screen.getByRole('button', { name: /save template/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /save draft/i })).toBeEnabled();
     });
 
     it('clears the error when the chart is removed', async () => {
       const user = userEvent.setup();
       await renderChart();
       await user.click(screen.getByRole('button', { name: /break locked values/i }));
-      const save = screen.getByRole('button', { name: /save template/i });
+      const save = screen.getByRole('button', { name: /save draft/i });
       await waitFor(() => expect(save).toBeDisabled());
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. web' }));
       await waitFor(() => expect(save).toBeEnabled());
     });
 
@@ -487,7 +583,8 @@ describe('Templates Builder', () => {
       (templateService.updateChart as ReturnType<typeof vi.fn>).mockRejectedValue({
         response: { status: 400, data: { error: 'Invalid YAML in chart "web" locked_values: bad' } },
       });
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       expect(await screen.findByText(/Invalid YAML in chart "web" locked_values: bad/)).toBeInTheDocument();
     });
   });
@@ -528,9 +625,9 @@ describe('Templates Builder', () => {
       const user = userEvent.setup();
       (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue({ ...baseTemplate, charts: [chart] });
       renderAt('/templates/t1/edit');
-      await screen.findByText('Edit Template');
-      const save = screen.getByRole('button', { name: /save template/i });
+      await screen.findByRole('heading', { level: 1, name: 'Edit template' });
       await user.type(screen.getByRole('textbox', { name: /^name$/i }), ' 2');
+      const save = screen.getByRole('button', { name: /save draft/i });
       expect(save).toBeEnabled();
       await user.click(screen.getByRole('button', { name: /other locked values/i }));
       await waitFor(() => expect(save).toBeDisabled());
@@ -547,12 +644,12 @@ describe('Templates Builder', () => {
       await user.type(screen.getByRole('textbox', { name: /^name$/i }), 'T');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
       await user.type(screen.getByLabelText(/chart name/i), 'a');
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       expect(await screen.findByText(/Invalid YAML in chart "a"/)).toBeInTheDocument();
       expect(templateService.create).toHaveBeenCalledWith(
         expect.objectContaining({ charts: [expect.objectContaining({ chart_name: 'a' })] })
       );
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/templates/new-t'));
       expect(templateService.addChart).not.toHaveBeenCalled();
       expect(templateService.update).not.toHaveBeenCalled();
@@ -568,15 +665,15 @@ describe('Templates Builder', () => {
         .mockRejectedValueOnce({ response: { status: 400, data: { error: 'Invalid YAML in chart "b" locked_values: bad' } } })
         .mockResolvedValueOnce({ id: 'n2' });
       renderAt('/templates/t1/edit');
-      await screen.findByText('Edit Template');
+      await screen.findByRole('heading', { level: 1, name: 'Edit template' });
+      // Add chart opens the new card and closes the others.
       await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
-      const names = screen.getAllByLabelText(/chart name/i);
-      await user.type(names[0], 'a');
-      await user.type(names[1], 'b');
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/templates/t1'));
       expect(templateService.create).not.toHaveBeenCalled();
       expect(templateService.updateChart).toHaveBeenCalledWith('t1', 'n1', expect.anything());
@@ -595,19 +692,19 @@ describe('Templates Builder', () => {
         .mockRejectedValueOnce({ response: { status: 400, data: { error: 'Invalid YAML in chart "b" locked_values: bad' } } })
         .mockResolvedValueOnce({ id: 'n2' });
       renderAt('/templates/t1/edit');
-      await screen.findByText('Edit Template');
+      await screen.findByRole('heading', { level: 1, name: 'Edit template' });
+      // Add chart opens the new card and closes the others.
       await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
       await user.click(screen.getByRole('button', { name: /add chart/i }));
-      const names = screen.getAllByLabelText(/chart name/i);
-      await user.type(names[0], 'a');
-      await user.type(names[1], 'b');
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       await waitFor(() => expect(templateService.addChart).toHaveBeenCalledTimes(1));
-      expect(screen.getByRole('button', { name: /remove chart 1/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Remove 1. a' })).toBeDisabled();
       await act(async () => { resolveA({ id: 'n1' }); });
       expect(await screen.findByText(/Invalid YAML in chart "b"/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
-      await user.click(screen.getByRole('button', { name: /save template/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/templates/t1'));
       expect(templateService.deleteChart).toHaveBeenCalledWith('t1', 'n1');
       expect(templateService.updateChart).not.toHaveBeenCalled();
@@ -624,7 +721,7 @@ describe('Templates Builder', () => {
       await user.click(teamBox());
       await user.click(screen.getByRole('option', { name: option }));
     };
-    const save = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /save template/i }));
+    const save = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /save draft/i }));
 
     const setupCreate = async (teams: unknown[] = [alpha, beta]) => {
       mockList.mockResolvedValue(teams);
@@ -653,7 +750,7 @@ describe('Templates Builder', () => {
           </Routes>
         </MemoryRouter>
       );
-      await screen.findByText('Edit Template');
+      await screen.findByRole('heading', { level: 1, name: 'Edit template' });
     };
 
     it('creates a template with the chosen team', async () => {
@@ -681,10 +778,11 @@ describe('Templates Builder', () => {
       expect(screen.queryByRole('combobox', { name: /^team/i })).not.toBeInTheDocument();
     });
 
-    it('shows the stored team on edit and leaves it out of an unchanged save', async () => {
+    it('shows the stored team on edit and leaves it out of a save that does not change it', async () => {
       const user = userEvent.setup();
       await setupEdit('t-alpha');
       await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
       expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toHaveProperty('team_id');
@@ -706,7 +804,7 @@ describe('Templates Builder', () => {
       await setupEdit('t-alpha', [chart]);
       (templateService.deleteChart as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('x'));
       await waitFor(() => expect(teamBox()).toHaveTextContent('Alpha'));
-      await user.click(screen.getByRole('button', { name: /remove chart 1/i }));
+      await user.click(screen.getByRole('button', { name: 'Remove 1. a' }));
       await pick(user, 'Beta');
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
@@ -725,6 +823,180 @@ describe('Templates Builder', () => {
       await save(user);
       await waitFor(() => expect(templateService.update).toHaveBeenCalledTimes(1));
       expect((templateService.update as ReturnType<typeof vi.fn>).mock.calls[0][1].team_id).toBe('');
+    });
+  });
+
+  describe('chart cards in deploy order (#828)', () => {
+    const chartRow = (id: string, name: string, order: number, extra: Record<string, unknown> = {}) => ({
+      id, stack_template_id: 't1', chart_name: name, repository_url: 'oci://registry/charts', source_repo_url: '',
+      chart_path: name, chart_version: '1.0.0', default_values: '', locked_values: '', deploy_order: order,
+      required: false, created_at: '', ...extra,
+    });
+    const tmpl = (charts: unknown[]) => ({
+      id: 't1', name: 'T', description: '', category: 'Web', version: '1.0.0', default_branch: 'main',
+      is_published: false, charts,
+    });
+    const renderEditWith = async (charts: unknown[]) => {
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(tmpl(charts));
+      (templateService.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 't1', name: 'T' });
+      (templateService.updateChart as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      render(
+        <MemoryRouter initialEntries={['/templates/t1/edit']}>
+          <Routes>
+            <Route path="/templates/:id/edit" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByDisplayValue('T');
+    };
+    const cardTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+
+    it('sorts the charts by deploy_order, ties by name, on load', async () => {
+      await renderEditWith([chartRow('c1', 'web', 2), chartRow('c2', 'db', 1), chartRow('c3', 'api', 2)]);
+      expect(cardTitles()).toEqual(['1. db', '2. api', '3. web']);
+    });
+
+    it('has no Deploy Order field', async () => {
+      await renderEditWith([chartRow('c1', 'web', 1)]);
+      expect(screen.queryByLabelText(/deploy order/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Charts, in deploy order' })).toBeInTheDocument();
+    });
+
+    it('opens only the first card; the others show a one-line summary', async () => {
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2, { chart_version: '2.0.0' })]);
+      expect(screen.getAllByLabelText(/chart name/i)).toHaveLength(1);
+      expect(screen.getByLabelText(/chart name/i)).toHaveValue('api');
+      expect(screen.getByText('oci://registry/charts/web, version 2.0.0')).toBeInTheDocument();
+    });
+
+    it('Edit opens a closed card and closes the open one', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      expect(screen.queryByRole('button', { name: 'Edit 1. api' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Edit 2. web' }));
+      expect(screen.getByLabelText(/chart name/i)).toHaveValue('web');
+      expect(screen.getByRole('button', { name: 'Edit 1. api' })).toBeInTheDocument();
+    });
+
+    it('Move up and Move down reorder the cards; the first has no Move up, the last no Move down', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2), chartRow('c3', 'db', 3)]);
+      expect(screen.queryByRole('button', { name: 'Move up 1. api' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Move down 3. db' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      expect(cardTitles()).toEqual(['1. web', '2. api', '3. db']);
+      // Focus follows the moved card: its button can be gone at the end of the list.
+      expect(screen.getByRole('heading', { level: 3, name: '2. api' })).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Move up 3. db' }));
+      expect(cardTitles()).toEqual(['1. web', '2. db', '3. api']);
+    });
+
+    it('saves deploy_order 1 to N in the order shown', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 5), chartRow('c2', 'web', 5)]);
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      await waitFor(() => expect(templateService.updateChart).toHaveBeenCalledTimes(2));
+      expect(templateService.updateChart).toHaveBeenCalledWith('t1', 'c2', expect.objectContaining({ deploy_order: 1 }));
+      expect(templateService.updateChart).toHaveBeenCalledWith('t1', 'c1', expect.objectContaining({ deploy_order: 2 }));
+    });
+
+    it('creates a template with deploy_order 1 to N', async () => {
+      const user = userEvent.setup();
+      (templateService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'new-t', name: 'T' });
+      render(
+        <MemoryRouter initialEntries={['/templates/new']}>
+          <Routes>
+            <Route path="/templates/new" element={<Builder />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('textbox', { name: /^name$/i }), 'T');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      await user.type(screen.getByLabelText(/chart name/i), 'a');
+      await user.click(screen.getByRole('button', { name: /add chart/i }));
+      expect(screen.getByRole('heading', { level: 3, name: '2. New chart Edited' })).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/chart name/i), 'b');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      await waitFor(() => expect(templateService.create).toHaveBeenCalledTimes(1));
+      expect((templateService.create as ReturnType<typeof vi.fn>).mock.calls[0][0].charts.map(
+        (c: { chart_name: string; deploy_order: number }) => [c.chart_name, c.deploy_order],
+      )).toEqual([['a', 1], ['b', 2]]);
+    });
+
+    it('keeps a YAML error with its chart after a move and shows it on the closed card', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      await user.click(screen.getByRole('button', { name: /break default values/i }));
+      const save = await screen.findByRole('button', { name: /save draft/i });
+      await waitFor(() => expect(save).toBeDisabled());
+      await user.click(screen.getByRole('button', { name: 'Move down 1. api' }));
+      await user.click(screen.getByRole('button', { name: 'Edit 1. web' }));
+      // api is closed now: its summary names the error, and the save stays blocked.
+      expect(screen.getByText('YAML error')).toBeInTheDocument();
+      expect(save).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Remove 2. api' }));
+      await waitFor(() => expect(save).toBeEnabled());
+    });
+
+    it('labels the fields as the design does', async () => {
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      for (const label of ['Chart name', 'Repository URL', 'Chart version', 'Chart path', 'Source repo URL']) {
+        // A required field adds an asterisk to its label.
+        expect(screen.getByLabelText(new RegExp(`^${label}`))).toBeInTheDocument();
+      }
+      expect(screen.getByRole('checkbox', { name: 'Required: definitions cannot remove this chart' })).not.toBeChecked();
+      expect(screen.getByText('Default values (YAML)')).toBeInTheDocument();
+      expect(screen.getByText('Locked values (YAML)')).toBeInTheDocument();
+    });
+
+    it('moves focus to the opened card heading after Edit', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      await user.click(screen.getByRole('button', { name: 'Edit 2. web' }));
+      expect(screen.getByRole('heading', { level: 3, name: '2. web' })).toHaveFocus();
+    });
+
+    it('moves focus to the next card heading after Remove, and to Add chart when no card is left', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      await user.click(screen.getByRole('button', { name: 'Remove 1. api' }));
+      expect(screen.getByRole('heading', { level: 3, name: '1. web' })).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Remove 1. web' }));
+      expect(screen.getByRole('button', { name: 'Add chart' })).toHaveFocus();
+    });
+
+    it('disables Add chart while a save runs', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      (templateService.update as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      expect(screen.getByRole('button', { name: 'Add chart' })).toBeDisabled();
+    });
+
+    it('Discard after a partly failed save reloads the template from the server', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1), chartRow('c2', 'web', 2)]);
+      (templateService.deleteChart as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      (templateService.updateChart as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      await user.click(screen.getByRole('button', { name: 'Remove 2. web' }));
+      await user.click(screen.getByRole('button', { name: /save draft/i }));
+      await screen.findByRole('alert');
+      // The server deleted web before the chart update failed.
+      (templateService.get as ReturnType<typeof vi.fn>).mockResolvedValue(tmpl([chartRow('c1', 'api', 1)]));
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(templateService.get).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(cardTitles()).toEqual(['1. api']));
+      expect(screen.queryByRole('region', { name: 'Page actions' })).not.toBeInTheDocument();
+    });
+
+    it('Discard without a failed save does not reload', async () => {
+      const user = userEvent.setup();
+      await renderEditWith([chartRow('c1', 'api', 1)]);
+      await user.type(screen.getByRole('textbox', { name: /^description/i }), 'x');
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(templateService.get).toHaveBeenCalledTimes(1);
     });
   });
 });

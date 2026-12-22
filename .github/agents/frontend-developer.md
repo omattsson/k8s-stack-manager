@@ -55,14 +55,14 @@ frontend/src/
     client.ts                        # Axios instance, service objects
     refresh.ts                       # token refresh
   components/                        # Layout, LoadingState, EmptyState, ErrorBoundary, ConfirmDialog,
-                                     # StatusBadge, YamlEditor, BranchSelector, TtlSelector, NotificationCenter,
+                                     # StatusChip, YamlEditor, BranchSelector, TtlSelector, NotificationCenter,
                                      # QuickDeployDialog, QuotaConfigDialog, DeployPreviewDialog,
                                      # InstanceActionsMenu, SetupWizard, FavoriteButton, FollowButton, ...
   pages/                             # Login, AuthCallback, StackInstances, StackDefinitions, Templates,
                                      # AuditLog, Admin/{Clusters,Users,OrphanedNamespaces,NotificationChannels},
                                      # Profile, Analytics, CleanupPolicies, ClusterHealth, Notifications,
                                      # SharedValues, NotFound
-  context/                           # AuthContext, BrandingContext, NotificationContext, ThemeContext
+  context/                           # AuthContext, BrandingContext, NotificationContext, ThemeContext, UnreadCountContext
   hooks/                             # useCountdown, useUnsavedChanges, useWebSocket
   theme/                             # palette, typography, components, index
   types/index.ts                     # shared types

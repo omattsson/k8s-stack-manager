@@ -18,9 +18,10 @@
   - `AuthContext.tsx`: authentication state and JWT.
   - `BrandingContext.tsx`: branding from `GET /api/v1/ui-config`.
   - `NotificationContext.tsx`: toasts and snackbars.
+  - `UnreadCountContext.tsx`: one unread notification count for the signed-in shell (30 s poll and a refetch on WebSocket `notification.new`; one request at a time).
   - `ThemeContext.tsx`: light and dark toggle.
 - **Hooks** (`src/hooks/`): `useCountdown.ts` (countdown timer), `useUnsavedChanges.ts` (unsaved changes warning), `useDeployHistory.ts` (Deployment History paging, filters and highlights; `useRollbackTargets`), `useWebSocket.ts` (real-time updates).
-- **Theme** (`src/theme/`): `index.ts` (MUI theme export), `palette.ts`, `typography.ts`, `components.ts` (default props and style overrides, focus rings). `__tests__/contrast.test.ts` checks the palette ratios.
+- **Theme** (`src/theme/`): `index.ts` (MUI theme export), `palette.ts`, `typography.ts`, `components.ts` (default props and style overrides, focus rings, 44 px tap targets below md for buttons, icon buttons, toggle buttons, menu items, list buttons, fields, selects, checkboxes and switches; `e2e/mobile.spec.ts` measures them on each page). `__tests__/contrast.test.ts` checks the palette ratios.
 - **Types:** `src/types/index.ts` has the shared TypeScript types.
 - **Utils** (`src/utils/`):
   - `roles.ts`: role ranking (`hasAtLeastRole`) and `canModifyInstance`.
@@ -50,13 +51,20 @@
     - `Templates/`: `Gallery.tsx`, `Builder.tsx`, `Instantiate.tsx`, `Preview.tsx`, `VersionHistory.tsx`, `PublishDialog.tsx`, `CloneTemplateDialog.tsx`.
     - `Admin/`: `Clusters/`, `NotificationChannels/`, `OrphanedNamespaces/`, `Teams/`, `Users/`.
 - Shared components are in `src/components/`:
-  - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusBadge, StopTimePicker, TeamBadge (the team chip of a stack, definition or template), TtlSelector, YamlEditor.
+  - Layout, AccessUrls, BranchSelector, BrandLogo, ConfirmDialog, EmptyState, EntityLink, ErrorBoundary, LoadingState, ProtectedRoute, StatusChip (the status word of a stack or deploy log, `kind="deploy"`), StopTimePicker, TeamBadge (the team chip of a stack, definition or template), TtlSelector, YamlEditor.
+  - Design A parts (#822); build pages from these, not page-local copies:
+    - PageHeader (one `h1`, one line of purpose, breadcrumbs, actions that wrap on a phone).
+    - BottomBar (the inverted bar for save, create and bulk actions: a named region, sticky at the bottom, `scroll-padding-bottom` while it shows; below 900 px the other actions go into More; an action can be `disabled`). The stack page mounts it while there are unsaved changes (#755).
+    - RowAction (a labelled text action; the accessible name is "<label> <row>", for example "Edit dev-east"; `destructive` for the error colour).
+    - Note (a quiet bordered line: neutral, warning, error; the tone is in hidden text and an icon, not only colour).
+    - TableScrollBox (a wide table scrolls sideways in its own box; a named region and a Tab stop).
+    - ConfirmDialog `requireText` (typed confirmation). Dialogs are full screen below 900 px.
   - ChartDiffList and TemplateFieldDiffList (template version diff).
   - ThemedDiffViewer (the diff viewer in the app colour mode, with readable line numbers). Use it instead of `react-diff-viewer-continued` directly.
   - DeployPreviewDialog (merged values before deploy, `GET /stack-instances/:id/deploy-preview`).
   - DeploymentHistory (pinned rows, filters, compact rows, folded deploy runs, "Show more", output loaded on open), PodStatusDisplay, QuickDeployDialog, QuotaConfigDialog (`quotaFields.ts`: field list and validation).
   - InstanceQuota (Resource quota section of the instance page: effective values, source chips, override dialog).
-  - ExtendTtlMenu, FavoriteButton, FollowButton, NotificationCenter (`NotificationTitle.tsx`: row title that also says "unread" to a screen reader).
+  - ExtendTtlMenu, FavoriteButton, FollowButton, NotificationCenter (`variant`: `row` in the expanded sidebar, `rail` with a badge in the collapsed sidebar, `bar` in the phone app bar; the name is "Notifications, 3 new", on the rail "Notifications, 99+ new" over 99; `NotificationTitle.tsx`: row title that also says "unread" to a screen reader).
   - InstanceActionsMenu (custom actions of the instance "Actions" menu; `useJobLog`, `JobLogPanel`, `JobLogDialog`), JsonResultView.
   - ActionRunHistory (Action runs of the instance page: result chips, parameters, "Show more", "Show log").
   - SetupWizard (first-run checklist: cluster, template, instance).
@@ -84,8 +92,8 @@ Use `timeAgo(date)` from `src/utils/timeAgo.ts` for relative time. It returns st
 Keep recently used items in `localStorage` for quick access. Use a validated array of IDs with a maximum size. Parse it safely: validate the JSON and check the shape. Example: the key `recentTemplates` in the Templates gallery. Use `trackRecentTemplate()` from `src/utils/recentTemplates.ts` to add entries.
 
 ### Bulk Operations UI
-Use checkboxes for multi-select and a toolbar for the bulk actions.
-- Show a `Toolbar` with action buttons when items are selected.
+Use checkboxes for multi-select and a `BottomBar` for the bulk actions.
+- Mount a `BottomBar` with the selection count as the summary while items are selected. Older pages still use a `Toolbar` until their design A issue (#754) moves them.
 - Use `ConfirmDialog` before a destructive action.
 - Show the results in a dialog with a success or error status for each item.
 

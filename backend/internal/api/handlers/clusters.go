@@ -52,15 +52,18 @@ type ClusterSummary struct {
 	IsDefault        bool   `json:"is_default"`
 	AllowPortForward bool   `json:"allow_port_forward"`
 	AllowExec        bool   `json:"allow_exec"`
+	// MaxInstancesPerUser is the instance limit per user on this cluster. 0 means no limit.
+	MaxInstancesPerUser int `json:"max_instances_per_user"`
 }
 
 func newClusterSummary(cl *models.Cluster) ClusterSummary {
 	return ClusterSummary{
-		ID:               cl.ID,
-		Name:             cl.Name,
-		IsDefault:        cl.IsDefault,
-		AllowPortForward: cl.AllowPortForward,
-		AllowExec:        cl.AllowExec,
+		ID:                  cl.ID,
+		Name:                cl.Name,
+		IsDefault:           cl.IsDefault,
+		AllowPortForward:    cl.AllowPortForward,
+		AllowExec:           cl.AllowExec,
+		MaxInstancesPerUser: cl.MaxInstancesPerUser,
 	}
 }
 
@@ -237,7 +240,7 @@ func NewClusterHandlerWithQuotas(
 
 // ListClusters godoc
 // @Summary      List all clusters
-// @Description  Returns all registered clusters. Kubeconfig data is never included in responses. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec).
+// @Description  Returns all registered clusters. Kubeconfig data is never included in responses. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
 // @Tags         clusters
 // @Produce      json
 // @Success      200  {array}   models.Cluster         "Full details (admin/devops)"
@@ -364,7 +367,7 @@ func (h *ClusterHandler) CreateCluster(c *gin.Context) {
 
 // GetCluster godoc
 // @Summary      Get cluster details
-// @Description  Returns a single cluster by ID. Kubeconfig data is never included. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec).
+// @Description  Returns a single cluster by ID. Kubeconfig data is never included. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).
 // @Tags         clusters
 // @Produce      json
 // @Param        id  path  string  true  "Cluster ID"

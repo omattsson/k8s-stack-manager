@@ -87,6 +87,8 @@ func NewTemplateHandlerWithVersions(
 type TemplateListItem struct {
 	models.StackTemplate
 	DefinitionCount int `json:"definition_count"`
+	// Omitted when the chart count failed, so the gallery does not show "0 charts".
+	ChartCount *int `json:"chart_count,omitempty"`
 }
 
 // TemplateDetailResponse is a flat response for GET /templates/:id that embeds
@@ -106,6 +108,9 @@ type TemplateDetailResponse struct {
 	// IDs at publish time; Use Template accepts them as chart_overrides keys.
 	// Null when the template has no snapshot.
 	PublishedCharts []models.TemplateChartConfig `json:"published_charts"`
+	// DefinitionCount is the number of definitions made from the template.
+	// Omitted when the count fails.
+	DefinitionCount *int `json:"definition_count,omitempty"`
 }
 
 // DefinitionWithChartsResponse is a flat response for endpoints that return a
@@ -117,7 +122,7 @@ type DefinitionWithChartsResponse struct {
 
 // ListTemplates godoc
 // @Summary     List stack templates
-// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
+// @Description List published templates for regular users, all templates for devops/admin. Includes definition_count, chart_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.
 // @Description name filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.
 // @Tags        templates
 // @Accept      json
@@ -171,7 +176,7 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		return
 	}
 
-	// Batch-fetch definition counts and owner usernames (2 queries instead of N+1).
+	// Batch-fetch definition counts, chart counts and owner usernames (3 queries instead of N+1).
 	templateIDs := make([]string, len(templates))
 	ownerIDs := make([]string, len(templates))
 	for i, t := range templates {
@@ -189,6 +194,16 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		}
 	}
 
+	var chartCountMap map[string]int
+	if h.chartRepo != nil && len(templateIDs) > 0 {
+		counts, countErr := h.chartRepo.CountByTemplateIDs(c.Request.Context(), templateIDs)
+		if countErr != nil {
+			logLookupError(c.Request.Context(), "failed to batch-fetch chart counts", countErr)
+		} else {
+			chartCountMap = counts
+		}
+	}
+
 	usernameMap := lookupUsernames(c.Request.Context(), h.userRepo, ownerIDs)
 
 	teamPtrs := make([]*models.StackTemplate, len(templates))
@@ -203,6 +218,10 @@ func (h *TemplateHandler) ListTemplates(c *gin.Context) {
 		items[i] = TemplateListItem{
 			StackTemplate:   t,
 			DefinitionCount: defCountMap[t.ID],
+		}
+		if chartCountMap != nil {
+			n := chartCountMap[t.ID]
+			items[i].ChartCount = &n
 		}
 	}
 
@@ -419,6 +438,15 @@ func (h *TemplateHandler) GetTemplate(c *gin.Context) {
 		StackTemplate:         *tmpl,
 		Charts:                charts,
 		HasUnpublishedChanges: true,
+	}
+	if h.definitionRepo != nil {
+		counts, countErr := h.definitionRepo.CountByTemplateIDs(c.Request.Context(), []string{id})
+		if countErr != nil {
+			logLookupError(c.Request.Context(), "failed to fetch the definition count", countErr)
+		} else {
+			n := counts[id]
+			resp.DefinitionCount = &n
+		}
 	}
 	if h.versionRepo != nil {
 		release, relErr := latestTemplateRelease(c.Request.Context(), h.versionRepo, h.chartRepo, id)
@@ -933,6 +961,9 @@ type instantiateTemplateRequest struct {
 	// (mapped by chart name) or a chart name. Keys for charts that are not in
 	// the published snapshot are ignored.
 	ChartOverrides map[string]string `json:"chart_overrides"`
+	// ExcludedCharts are chart names to leave out of the definition (#829).
+	// A required chart gives 400; names not in the release are ignored.
+	ExcludedCharts []string `json:"excluded_charts"`
 	// TeamID of the new definition (#120). Omitted or null: the team of the
 	// template. "": no team.
 	TeamID *string `json:"team_id"`
@@ -943,11 +974,12 @@ type instantiateTemplateRequest struct {
 // @Description Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body ("" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.
 // @Description A template that is not published, or has no snapshot, gives 409 "Template has no published version".
 // @Description chart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.
+// @Description excluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.
 // @Tags        templates
 // @Accept      json
 // @Produce     json
 // @Param       id   path     string                true "Template ID"
-// @Param       body body     instantiateTemplateRequest true "Definition name, description and optional chart_overrides (default values per chart) and optional team_id"
+// @Param       body body     instantiateTemplateRequest true "Definition name, description, optional chart_overrides (default values per chart), optional excluded_charts and optional team_id"
 // @Success     201  {object} DefinitionWithChartsResponse
 // @Failure     400  {object} map[string]string
 // @Failure     401  {object} map[string]string
@@ -1013,12 +1045,23 @@ func (h *TemplateHandler) InstantiateTemplate(c *gin.Context) {
 			}
 		}
 	}
-	releaseCharts := make([]models.TemplateChartConfig, len(release.Charts))
-	copy(releaseCharts, release.Charts)
-	for i := range releaseCharts {
-		if values, ok := overrides[releaseCharts[i].ChartName]; ok {
-			releaseCharts[i].DefaultValues = values
+	excluded := make(map[string]bool, len(input.ExcludedCharts))
+	for _, name := range input.ExcludedCharts {
+		excluded[name] = true
+	}
+	releaseCharts := make([]models.TemplateChartConfig, 0, len(release.Charts))
+	for _, rc := range release.Charts {
+		if excluded[rc.ChartName] {
+			if rc.Required {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Chart %q is required by the template", rc.ChartName)})
+				return
+			}
+			continue
 		}
+		if values, ok := overrides[rc.ChartName]; ok {
+			rc.DefaultValues = values
+		}
+		releaseCharts = append(releaseCharts, rc)
 	}
 
 	now := time.Now().UTC()

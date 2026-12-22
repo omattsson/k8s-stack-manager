@@ -10,7 +10,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   IconButton,
@@ -29,18 +28,26 @@ import {
   MenuItem,
 } from '@mui/material';
 import KeyIcon from '@mui/icons-material/Key';
-import DeleteIcon from '@mui/icons-material/Delete';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
-import SaveIcon from '@mui/icons-material/Save';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import SecurityOutlinedIcon from '@mui/icons-material/SecurityOutlined';
 import { apiKeyService, notificationService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import type { APIKey, CreateAPIKeyRequest, CreateAPIKeyResponse, NotificationPreference } from '../../types';
 import LoadingState from '../../components/LoadingState';
-import { eventTypeLabel, mergePreferences } from '../../utils/notificationEventTypes';
+import { EVENT_GROUPS, eventTypeLabel, mergePreferences } from '../../utils/notificationEventTypes';
+import BottomBar from '../../components/BottomBar';
+import EditedTag from '../../components/EditedTag';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import PageHeader from '../../components/PageHeader';
+import EmptyState from '../../components/EmptyState';
+import TableScrollBox from '../../components/TableScrollBox';
+import RowAction from '../../components/RowAction';
+import { toneChipProps } from '../../components/StatusChip';
+import { useTeams } from '../../hooks/useTeams';
+import { ROLE_LABEL } from '../../utils/roles';
+import { visuallyHidden } from '../../utils/visuallyHidden';
+import { FONT_FAMILY_MONO } from '../../theme/typography';
 
 type ExpiryMode = 'preset' | 'custom';
 
@@ -68,14 +75,31 @@ const computeExpiryDate = (days: number): Date => {
   return date;
 };
 
-const getRoleChipColor = (role: string): 'error' | 'warning' | 'default' => {
-  if (role === 'admin') return 'error';
-  if (role === 'devops') return 'warning';
-  return 'default';
+const inDays = (iso: string) => {
+  const n = Math.max(1, Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000));
+  return `in ${n} day${n === 1 ? '' : 's'}`;
 };
+
+const expiresCell = (iso?: string) => {
+  const status = getExpiryStatus(iso);
+  if (!iso || status === 'never') return 'Never';
+  if (status === 'expired') {
+    return <Chip size="small" label={`Expired ${new Date(iso).toLocaleDateString()}`} {...toneChipProps('error')} />;
+  }
+  if (status === 'expiring-soon') {
+    return <Chip size="small" label={`Expires soon (${inDays(iso)})`} {...toneChipProps('warning')} />;
+  }
+  return inDays(iso);
+};
+
+const dtSx = { color: 'text.secondary' };
+const ddSx = { m: 0, minWidth: 0, overflowWrap: 'anywhere' };
 
 const Profile = () => {
   const { user: currentUser, oidcConfig, authProvider, authEmail } = useAuth();
+  const { myTeams, showTeam } = useTeams();
+  // The backend sends auth_provider "local" for local users; only other values are SSO.
+  const sso = !!authProvider && authProvider !== 'local';
 
   const [apiKeys, setApiKeys] = useState<APIKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,6 +126,11 @@ const Profile = () => {
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreference[]>([]);
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsSaving, setNotifPrefsSaving] = useState(false);
+  const [savedPrefs, setSavedPrefs] = useState<NotificationPreference[]>([]);
+  const [notifPrefsError, setNotifPrefsError] = useState(false);
+  // A failed PUT can be partly written: the page reloads from the server when the bar closes.
+  const saveFailed = useRef(false);
+  const notifHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const fetchApiKeys = useCallback(async () => {
     if (!currentUser) return;
@@ -129,12 +158,16 @@ const Profile = () => {
 
   const fetchNotifPrefs = useCallback(async () => {
     setNotifPrefsLoading(true);
+    setNotifPrefsError(false);
     try {
-      const prefs = await notificationService.getPreferences();
-      setNotifPrefs(mergePreferences(prefs ?? [], currentUser?.role));
+      const prefs = mergePreferences((await notificationService.getPreferences()) ?? [], currentUser?.role);
+      setNotifPrefs(prefs);
+      setSavedPrefs(prefs);
     } catch {
-      // Initialize with defaults (all on) on error
-      setNotifPrefs(mergePreferences([], currentUser?.role));
+      // Defaults would look saved, and Save sends only changed rows: show no switches.
+      setNotifPrefs([]);
+      setSavedPrefs([]);
+      setNotifPrefsError(true);
     } finally {
       setNotifPrefsLoading(false);
     }
@@ -150,18 +183,45 @@ const Profile = () => {
     );
   };
 
+  const savedByType = new Map(savedPrefs.map((p) => [p.event_type, p.enabled]));
+  const changes = notifPrefs.filter((p) => savedByType.get(p.event_type) !== p.enabled);
+  const isDirty = changes.length > 0;
+  useUnsavedChanges(isDirty && !notifPrefsSaving);
+  const changeSummary = changes.length === 1
+    ? `Unsaved change: ${eventTypeLabel(changes[0].event_type)} turned ${changes[0].enabled ? 'on' : 'off'}`
+    : `Unsaved changes: ${changes.length} notifications`;
+
   const handleSavePrefs = async () => {
+    const sent = changes.map(({ event_type, enabled }) => ({ event_type, enabled }));
     setNotifPrefsSaving(true);
     try {
-      await notificationService.updatePreferences(
-        notifPrefs.map((p) => ({ event_type: p.event_type, enabled: p.enabled })),
-      );
+      await notificationService.updatePreferences(sent);
+      const sentByType = new Map(sent.map((p) => [p.event_type, p.enabled]));
+      setSavedPrefs((prev) => prev.map((p) => (sentByType.has(p.event_type) ? { ...p, enabled: sentByType.get(p.event_type)! } : p)));
+      saveFailed.current = false;
       showPrefSuccess('Notification preferences saved');
+      // Only from the bar or from nothing: a toggle made while the request ran keeps its focus.
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest('[role="region"][aria-label="Page actions"]')) notifHeadingRef.current?.focus();
     } catch {
+      saveFailed.current = true;
       showPrefError('Failed to save notification preferences');
     } finally {
       setNotifPrefsSaving(false);
     }
+  };
+
+  // The bar closed (Discard, or changes undone by hand) after a failed save: the server may hold part of it.
+  useEffect(() => {
+    if (!isDirty && saveFailed.current) {
+      saveFailed.current = false;
+      fetchNotifPrefs();
+    }
+  }, [isDirty, fetchNotifPrefs]);
+
+  const handleDiscardPrefs = () => {
+    setNotifPrefs(savedPrefs);
+    notifHeadingRef.current?.focus();
   };
 
   const handleGenerateKey = async () => {
@@ -218,200 +278,174 @@ const Profile = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        My Profile
-      </Typography>
+      <PageHeader
+        title="Profile"
+        description="Your account, your API keys for stackctl and scripts, and which events notify you."
+      />
 
       {currentUser && (
-        <Paper sx={{ p: 3, mb: 4 }}>
-          <Typography variant="h6" component="h2" gutterBottom>
-            Account Details
+        <Paper component="section" aria-labelledby="profile-account" sx={{ p: 3, mb: 3 }}>
+          <Typography id="profile-account" variant="h6" component="h2" sx={{ mb: 1.5 }}>
+            Account
           </Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 1, alignItems: 'center' }}>
-            <Typography color="text.secondary">Username:</Typography>
-            <Typography>{currentUser.username}</Typography>
-            <Typography color="text.secondary">Display Name:</Typography>
-            <Typography>{currentUser.display_name || '—'}</Typography>
-            <Typography color="text.secondary">Role:</Typography>
-            <Box>
-              <Chip label={currentUser.role} size="small" color={getRoleChipColor(currentUser.role)} />
-            </Box>
-            <Typography color="text.secondary">Authentication:</Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              {/* The backend sends auth_provider "local" for local users; only other values are SSO. */}
-              {authProvider && authProvider !== 'local' ? (
-                <Chip
-                  icon={<SecurityOutlinedIcon />}
-                  label={`SSO via ${oidcConfig?.provider_name || authProvider}`}
-                  size="small"
-                  color="info"
-                  variant="outlined"
-                />
-              ) : (
-                <Chip
-                  icon={<LockOutlinedIcon />}
-                  label="Local account"
-                  size="small"
-                  variant="outlined"
-                />
-              )}
-            </Box>
+          <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 0.75, m: 0, typography: 'body2' }}>
+            <Box component="dt" sx={dtSx}>Username</Box>
+            <Box component="dd" sx={ddSx}>{currentUser.username}</Box>
+            <Box component="dt" sx={dtSx}>Name</Box>
+            <Box component="dd" sx={ddSx}>{currentUser.display_name || '—'}</Box>
             {authEmail && (
               <>
-                <Typography color="text.secondary">Email:</Typography>
-                <Typography>{authEmail}</Typography>
+                <Box component="dt" sx={dtSx}>Email</Box>
+                <Box component="dd" sx={ddSx}>{authEmail}</Box>
+              </>
+            )}
+            <Box component="dt" sx={dtSx}>Role</Box>
+            <Box component="dd" sx={ddSx}>
+              {ROLE_LABEL[currentUser.role] ?? currentUser.role}
+              {sso && ', from SSO'}
+            </Box>
+            <Box component="dt" sx={dtSx}>Sign-in</Box>
+            <Box component="dd" sx={ddSx}>
+              {sso ? `SSO via ${oidcConfig?.provider_name || authProvider}` : 'Local account'}
+            </Box>
+            {showTeam && (
+              <>
+                <Box component="dt" sx={dtSx}>Teams</Box>
+                <Box component="dd" sx={ddSx}>
+                  {myTeams?.length ? myTeams.map((t) => t.name).join(', ') : 'None'}
+                </Box>
               </>
             )}
           </Box>
         </Paper>
       )}
 
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h5" component="h2">API Keys</Typography>
-        <Button
-          variant="outlined"
-          startIcon={<KeyIcon />}
-          onClick={() => {
-            setGenerateKeyOpen(true);
-            setGenerateKeyForm({ name: '' });
-            setExpiryMode('preset');
-            setPresetDays(90);
-            setGenerateKeyError(null);
-          }}
-        >
-          Generate API Key
-        </Button>
-      </Box>
+      <Paper component="section" sx={{ p: 3, mb: 3 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 1.5 }}>
+          <Typography variant="h6" component="h2">API keys</Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<KeyIcon />}
+            onClick={() => {
+              setGenerateKeyOpen(true);
+              setGenerateKeyForm({ name: '' });
+              setExpiryMode('preset');
+              setPresetDays(90);
+              setGenerateKeyError(null);
+            }}
+          >
+            Generate API key
+          </Button>
+        </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {loading ? (
-        <LoadingState label="Loading API keys..." />
-      ) : (
-        <Paper>
-          {apiKeys.length === 0 ? (
-            <Box sx={{ p: 3, textAlign: 'center' }}>
-              <Typography color="text.secondary">
-                No API keys yet. Generate one to use with automated tools.
-              </Typography>
-            </Box>
-          ) : (
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Prefix</TableCell>
-                    <TableCell>Created</TableCell>
-                    <TableCell>Last Used</TableCell>
-                    <TableCell>Expires</TableCell>
-                    <TableCell>Actions</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {apiKeys.map((key) => (
-                    <TableRow key={key.id}>
-                      <TableCell>{key.name}</TableCell>
-                      <TableCell>
-                        <Typography sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                          {key.prefix}...
-                        </Typography>
-                      </TableCell>
-                      <TableCell>{new Date(key.created_at).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        {key.last_used_at ? new Date(key.last_used_at).toLocaleDateString() : '—'}
-                      </TableCell>
-                      <TableCell>
-                        {(() => {
-                          const status = getExpiryStatus(key.expires_at);
-                          if (status === 'never') return 'Never';
-                          const dateStr = new Date(key.expires_at!).toLocaleDateString();
-                          if (status === 'expired') {
-                            return (
-                              <Chip label={`Expired ${dateStr}`} size="small" color="error" variant="outlined" />
-                            );
-                          }
-                          if (status === 'expiring-soon') {
-                            return (
-                              // Says it in words: the colour alone would be the only signal.
-                              <Chip label={`Expires soon ${dateStr}`} size="small" color="warning" variant="outlined" />
-                            );
-                          }
-                          return dateStr;
-                        })()}
-                      </TableCell>
-                      <TableCell>
-                        <Tooltip title="Revoke key">
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => setRevokeKeyTarget(key)}
-                            aria-label={`Revoke key ${key.name}`}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </Paper>
-      )}
-
-      {/* ── Notification Preferences ──────────────────────────────── */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, mt: 4 }}>
-        <Typography variant="h5" component="h2">Notification Preferences</Typography>
-        <Button
-          variant="outlined"
-          startIcon={notifPrefsSaving ? <CircularProgress size={16} /> : <SaveIcon />}
-          onClick={handleSavePrefs}
-          disabled={notifPrefsSaving || notifPrefsLoading}
-        >
-          Save
-        </Button>
-      </Box>
-
-      {notifPrefsLoading ? (
-        <LoadingState label="Loading preferences..." />
-      ) : (
-        <Paper>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Event Type</TableCell>
-                <TableCell align="right">Enabled</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {notifPrefs.map((pref) => (
-                <TableRow key={pref.event_type}>
-                  <TableCell>
-                    {eventTypeLabel(pref.event_type)}
-                  </TableCell>
+        {loading ? (
+          <LoadingState label="Loading API keys..." />
+        ) : apiKeys.length === 0 ? (
+          <EmptyState title="No API keys yet" description="Generate one to use with stackctl or scripts." />
+        ) : (
+          <TableScrollBox label="API keys">
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Prefix</TableCell>
+                  <TableCell>Created</TableCell>
+                  <TableCell>Last used</TableCell>
+                  <TableCell>Expires</TableCell>
                   <TableCell align="right">
-                    <Switch
-                      checked={pref.enabled}
-                      onChange={() => handleTogglePref(pref.event_type)}
-                      slotProps={{
-                        input: {
-                          'aria-label': `Toggle ${eventTypeLabel(pref.event_type)}`,
-                        },
-                      }}
-                    />
+                    <Box component="span" sx={visuallyHidden}>Actions</Box>
                   </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Paper>
-      )}
+              </TableHead>
+              <TableBody>
+                {apiKeys.map((key) => (
+                  <TableRow key={key.id}>
+                    <TableCell>{key.name}</TableCell>
+                    <TableCell sx={{ fontFamily: FONT_FAMILY_MONO }}>{key.prefix}...</TableCell>
+                    <TableCell>{new Date(key.created_at).toLocaleDateString()}</TableCell>
+                    <TableCell>
+                      {key.last_used_at ? new Date(key.last_used_at).toLocaleDateString() : '—'}
+                    </TableCell>
+                    <TableCell>{expiresCell(key.expires_at)}</TableCell>
+                    <TableCell align="right">
+                      <RowAction label="Revoke" rowName={key.name} destructive onClick={() => setRevokeKeyTarget(key)} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableScrollBox>
+        )}
+      </Paper>
+
+      <Paper component="section" sx={{ p: 3, mb: 3 }}>
+        <Typography
+          variant="h6"
+          component="h2"
+          ref={notifHeadingRef}
+          tabIndex={-1}
+          sx={{ '&:focus': { outline: 'none' } }}
+        >
+          Notifications
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          For your stacks and the stacks you follow.
+        </Typography>
+
+        {notifPrefsLoading ? (
+          <LoadingState label="Loading preferences..." />
+        ) : notifPrefsError ? (
+          <Alert severity="error">Failed to load notification preferences</Alert>
+        ) : (
+          <TableScrollBox label="Notifications">
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Event</TableCell>
+                  <TableCell align="center">In the app</TableCell>
+                </TableRow>
+              </TableHead>
+              {EVENT_GROUPS.map(([group, types]) => {
+                const rows = types.flatMap((t) => notifPrefs.filter((p) => p.event_type === t));
+                if (rows.length === 0) return null;
+                return (
+                  <TableBody key={group}>
+                    <TableRow>
+                      <TableCell component="th" scope="rowgroup" colSpan={2} sx={{ fontWeight: 600, bgcolor: 'action.hover' }}>
+                        {group}
+                      </TableCell>
+                    </TableRow>
+                    {rows.map((pref) => {
+                      const label = eventTypeLabel(pref.event_type);
+                      return (
+                        <TableRow key={pref.event_type}>
+                          <TableCell component="th" scope="row">{label}</TableCell>
+                          {/* The switch input is 3 times as wide as its thumb: the padding keeps it inside the phone scroll box. */}
+                          <TableCell align="center" sx={{ whiteSpace: 'nowrap', pr: { xs: 7, md: 2 } }}>
+                            <Switch
+                              checked={pref.enabled}
+                              onChange={() => handleTogglePref(pref.event_type)}
+                              slotProps={{ input: { 'aria-label': `Notify me: ${label}` } }}
+                            />
+                            {savedByType.get(pref.event_type) !== pref.enabled && <EditedTag />}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                );
+              })}
+            </Table>
+          </TableScrollBox>
+        )}
+      </Paper>
 
       {/* ── Generate API Key Dialog ──────────────────────────────── */}
       <Dialog open={generateKeyOpen} onClose={() => setGenerateKeyOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Generate API Key</DialogTitle>
+        <DialogTitle>Generate API key</DialogTitle>
         <DialogContent>
           {generateKeyError && (
             <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{generateKeyError}</Alert>
@@ -552,6 +586,15 @@ const Profile = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {isDirty && (
+        <BottomBar
+          label="Page actions"
+          summary={changeSummary}
+          actions={[{ label: 'Discard', onClick: handleDiscardPrefs, disabled: notifPrefsSaving }]}
+          mainAction={{ label: 'Save', onClick: handleSavePrefs, disabled: notifPrefsSaving }}
+        />
+      )}
     </Box>
   );
 };

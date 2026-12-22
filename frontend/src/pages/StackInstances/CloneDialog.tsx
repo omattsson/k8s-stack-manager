@@ -97,7 +97,7 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
       });
       onCloned(cloned);
     } catch (err) {
-      setError(describeNameConflict(err) ?? (await describeApiError(err, 'Failed to clone instance')));
+      setError(describeNameConflict(err) ?? (await describeApiError(err, 'Failed to clone stack')));
       setSubmitting(false);
     }
   };
@@ -110,7 +110,7 @@ const CloneDialog = ({ open, source, onClose, onCloned }: CloneDialogProps) => {
       fullWidth
       aria-labelledby="clone-dialog-title"
     >
-      <DialogTitle id="clone-dialog-title">Clone Instance</DialogTitle>
+      <DialogTitle id="clone-dialog-title">Clone Stack</DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
           {error && <Alert severity="error">{error}</Alert>}

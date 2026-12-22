@@ -120,7 +120,7 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page);
     await page.goto('/stack-instances/compare');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
   });
 
@@ -128,18 +128,18 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page);
     await page.goto('/stack-instances/compare');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
-    await expect(page.getByLabel('Left instance')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByLabel('Right instance')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel('Left', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel('Right', { exact: true })).toBeVisible({ timeout: 10_000 });
   });
 
   test('compare button is present and initially disabled', async ({ page }) => {
     await mockCompareAPIs(page);
     await page.goto('/stack-instances/compare');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     const compareButton = page.getByRole('button', { name: 'Compare' });
@@ -147,15 +147,15 @@ test.describe('Stack Instance Comparison', () => {
     await expect(compareButton).toBeDisabled();
   });
 
-  test('info message shown when no comparison started', async ({ page }) => {
+  test('empty state shown when no comparison started', async ({ page }) => {
     await mockCompareAPIs(page);
     await page.goto('/stack-instances/compare');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     await expect(
-      page.getByText('Select two instances above and click Compare to see their differences.'),
+      page.getByText('Pick two stacks to compare'),
     ).toBeVisible();
   });
 
@@ -163,13 +163,13 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Compare' }).click();
     await expect(page).toHaveURL(/\/stack-instances\/compare/, { timeout: 10_000 });
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
   });
 
@@ -177,40 +177,48 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page, mockCompareResult);
     await page.goto('/stack-instances/compare?left=inst-001&right=inst-002');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
-    // Wait for comparison results to load (auto-triggered by URL params)
-    await expect(page.getByRole('heading', { name: 'frontend-app-dev' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('heading', { name: 'frontend-app-staging' })).toBeVisible();
-
-    // Verify chart tabs are rendered
-    await expect(page.getByRole('tab', { name: /nginx/ })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /redis/ })).toBeVisible();
+    // Comparison is auto-triggered by the URL params. Two replaced lines: 2 removed, 2 added.
+    await expect(page.getByRole('tab', { name: 'nginx (4 changes)' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('tab', { name: 'redis (no changes)' })).toBeVisible();
   });
 
-  test('shows "No differences" chip for identical chart values', async ({ page }) => {
+  test('keeps the chart tab after a reload, and the switch shows unchanged lines', async ({ page }) => {
+    await mockCompareAPIs(page, mockCompareResult);
+    await page.goto('/stack-instances/compare?left=inst-001&right=inst-002&chart=redis');
+    const redisTab = page.getByRole('tab', { name: /redis/ });
+    await expect(redisTab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+
+    await page.reload();
+    await expect(redisTab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.getByText('maxmemory: 256mb')).toHaveCount(0);
+    await page.getByRole('switch', { name: 'Show unchanged lines' }).click();
+    await expect(panel.getByText('maxmemory: 256mb').first()).toBeVisible();
+  });
+
+  test('writes the chart tab to the URL', async ({ page }) => {
     await mockCompareAPIs(page, mockCompareResult);
     await page.goto('/stack-instances/compare?left=inst-001&right=inst-002');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     // Wait for results
     await expect(page.getByRole('tab', { name: /redis/ })).toBeVisible({ timeout: 10_000 });
 
-    // Click the redis tab (which has no differences)
     await page.getByRole('tab', { name: /redis/ }).click();
-
-    // Verify "No differences" chip is shown
-    await expect(page.getByText('No differences')).toBeVisible({ timeout: 5_000 });
+    await expect(page).toHaveURL(/[?&]chart=redis/);
   });
 
   test('shows "No charts found" when comparison has empty charts', async ({ page }) => {
     await mockCompareAPIs(page, mockCompareIdentical);
     await page.goto('/stack-instances/compare?left=inst-001&right=inst-002');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     await expect(page.getByText('No charts found for comparison.')).toBeVisible({
@@ -222,22 +230,22 @@ test.describe('Stack Instance Comparison', () => {
     await mockCompareAPIs(page);
     await page.goto('/stack-instances/compare');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Compare Stack Instances' }),
+      page.getByRole('heading', { level: 1, name: 'Compare stacks', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     // Select same instance for left
-    const leftInput = page.getByLabel('Left instance');
+    const leftInput = page.getByLabel('Left', { exact: true });
     await leftInput.click();
     await page.getByRole('option', { name: /frontend-app-dev/ }).click();
 
     // Select same instance for right
-    const rightInput = page.getByLabel('Right instance');
+    const rightInput = page.getByLabel('Right', { exact: true });
     await rightInput.click();
     await page.getByRole('option', { name: /frontend-app-dev/ }).click();
 
     // Warning should appear
     await expect(
-      page.getByText('Please select two different instances to compare.'),
+      page.getByText('Pick two different stacks to compare.'),
     ).toBeVisible({ timeout: 5_000 });
 
     // Compare button should remain disabled

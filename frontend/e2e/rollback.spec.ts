@@ -107,7 +107,7 @@ async function mockInstance(
 async function openRollbackDialog(page: Page, instanceId: string) {
   await page.goto(`/stack-instances/${instanceId}`);
   await page.getByRole('button', { name: 'Rollback', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Roll Back Instance' });
+  const dialog = page.getByRole('dialog', { name: 'Roll Back Stack' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -188,7 +188,7 @@ test.describe('Rollback', () => {
     await expect(rows).toHaveCount(3);
     await rows.nth(2).click();
     await page.getByRole('button', { name: 'Roll back to this deploy' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Roll Back Instance' });
+    const dialog = page.getByRole('dialog', { name: 'Roll Back Stack' });
     await expect(dialog.getByRole('radio').nth(2)).toBeChecked();
   });
 
@@ -278,7 +278,7 @@ test.describe('Rollback', () => {
     // The rejected rollback is pinned as the last failure. Open it in the
     // list: it shows the reason of the hook.
     await expect(page.getByRole('list', { name: 'Pinned operations' }).getByText('Last failure', { exact: true })).toBeVisible();
-    await page.getByRole('list', { name: 'Operations', exact: true }).getByRole('button', { name: /rollback\s*error/i }).click();
+    await page.getByRole('list', { name: 'Operations', exact: true }).getByRole('button', { name: /rollback\s*failed/i }).click();
     await expect(page.getByTestId(`deploy-log-output-${inst.id}-r1`)).toContainText(`Error: ${REJECT_REASON}`);
   });
 

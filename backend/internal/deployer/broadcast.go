@@ -17,6 +17,8 @@ type deploymentStatusPayload struct {
 	// Action is the operation of the log: deploy, stop, clean or rollback.
 	// Omitted when unknown (older clients ignore the field).
 	Action string `json:"action,omitempty"`
+	// DeleteAfterClean is true on the cleaning status of a clean that starts a delete.
+	DeleteAfterClean bool `json:"delete_after_clean,omitempty"`
 }
 
 // deploymentLogPayload is the WebSocket payload for real-time log streaming.
@@ -33,17 +35,22 @@ func (m *Manager) broadcastStatus(instanceID, status, logID string) {
 
 // broadcastStatusWithError sends a deployment status update with an optional error message.
 func (m *Manager) broadcastStatusWithError(instanceID, status, logID, errorMessage string) {
-	if m.hub == nil {
-		return
-	}
-
-	msg, err := websocket.NewMessage("deployment.status", deploymentStatusPayload{
+	m.sendStatus(deploymentStatusPayload{
 		InstanceID:   instanceID,
 		Status:       status,
 		LogID:        logID,
 		ErrorMessage: errorMessage,
 		Action:       m.logAction(logID, status),
 	})
+}
+
+// sendStatus sends a deployment status payload via WebSocket.
+func (m *Manager) sendStatus(p deploymentStatusPayload) {
+	if m.hub == nil {
+		return
+	}
+
+	msg, err := websocket.NewMessage("deployment.status", p)
 	if err != nil {
 		slog.Error("failed to create deployment status message", "error", err)
 		return

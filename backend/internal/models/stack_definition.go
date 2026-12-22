@@ -31,6 +31,9 @@ type StackDefinition struct {
 	// ChartCount is the number of charts. It is computed, not stored; the
 	// paged list sets it (the list does not load the charts).
 	ChartCount *int `json:"chart_count,omitempty" gorm:"-" readonly:"true"`
+	// InstanceCount is the number of stack instances, including those being
+	// deleted. It is computed, not stored; the paged list and GET /:id set it.
+	InstanceCount *int `json:"instance_count,omitempty" gorm:"-" readonly:"true"`
 }
 
 // StackDefinitionFilter selects the stack definitions that ListPaged

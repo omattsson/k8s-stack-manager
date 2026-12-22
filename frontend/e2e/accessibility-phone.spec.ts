@@ -81,7 +81,7 @@ test.describe('Accessibility: phone layout', () => {
         ...dashboard(),
         phone: true,
         ready: async (p, runAxe) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar).toBeVisible();
           await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });
@@ -97,10 +97,10 @@ test.describe('Accessibility: phone layout', () => {
     test(`dialog (${mode}, phone)`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/admin/notification-channels',
-        heading: 'Notification Channels',
+        heading: 'Notification channels',
         phone: true,
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: 'Create Channel' }).tap();
+          await p.getByRole('button', { name: 'New channel' }).tap();
           const dialog = p.getByRole('dialog');
           await expect(dialog).toBeVisible();
           await runAxe({ selector: '[role=dialog]', checked: dialog.locator('h2') });
@@ -113,13 +113,14 @@ test.describe('Accessibility: phone layout', () => {
       test(`toast ${severity} (${mode}, phone)`, async ({ page }) => {
         await checkPage(page, mode, {
           path: '/profile',
-          heading: 'My Profile',
+          heading: 'Profile',
           phone: true,
           before: (p) => p.route(/\/api\/v1\/notifications\/preferences$/, (route) => (
             route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
           )),
           ready: async (p, runAxe) => {
-            await p.getByRole('button', { name: 'Save', exact: true }).tap();
+            await p.getByRole('switch', { name: 'Notify me: Stack created' }).tap();
+            await p.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).tap();
             const toast = p.locator(`[data-testid=toast-stack] .MuiAlert-color${severity}`);
             await expect(toast, `the ${severity} toast did not appear`).toBeVisible();
             await expect(toast.locator('.MuiAlert-message')).toHaveText(
@@ -138,7 +139,7 @@ test.describe('Accessibility: phone layout', () => {
         ...dashboard(),
         phone: true,
         ready: async (p, runAxe) => {
-          await p.locator('header').getByRole('button', { name: /^Open notifications/ }).tap();
+          await p.locator('header').getByRole('button', { name: /^Notifications/ }).tap();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           await runAxe({ selector: '.MuiPopover-paper', checked: popover.getByRole('heading', { name: 'Notifications' }) });
@@ -150,7 +151,7 @@ test.describe('Accessibility: phone layout', () => {
     // the app bar off the screen, with no scroll bar to show it.
     const WIDE_NOTIFICATIONS: [string, { name: string; unread: number; isRead: boolean }][] = [
       ['a long stack name', { name: `stack-${'a'.repeat(70)}`, unread: 0, isRead: true }],
-      ['the Mark all read button', { name: 'stack-short', unread: 44, isRead: true }],
+      ['the Mark all as read button', { name: 'stack-short', unread: 44, isRead: true }],
       // The text that says "unread" to a screen reader must take no room.
       ['an unread row', { name: 'stack-short', unread: 1, isRead: false }],
     ];
@@ -166,6 +167,7 @@ test.describe('Accessibility: phone layout', () => {
                 notifications: [{
                   id: 'a11y-wide', user_id: 'u', type: 'deployment.success', title: `Deployed ${name}`,
                   message: `Stack ${name} has been created`, is_read: isRead, created_at: '2026-10-19T10:00:00Z',
+                  entity_type: 'stack_instance', entity_id: 'a11y-wide',
                 }],
                 total: 1,
                 unread_count: unread,
@@ -174,9 +176,16 @@ test.describe('Accessibility: phone layout', () => {
           )),
           ready: async (p, runAxe) => {
             await expect(p.getByText(`Stack ${name} has been created`)).toBeVisible();
-            if (unread) await expect(p.getByRole('button', { name: 'Mark all read' })).toBeVisible();
+            if (unread) await expect(p.getByRole('button', { name: 'Mark all as read' })).toBeVisible();
+            // Phone layout (#825): Open under the title, and the All/Unread group as wide as the list.
+            const title = await p.locator('main tbody td').first().locator('p').first().boundingBox();
+            const openLink = await p.getByRole('link', { name: `Open Deployed ${name}` }).boundingBox();
+            expect(openLink!.y, 'Open is under the title').toBeGreaterThanOrEqual(title!.y + title!.height);
+            const group = await p.getByRole('group', { name: 'Show' }).boundingBox();
+            const list = await p.locator('main section').first().boundingBox();
+            expect(Math.abs(group!.width - list!.width), 'the All/Unread group is full width').toBeLessThanOrEqual(1);
             expect(await p.evaluate(() => window.innerWidth), 'the layout stays as wide as the phone').toBe(iPhone.viewport.width);
-            const bell = await p.locator('header').getByRole('button', { name: /^Open notifications/ }).boundingBox();
+            const bell = await p.locator('header').getByRole('button', { name: /^Notifications/ }).boundingBox();
             expect((bell?.x ?? Infinity) + (bell?.width ?? 0), 'the bell stays on the screen').toBeLessThanOrEqual(iPhone.viewport.width);
             await runAxe();
           },

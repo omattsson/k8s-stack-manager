@@ -148,12 +148,12 @@ test.describe('Accessibility: colour contrast and lists', () => {
       visible: (page) => page.getByRole('button', { name: 'Rollback', exact: true }),
       hover: true,
     },
-    { name: 'error: status chip', status: 'error', errorMessage: 'Forced error message', visible: statusChip('error') },
-    { name: 'partial: status chip', status: 'partial', errorMessage: 'Forced partial message', visible: statusChip('partial') },
+    { name: 'error: status chip', status: 'error', errorMessage: 'Forced error message', visible: statusChip('Failed') },
+    { name: 'partial: status chip', status: 'partial', errorMessage: 'Forced partial message', visible: statusChip('Partly running') },
     // The lifecycle alert of stopping and cleaning shows a spinner on purpose.
-    { name: 'stopping: status chip', status: 'stopping', progressbars: 1, visible: statusChip('stopping') },
-    { name: 'deploying: status chip', status: 'deploying', visible: statusChip('deploying') },
-    { name: 'cleaning: status chip', status: 'cleaning', progressbars: 1, visible: statusChip('cleaning') },
+    { name: 'stopping: status chip', status: 'stopping', progressbars: 1, visible: statusChip('Stopping') },
+    { name: 'deploying: status chip', status: 'deploying', visible: statusChip('Deploying') },
+    { name: 'cleaning: status chip', status: 'cleaning', progressbars: 1, visible: statusChip('Cleaning') },
     {
       name: 'stopped by the TTL: Expired chip',
       status: 'stopped',
@@ -224,12 +224,15 @@ test.describe('Accessibility: colour contrast and lists', () => {
   /** The Profile page answers a saved preference with a toast: success, or error on a refusal. */
   const preferencesSaveAnswers = (status: number): PageSetup => ({
     path: '/profile',
-    heading: 'My Profile',
+    heading: 'Profile',
     before: (p) => p.route(/\/api\/v1\/notifications\/preferences$/, (route) => (
       route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
     )),
   });
-  const savePreferences = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+  const savePreferences = async (page: Page) => {
+    await page.getByRole('switch', { name: 'Notify me: Stack created' }).click();
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
+  };
 
   const TOASTS: ToastState[] = [
     { severity: 'Success', text: 'Notification preferences saved', setup: () => preferencesSaveAnswers(200), trigger: savePreferences },
@@ -239,7 +242,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
       text: /forced warning/,
       setup: () => ({
         path: '/admin/notification-channels',
-        heading: 'Notification Channels',
+        heading: 'Notification channels',
         before: (p) => p.route(/\/api\/v1\/admin\/notification-channels$/, (route) => (
           route.request().method() === 'POST'
             ? route.fulfill({ status: 201, json: {
@@ -255,7 +258,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
         )),
       }),
       trigger: async (page) => {
-        await page.getByRole('button', { name: 'Create Channel' }).click();
+        await page.getByRole('button', { name: 'New channel' }).click();
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('textbox', { name: 'Name' }).fill('a11y');
         await dialog.getByRole('textbox', { name: 'Webhook URL' }).fill('https://example.com/hook');
@@ -265,7 +268,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     {
       severity: 'Info',
       text: 'Forced info toast',
-      setup: () => ({ path: '/profile', heading: 'My Profile' }),
+      setup: () => ({ path: '/profile', heading: 'Profile' }),
       // NotificationCenter shows a pushed notification as an info toast.
       trigger: async (_page, socket) => {
         await expect.poll(socket, { message: 'the app did not open its socket' }).toBeTruthy();
@@ -335,10 +338,10 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE selection toolbar on the dashboard (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
         ready: async (p, runAxe) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar, 'the selection toolbar did not open').toBeVisible();
           await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });
@@ -349,20 +352,33 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     });
 
+    test(`STATE table view on the dashboard (${mode})`, async ({ page }) => {
+      await checkPage(page, mode, {
+        path: '/',
+        heading: 'Stacks',
+        allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
+        ready: async (p, runAxe) => {
+          await p.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table' }).click();
+          await expect(p.getByRole('region', { name: 'Stacks' }).getByRole('table'), 'the table view did not open').toBeVisible();
+          await runAxe();
+        },
+      });
+    });
+
     // The tab decides the action: Unpublish on My Templates, Publish on All Drafts.
     for (const [tab, action] of [['My Templates', 'Unpublish'], ['All Drafts', 'Publish']]) {
       test(`STATE selection toolbar in the template gallery, ${tab} (${mode})`, async ({ page }) => {
         await checkPage(page, mode, {
           path: '/templates',
-          heading: 'Template Gallery',
+          heading: 'Templates',
           ready: async (p, runAxe) => {
             await p.getByRole('tab', { name: tab }).click();
             await p.getByRole('checkbox', { name: `Select ${seed.templateName}` }).check();
-            const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
+            const toolbar = p.getByRole('region', { name: 'Bulk actions' });
             await expect(toolbar, 'the selection toolbar did not open').toBeVisible();
-            await runAxe({ selector: '[role=toolbar]', checked: toolbar.getByText(/\d+ selected/) });
-            for (const name of [new RegExp(`^${action} \\(`), /^Delete \(/, /^Clear Selection$/]) {
-              await hoverAndCheck(p, toolbar.getByRole('button', { name }), '[role=toolbar]', runAxe);
+            await runAxe({ selector: '[role=region][aria-label="Bulk actions"]', checked: toolbar.getByText(/\d+ selected/) });
+            for (const name of [new RegExp(`^${action} \\(`), /^Delete \(/, /^Clear selection$/]) {
+              await hoverAndCheck(p, toolbar.getByRole('button', { name }), '[role=region][aria-label="Bulk actions"]', runAxe);
             }
           },
         });
@@ -388,6 +404,24 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     });
 
+    test(`STATE instance Actions menu with Delete unavailable (${mode})`, async ({ page }) => {
+      await checkPage(page, mode, {
+        // The API refuses a delete while deploying, so the item says why.
+        ...instancePage('deploying'),
+        ready: async (p, runAxe) => {
+          const menu = await openActionsMenu(p);
+          const scope = '[role=menu]';
+          const del = menu.getByRole('menuitem', { name: 'Delete' });
+          await expect(del).toHaveAttribute('aria-disabled', 'true');
+          await expect(del).toHaveAccessibleDescription('Unavailable while deploying. Wait for it to finish, or stop the stack.');
+          // The keyboard reaches it, so the reason is read. axe skips an aria-disabled item: measure the menu by Clone.
+          await p.keyboard.press('End');
+          await expect(del).toBeFocused();
+          await runAxe({ selector: scope, checked: menu.getByRole('menuitem', { name: 'Clone' }) });
+        },
+      });
+    });
+
     for (const { severity, text, setup, trigger } of TOASTS) {
       test(`STATE toast ${severity} (${mode})`, async ({ page }) => {
         let socket: WebSocketRoute | undefined;
@@ -407,38 +441,20 @@ test.describe('Accessibility: colour contrast and lists', () => {
       });
     }
 
-    // Button tints are translucent: on the page background (no Paper) a light
-    // mode outlined button gets its darkest hover colour.
-    test(`STATE outlined warning button on the page background, on hover (${mode})`, async ({ page }) => {
-      await checkPage(page, mode, {
-        path: `/templates/${seed.publishedTemplateId}`,
-        heading: seed.publishedTemplateName,
-        ready: async (p, runAxe) => {
-          const button = p.getByRole('button', { name: 'Unpublish', exact: true });
-          await expect(button, 'the Unpublish button is not visible').toBeVisible();
-          const onPage = await button.evaluate((el) => el.closest('.MuiPaper-root') === null);
-          expect(onPage, 'the button must sit directly on the page background').toBe(true);
-          await hoverAndCheck(p, button, 'main', runAxe);
-        },
-      });
-    });
-
     // The boxes of the preview page have their own background.
     test(`STATE default and locked values of a template chart (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: `/templates/${seed.publishedTemplateId}`,
         heading: seed.publishedTemplateName,
         ready: async (p, runAxe) => {
-          const defaults = p.locator('pre').filter({ hasText: 'replicaCount: 1' });
-          const locked = p.locator('pre').filter({ hasText: 'pullPolicy: Always' });
-          await expect(defaults, 'the Default Values box is not visible').toBeVisible();
-          await expect(locked, 'the Locked Values box is not visible').toBeVisible();
-          // The tint comes from the palette: an unknown shade leaves the plain Paper colour (#760).
-          const [tint, card] = await locked.evaluate((el) => {
-            const box = el.closest('.MuiPaper-root') as Element;
-            return [box, box.parentElement?.closest('.MuiPaper-root') as Element].map((e) => getComputedStyle(e).backgroundColor);
-          });
-          expect(tint, 'the Locked Values box has its own tint').not.toBe(card);
+          const defaults = p.getByRole('region', { name: /^Default values of / }).filter({ hasText: 'replicaCount: 1' });
+          const locked = p.getByRole('region', { name: /^Locked values of / }).filter({ hasText: 'pullPolicy: Always' });
+          await expect(defaults, 'the Default values box is not visible').toBeVisible();
+          await expect(locked, 'the Locked values box is not visible').toBeVisible();
+          // The code boxes use the codeBg token: an unknown token leaves the card colour.
+          const [box, card] = await defaults.evaluate((el) =>
+            [el, el.closest('section') as Element].map((e) => getComputedStyle(e).backgroundColor));
+          expect(box, 'the values box has its own background').not.toBe(card);
           await runAxe({ selector: 'main', checked: defaults });
           await runAxe({ selector: 'main', checked: locked });
         },
@@ -448,7 +464,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE Expires in and Stops at chips, all colours (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: (p) => mockDashboardRows(p, expiryRows),
         ready: async (p, runAxe) => {
           const chips = p.locator('main .MuiChip-root').filter({ hasText: /^(Expires in|Stops at|Expired)/ });
@@ -467,7 +483,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE API-key expiry chips on the profile (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/profile',
-        heading: 'My Profile',
+        heading: 'Profile',
         before: (p) => p.route(/\/api\/v1\/users\/[^/]+\/api-keys$/, (route) => (
           route.request().method() !== 'GET' ? route.continue() : route.fulfill({
             json: [

@@ -194,31 +194,30 @@ test.describe('Exec (no cluster)', () => {
   test('the audit log filter offers exec and exec_end and sends the choice to the API', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
     await page.getByLabel('Action').click();
     await expect(page.getByRole('option', { name: 'exec_end' })).toBeVisible();
     const request = page.waitForRequest((r) => r.url().includes('/api/v1/audit-logs') && r.url().includes('action=exec'));
     await page.getByRole('option', { name: 'exec', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
     await request;
   });
 
-  test('the cluster form switch "Allow exec" is saved and read back', async ({ page }) => {
+  test('the cluster form checkbox "Allow exec into pods" is saved and read back', async ({ page }) => {
     await setClusterSwitch(false);
     await loginAsAdmin(page);
     await page.goto('/admin/clusters');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Management' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible({ timeout: 10_000 });
 
     const row = page.getByRole('row').filter({ hasText: clusterName });
     await row.getByRole('button', { name: `Edit ${clusterName}` }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Edit Cluster')).toBeVisible();
-    const sw = dialog.getByLabel('Allow exec');
+    await expect(dialog.getByRole('heading', { name: /^Edit / })).toBeVisible();
+    const sw = dialog.getByLabel('Allow exec into pods');
     await expect(sw).not.toBeChecked();
     await expect(dialog.getByText(/environment of the container, including secrets/)).toBeVisible();
     await sw.check();
-    await dialog.getByRole('button', { name: /Update|Save/ }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
 
     const stored = await (await api.get(`${API_BASE}/api/v1/clusters/${clusterId}`, { headers: auth(adminToken) })).json();
@@ -226,7 +225,7 @@ test.describe('Exec (no cluster)', () => {
     expect(stored.allow_port_forward, 'the other switch is untouched').toBe(false);
 
     await row.getByRole('button', { name: `Edit ${clusterName}` }).click();
-    await expect(page.getByRole('dialog').getByLabel('Allow exec')).toBeChecked();
+    await expect(page.getByRole('dialog').getByLabel('Allow exec into pods')).toBeChecked();
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   });
 

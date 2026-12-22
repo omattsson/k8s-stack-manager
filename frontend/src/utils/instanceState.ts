@@ -1,5 +1,10 @@
 import type { StackInstance } from '../types';
 
+/** The API refuses a delete in these statuses (409, deleteInstance in stack_instances.go). */
+export const DELETE_BLOCKED_STATUSES = new Set(['queued', 'deploying', 'stabilizing', 'stopping', 'cleaning']);
+/** A delete in these statuses uninstalls the releases and the namespace first (202). */
+export const CLEANUP_FIRST_STATUSES = new Set(['running', 'partial', 'stopped', 'error']);
+
 /**
  * Fields that an update response may not have although the server knows them:
  * the follow state. Other computed fields (for example `values_drift` or

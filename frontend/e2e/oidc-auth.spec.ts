@@ -56,7 +56,7 @@ test.describe('OIDC Authentication', () => {
 
     await expect(page.getByLabel('Username')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Password')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     await expect(
       page.getByRole('button', { name: /sign in with/i })
     ).not.toBeVisible();
@@ -183,7 +183,7 @@ test.describe('OIDC Authentication', () => {
 
     await expect(page.getByLabel('Username')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Password')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     await expect(
       page.getByRole('button', { name: /sign in with/i })
     ).not.toBeVisible();
@@ -203,7 +203,7 @@ test.describe('OIDC Authentication', () => {
 
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await expect(page).toHaveURL('/', { timeout: 10_000 });
   });

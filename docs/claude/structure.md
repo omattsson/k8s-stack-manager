@@ -134,13 +134,14 @@ frontend/src/
     Layout/                    # AppBar, navigation, footer shell
     ActionRunHistory/          # Action runs of the instance page: who, when, parameters, result chip, "Show more", "Show log" (JobLogDialog)
     AccessUrls/                # Access URL display for stack instances (kubectl port-forward hints only for devops and admin)
+    BottomBar/                 # Design A bar for save, create and bulk actions (sticky, More menu below 900 px)
     BrandLogo/                 # Logo from the branding config (falls back to the built-in /logo.svg)
     BranchSelector/            # Git branch picker with autocomplete
     ChartDiffList/             # Chart changes of a template version diff
-    ConfirmDialog/             # Reusable confirmation modal
+    ConfirmDialog/             # Reusable confirmation modal; requireText for typed confirmation; full screen below 900 px
     DeployPreviewDialog/       # Merged values preview before deploy (GET /stack-instances/:id/deploy-preview)
     DeploymentHistory/         # Deployment History of the instance page: pinned rows (running, current, last failure), filters, compact rows, folded deploy runs, "Show more"; a row loads its output on open (a running log: stored output, then the streamed lines, utils/liveLogLines)
-    EmptyState/                # Placeholder for empty lists
+    EmptyState/                # Dashed card for empty lists: title, one sentence, optional action
     EntityLink/                # Link to a related entity
     ErrorBoundary/             # React error boundary wrapper
     ExtendTtlMenu/             # Menu that adds time to the expiry of an instance (+1 h, +4 h, +24 h, Custom... with until)
@@ -150,15 +151,19 @@ frontend/src/
     JsonResultView/            # Readable view of a JSON action result
     LoadingState/              # Centered CircularProgress wrapper
     InstanceQuota/             # Resource quota section of the instance page: effective values and their source, override edit and remove (InstanceQuotaDialog)
+    Note/                      # Design A note line: neutral, warning, error
+    PageHeader/                # Design A page header: one h1, purpose line, breadcrumbs, actions
     PodStatusDisplay/          # Kubernetes pod status display
     ProtectedRoute/            # Auth-gated route wrapper (optional requiredRole)
-    NotificationCenter/        # Notification bell dropdown in the app bar; NotificationTitle.tsx: row title that also says "unread" to a screen reader
+    NotificationCenter/        # Notification bell and popover: row (expanded sidebar), rail (collapsed sidebar, badge), bar (phone app bar); NotificationTitle.tsx: row title that also says "unread" to a screen reader
     QuickDeployDialog/         # One-click template deploy modal
     QuotaConfigDialog/         # Resource quota configuration modal; quotaFields.ts has the field list and validation (shared with InstanceQuota)
+    RowAction/                 # Labelled row action; name "<label> <row>"
     SetupWizard/               # First-run checklist (cluster, template, instance), can be dismissed
-    StatusBadge/               # Colored status chip
+    StatusChip/                # Status word of a stack or deploy log, design A tone
     StopTimePicker/            # Stop time picker (datetime-local with min and max, time left); used by TtlSelector and ExtendTtlMenu
     TeamBadge/                 # Team name chip, at most 200px wide; renders nothing without a team
+    TableScrollBox/            # Sideways-scrolling table box: named region, Tab stop
     TemplateFieldDiffList/     # Template field changes of a version diff
     ThemedDiffViewer/          # Diff viewer in the app colour mode, with readable line numbers; use it instead of react-diff-viewer-continued directly
     TtlSelector/               # TTL presets and "Custom stop time" (fixed stop time, expires_at)
@@ -182,6 +187,7 @@ frontend/src/
     AuthContext.tsx            # Authentication state and JWT management
     BrandingContext.tsx        # Renders the cached ui-config (localStorage) or the built-in defaults at once; loads GET /api/v1/ui-config once (5s timeout), swaps the values in and caches them; sets document.title and the favicon
     NotificationContext.tsx    # Toast and snackbar provider
+    UnreadCountContext.tsx     # Unread notification count for the signed-in shell: 30 s poll of GET /api/v1/notifications/count, refetch on WebSocket notification.new
     ThemeContext.tsx           # Light and dark theme toggle provider
   hooks/
     useCountdown.ts            # Countdown timer hook (for example TTL display)
@@ -192,7 +198,7 @@ frontend/src/
     index.ts                   # MUI theme export (palette, typography, components)
     palette.ts                 # Color palette definitions
     typography.ts              # Typography variant overrides
-    components.ts              # MUI component default prop and style overrides
+    components.ts              # MUI component default prop and style overrides; 44 px tap targets below md
   types/                       # Shared TypeScript type definitions
   utils/                       # roles, timeAgo, expiry, instanceName, instanceState, jwt, quantity, apiError, download, deployHistory, actionRuns, templateVersion, notificationEventTypes, notificationHelpers, recentTemplates, setupWizard, stopTime
 ```

@@ -1049,6 +1049,9 @@ func (s *stubTemplateChartConfigRepo) Delete(ctx context.Context, _ string) erro
 func (s *stubTemplateChartConfigRepo) ListByTemplate(ctx context.Context, _ string) ([]models.TemplateChartConfig, error) {
 	return nil, ctx.Err()
 }
+func (s *stubTemplateChartConfigRepo) CountByTemplateIDs(ctx context.Context, _ []string) (map[string]int, error) {
+	return nil, ctx.Err()
+}
 
 type stubValueOverrideRepo struct{}
 

@@ -322,7 +322,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns all notification channels with subscription counts",
+                "description": "Returns all notification channels with subscription counts and the newest delivery (status, status code, time; null when the channel has no deliveries). last_delivery_unknown is true when the delivery lookup failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -1966,7 +1966,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns all registered clusters. Kubeconfig data is never included in responses. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec).",
+                "description": "Returns all registered clusters. Kubeconfig data is never included in responses. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).",
                 "produces": [
                     "application/json"
                 ],
@@ -2067,7 +2067,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single cluster by ID. Kubeconfig data is never included. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec).",
+                "description": "Returns a single cluster by ID. Kubeconfig data is never included. Admin/DevOps users receive full cluster details; other roles receive a summary (id, name, is_default, allow_port_forward, allow_exec, max_instances_per_user).",
                 "produces": [
                     "application/json"
                 ],
@@ -3976,7 +3976,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-definitions": {
             "get": {
-                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and chart_count (the number of charts; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
+                "description": "List stack definitions with server-side pagination, newest first. The filters name, owner and team combine (AND); total is the number of definitions that match.\nowner is \"me\" (the authenticated user), a username, or a user ID. A value in UUID form is matched as a user ID first, then as a username. An unknown username or ID gives an empty list. Each definition includes owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists), chart_count (the number of charts; omitted when the count fails) and instance_count (the number of stack instances, including those being deleted; omitted when the count fails).\nThe list is paged (default pageSize 25); with owner=me, team or name the total is the real number of matches, not the page size.",
                 "produces": [
                     "application/json"
                 ],
@@ -4203,7 +4203,7 @@ const docTemplate = `{
         },
         "/api/v1/stack-definitions/{id}": {
             "get": {
-                "description": "Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists)",
+                "description": "Get a stack definition by ID, including its chart configurations, owner_username (omitted when the owner no longer exists), team_name (omitted when the team no longer exists) and instance_count (the stacks that use it; omitted when the count fails)",
                 "produces": [
                     "application/json"
                 ],
@@ -9202,7 +9202,7 @@ const docTemplate = `{
         },
         "/api/v1/templates": {
             "get": {
-                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
+                "description": "List published templates for regular users, all templates for devops/admin. Includes definition_count, chart_count, owner_username (omitted when the owner no longer exists) and team_name (omitted when the team no longer exists). Supports server-side pagination.\nname filters by exact template name (same as the stack-definitions name filter); the response keeps the paged envelope.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10088,7 +10088,7 @@ const docTemplate = `{
         },
         "/api/v1/templates/{id}/instantiate": {
             "post": {
-                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.",
+                "description": "Create a StackDefinition and ChartConfigs from the latest published snapshot of a template (not the working copy). Definition names are unique per owner. The definition has the team_id of the body (\"\" is no team; an unknown team gives 400). Without team_id it has the team of the template when that team still exists.\nA template that is not published, or has no snapshot, gives 409 \"Template has no published version\".\nchart_overrides replace chart default values; keys are published_charts[].id, working copy charts[].id (mapped by chart name) or chart names. Keys for charts not in the published snapshot are ignored.\nexcluded_charts are chart names left out of the definition. A required chart gives 400; names not in the published snapshot are ignored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10108,7 +10108,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Definition name, description and optional chart_overrides (default values per chart) and optional team_id",
+                        "description": "Definition name, description, optional chart_overrides (default values per chart), optional excluded_charts and optional team_id",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -11852,6 +11852,11 @@ const docTemplate = `{
                     "type": "string",
                     "readOnly": true
                 },
+                "delete_after_clean": {
+                    "description": "DeleteAfterClean is true while a clean runs as the first step of a\ndelete. The stack is deleted when the clean succeeds.",
+                    "type": "boolean",
+                    "readOnly": true
+                },
                 "error_message": {
                     "type": "string"
                 },
@@ -11935,6 +11940,10 @@ const docTemplate = `{
                 },
                 "is_default": {
                     "type": "boolean"
+                },
+                "max_instances_per_user": {
+                    "description": "MaxInstancesPerUser is the instance limit per user on this cluster. 0 means no limit.",
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -12329,6 +12338,11 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
+                    "type": "integer",
+                    "readOnly": true
+                },
                 "name": {
                     "type": "string"
                 },
@@ -12711,6 +12725,10 @@ const docTemplate = `{
                 },
                 "default_branch": {
                     "type": "string"
+                },
+                "definition_count": {
+                    "description": "DefinitionCount is the number of definitions made from the template.\nOmitted when the count fails.",
+                    "type": "integer"
                 },
                 "description": {
                     "type": "string"
@@ -13488,6 +13506,11 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
+                    "type": "integer",
+                    "readOnly": true
+                },
                 "name": {
                     "type": "string"
                 },
@@ -13571,6 +13594,13 @@ const docTemplate = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "excluded_charts": {
+                    "description": "ExcludedCharts are chart names to leave out of the definition (#829).\nA required chart gives 400; names not in the release are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "name": {
                     "type": "string"
@@ -13666,6 +13696,19 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "last_delivery_at": {
+                    "type": "string"
+                },
+                "last_delivery_status": {
+                    "type": "string"
+                },
+                "last_delivery_status_code": {
+                    "type": "integer"
+                },
+                "last_delivery_unknown": {
+                    "description": "LastDeliveryUnknown is true when the lookup failed, so null does not mean \"never\".",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"
@@ -15373,6 +15416,11 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "instance_count": {
+                    "description": "InstanceCount is the number of stack instances, including those being\ndeleted. It is computed, not stored; the paged list and GET /:id set it.",
+                    "type": "integer",
+                    "readOnly": true
+                },
                 "name": {
                     "type": "string"
                 },
@@ -15431,6 +15479,11 @@ const docTemplate = `{
                 "definition_name": {
                     "description": "DefinitionName is the name of the stack definition. Omitted when the\ndefinition no longer exists.",
                     "type": "string",
+                    "readOnly": true
+                },
+                "delete_after_clean": {
+                    "description": "DeleteAfterClean is true while a clean runs as the first step of a\ndelete. The stack is deleted when the clean succeeds.",
+                    "type": "boolean",
                     "readOnly": true
                 },
                 "error_message": {

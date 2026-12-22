@@ -35,6 +35,8 @@ interface ExtendTtlMenuProps {
   instanceName?: string;
   /** Button label. */
   label?: string;
+  /** Accessible name of the button, when the label alone is ambiguous. Start it with the label. */
+  ariaLabel?: string;
   /** Current expiry (ISO). "Custom..." allows only later times. */
   expiresAt?: string | null;
   /** Called with the updated instance after a successful extend. */
@@ -49,7 +51,7 @@ interface ExtendTtlMenuProps {
  * picker, from the current expiry to now plus MAX_INSTANCE_TTL_DAYS.
  * Shows the new expiry in a success message.
  */
-const ExtendTtlMenu = ({ instanceId, instanceName, label = 'Extend', expiresAt, onExtended, onError }: ExtendTtlMenuProps) => {
+const ExtendTtlMenu = ({ instanceId, instanceName, label = 'Extend', ariaLabel, expiresAt, onExtended, onError }: ExtendTtlMenuProps) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [extending, setExtending] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -106,6 +108,7 @@ const ExtendTtlMenu = ({ instanceId, instanceName, label = 'Extend', expiresAt, 
         id={buttonId}
         variant="outlined"
         size="small"
+        aria-label={ariaLabel}
         aria-controls={anchor ? menuId : undefined}
         aria-haspopup="menu"
         aria-expanded={anchor ? 'true' : undefined}

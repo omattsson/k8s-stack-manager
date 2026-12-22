@@ -31,7 +31,7 @@ describe('AccessUrls', () => {
 
     render(<NotificationProvider><AccessUrls status={status} /></NotificationProvider>);
 
-    expect(screen.getByText('Access URLs')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Access URLs' })).toBeInTheDocument();
     expect(screen.getByText('https://app.example.com')).toBeInTheDocument();
     expect(screen.getByText('Ingress')).toBeInTheDocument();
 

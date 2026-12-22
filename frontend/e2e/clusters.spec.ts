@@ -1,48 +1,48 @@
 import { test, expect } from '@playwright/test';
 import { loginAsAdmin, uniqueName, API_BASE } from './helpers';
 
-test.describe('Cluster Management', () => {
+test.describe('Clusters', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/admin/clusters');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Management' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads and shows heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Management' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible();
   });
 
-  test('shows Add Cluster button', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'Add Cluster' })).toBeVisible();
+  test('shows Add cluster button', async ({ page }) => {
+    await expect(page.getByRole('button', { name: 'Add cluster' })).toBeVisible();
   });
 
   test('cluster table shows correct column headers', async ({ page }) => {
-    await expect(page.getByRole('columnheader', { name: 'Name' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Region' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'API Server URL' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Health Status' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Default' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
+    const table = page.getByRole('region', { name: 'Clusters' });
+    for (const name of ['Cluster', 'Health', 'API server', 'Stacks per user', 'Access']) {
+      await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    // Visually hidden, so only present.
+    await expect(table.getByRole('columnheader', { name: 'Actions', exact: true })).toBeAttached();
   });
 
   test('create cluster via dialog', async ({ page }) => {
     const name = uniqueName('cluster');
     const apiUrl = 'https://test-create.example.com:6443';
 
-    await page.getByRole('button', { name: 'Add Cluster' }).click();
+    await page.getByRole('button', { name: 'Add cluster' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Add Cluster')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Add cluster' })).toBeVisible();
     await expect(dialog.getByRole('textbox').first()).toBeVisible({ timeout: 10_000 });
 
     await dialog.getByRole('textbox').first().fill(name);
     await dialog.getByLabel('API Server URL').fill(apiUrl);
-    await dialog.getByLabel('Kubeconfig Path', { exact: true }).fill('/tmp/test-kubeconfig');
+    await dialog.getByLabel('Kubeconfig path', { exact: true }).fill('/tmp/test-kubeconfig');
     await dialog.getByLabel('Region').fill('westeurope');
 
-    await dialog.getByRole('button', { name: 'Create' }).click();
+    await dialog.getByRole('button', { name: 'Add cluster' }).click();
 
     // Wait for dialog to close and cluster to appear in table
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
@@ -87,14 +87,14 @@ test.describe('Cluster Management', () => {
     await row.getByRole('button', { name: `Edit ${name}` }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Edit Cluster')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: `Edit ${name}` })).toBeVisible();
 
     const updatedName = uniqueName('cluster-edited');
     const nameField = dialog.getByRole('textbox').first();
     await nameField.clear();
     await nameField.fill(updatedName);
 
-    await dialog.getByRole('button', { name: 'Update' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
 
     // Verify updated name appears
@@ -124,37 +124,38 @@ test.describe('Cluster Management', () => {
     await page.reload();
     await expect(page.getByText(name)).toBeVisible({ timeout: 10_000 });
 
-    // Click delete on the row
+    // Delete is in the edit dialog, not in the row.
     const row = page.getByRole('row').filter({ hasText: name });
-    await row.getByRole('button', { name: 'Delete' }).click();
+    await expect(row.getByRole('button', { name: `Delete ${name}` })).toHaveCount(0);
+    await row.getByRole('button', { name: `Edit ${name}` }).click();
+    await page.getByRole('dialog', { name: `Edit ${name}` }).getByRole('button', { name: 'Delete cluster' }).click();
 
-    // Confirm deletion dialog
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Delete Cluster' })).toBeVisible();
-    await expect(dialog.getByText(name)).toBeVisible();
+    const confirm = page.getByRole('dialog', { name: 'Delete cluster' });
+    await expect(confirm.getByText(name)).toBeVisible();
 
-    await dialog.getByRole('button', { name: 'Delete' }).click();
-    await expect(dialog).not.toBeVisible({ timeout: 10_000 });
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Add cluster' })).toBeFocused();
 
     // Verify removed from table
     await expect(page.getByText(name)).not.toBeVisible({ timeout: 10_000 });
   });
 
   test('create dialog requires a name', async ({ page }) => {
-    await page.getByRole('button', { name: 'Add Cluster' }).click();
+    await page.getByRole('button', { name: 'Add cluster' }).click();
 
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Kubeconfig Path', { exact: true }).fill('/tmp/test-kubeconfig');
+    await dialog.getByLabel('Kubeconfig path', { exact: true }).fill('/tmp/test-kubeconfig');
 
     // Try to create without name and URL
-    await dialog.getByRole('button', { name: 'Create' }).click();
+    await dialog.getByRole('button', { name: 'Add cluster' }).click();
 
     // Validation error should appear in dialog
     await expect(dialog.getByText('Name is required')).toBeVisible();
   });
 
   test('create dialog requires kubeconfig', async ({ page }) => {
-    await page.getByRole('button', { name: 'Add Cluster' }).click();
+    await page.getByRole('button', { name: 'Add cluster' }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('textbox').first()).toBeVisible({ timeout: 10_000 });
@@ -162,7 +163,7 @@ test.describe('Cluster Management', () => {
     await dialog.getByLabel('API Server URL').fill('https://test.example.com:6443');
 
     // Try to create without kubeconfig
-    await dialog.getByRole('button', { name: 'Create' }).click();
+    await dialog.getByRole('button', { name: 'Add cluster' }).click();
 
     await expect(dialog.getByText('Either kubeconfig data or kubeconfig path is required when creating a cluster')).toBeVisible();
   });
@@ -188,14 +189,13 @@ test.describe('Cluster Management', () => {
 
       // Click the Test Connection button in the row
       const row = page.getByRole('row').filter({ hasText: name });
-      await row.getByRole('button', { name: `Test connection for ${name}` }).click();
+      await row.getByRole('button', { name: `Test ${name}` }).click();
 
       // The notification should appear as an alert (success or error depending on
       // whether the cluster is actually reachable). Either way it should contain
       // the cluster name, confirming the action was invoked.
-      const alert = page.getByRole('alert');
-      await expect(alert).toBeVisible({ timeout: 15_000 });
-      await expect(alert).toContainText(name);
+      // Other tests raise toasts too; take the one for this cluster.
+      await expect(page.getByRole('alert').filter({ hasText: name })).toBeVisible({ timeout: 15_000 });
     } finally {
       // Cleanup
       await page.request.delete(`${API_BASE}/api/v1/clusters/${created.id}`, {
@@ -257,22 +257,21 @@ test.describe('Cluster Management', () => {
       await expect(page.getByText(nameA)).toBeVisible({ timeout: 10_000 });
       await expect(page.getByText(nameB)).toBeVisible({ timeout: 10_000 });
 
-      // Find the row for cluster B and click Set Default
+      // Find the row for cluster B and click Make default
       const rowB = page.getByRole('row').filter({ hasText: nameB });
-      await rowB.getByRole('button', { name: `Set ${nameB} as default` }).click();
+      await rowB.getByRole('button', { name: `Make default ${nameB}` }).click();
 
       // Wait for the success notification
-      const alert = page.getByRole('alert');
-      await expect(alert).toBeVisible({ timeout: 10_000 });
-      await expect(alert).toContainText(`${nameB} set as default`);
+      await expect(page.getByRole('alert').filter({ hasText: `${nameB} set as default` })).toBeVisible({ timeout: 10_000 });
 
       // After refresh, cluster B's row should show the "Default" chip
       // The page auto-refreshes after setDefault, but wait for the chip to appear
       const rowBAfter = page.getByRole('row').filter({ hasText: nameB });
       await expect(rowBAfter.getByText('Default')).toBeVisible({ timeout: 10_000 });
 
-      // Cluster B's row should no longer have the "Set as default" button
-      await expect(rowBAfter.getByRole('button', { name: `Set ${nameB} as default` })).not.toBeVisible();
+      // Cluster B's row no longer has Make default; focus moved to its Edit.
+      await expect(rowBAfter.getByRole('button', { name: `Make default ${nameB}` })).toHaveCount(0);
+      await expect(rowBAfter.getByRole('button', { name: `Edit ${nameB}` })).toBeFocused();
     } finally {
       // Cleanup both test clusters
       await page.request.delete(`${API_BASE}/api/v1/clusters/${createdA.id}`, {

@@ -88,6 +88,8 @@ export interface StackTemplate {
   updated_at: string;
   charts?: TemplateChartConfig[];
   definition_count?: number;
+  /** Charts in the working copy. Set on list items only. */
+  chart_count?: number;
   owner_username?: string;
   /** ID of the team. Omitted when the entity has no team. */
   team_id?: string;
@@ -154,6 +156,8 @@ export interface StackDefinition {
   charts?: ChartConfig[];
   /** Number of charts; set by the paged list, which does not load the charts. */
   chart_count?: number;
+  /** Number of stack instances, including those being deleted; set by the paged list and GET /:id. */
+  instance_count?: number;
 }
 
 export interface ChartConfig {
@@ -178,6 +182,8 @@ export interface StackInstance {
   branch: string;
   cluster_id?: string;
   status: string;
+  /** True while the clean of a delete runs; the API omits it when false. Read-only. */
+  delete_after_clean?: boolean;
   error_message?: string;
   last_deployed_at?: string;
   ttl_minutes?: number;
@@ -457,11 +463,13 @@ export interface InstantiateTemplateRequest {
   description: string;
   default_branch?: string;
   chart_overrides?: Record<string, string>;
+  /** Chart names to leave out. A required chart gives 400 (#829). */
+  excluded_charts?: string[];
   /** Omitted: the team of the template. '': no team. */
   team_id?: string;
 }
 
-export type StackStatus = 'draft' | 'deploying' | 'stabilizing' | 'running' | 'partial' | 'stopped' | 'error' | 'stopping' | 'cleaning';
+export type StackStatus = 'draft' | 'queued' | 'deploying' | 'stabilizing' | 'running' | 'partial' | 'stopped' | 'error' | 'stopping' | 'cleaning';
 
 export interface CreateUserRequest {
   username: string;
@@ -542,7 +550,7 @@ export interface CreateClusterRequest {
   region: string;
   max_namespaces: number;
   max_instances_per_user?: number;
-  is_default: boolean;
+  is_default?: boolean;
   use_in_cluster?: boolean;
   allow_port_forward?: boolean;
   allow_exec?: boolean;
@@ -978,6 +986,8 @@ export interface TemplateSnapshot {
     locked_values: string;
     is_required: boolean;
     sort_order: number;
+    /** From snapshot schema 1. */
+    chart_version?: string;
   }>;
 }
 
@@ -1173,6 +1183,12 @@ export interface NotificationChannelSaveResult extends NotificationChannel {
 
 export interface NotificationChannelWithCount extends NotificationChannel {
   subscription_count: number;
+  /** Newest delivery; null when the channel has none. */
+  last_delivery_status?: string | null;
+  last_delivery_status_code?: number | null;
+  last_delivery_at?: string | null;
+  /** True when the server could not read the deliveries; null then does not mean "never". */
+  last_delivery_unknown?: boolean;
 }
 
 export interface NotificationChannelSubscription {

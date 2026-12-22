@@ -40,6 +40,14 @@ export const SYSTEM_EVENT_LABELS: Record<string, string> = {
   'secret.expiring': 'Registry secret expiring (admin and devops)',
 };
 
+/** Groups of the Profile notification table. Each type of EVENT_TYPE_LABELS is in exactly one group. */
+export const EVENT_GROUPS: [string, string[]][] = [
+  ['Deploys', ['deployment.success', 'deployment.error', 'deployment.partial', 'deployment.warning', 'deploy.timeout', 'rollback.completed', 'rollback.error']],
+  ['Lifecycle', ['instance.created', 'deployment.stopped', 'stop.error', 'clean.completed', 'clean.error', 'instance.deleted']],
+  ['Expiry', ['stack.expiring', 'stack.expired', 'cleanup.policy.stop', 'cleanup.policy.clean']],
+  ['System', Object.keys(SYSTEM_EVENT_LABELS)],
+];
+
 /** Labels of all event types that a user can set in the preferences. */
 export const EVENT_TYPE_LABELS: Record<string, string> = { ...INSTANCE_EVENT_LABELS, ...SYSTEM_EVENT_LABELS };
 

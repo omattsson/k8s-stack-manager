@@ -32,6 +32,29 @@ const overflowingElements = (page: Page) =>
     return out.slice(-5);
   }, PHONE_WIDTH);
 
+/** Visible tap targets under 44 x 44 px (#823), and checkbox icons under 22 px. */
+const smallTargets = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const describe = (el: Element, r: DOMRect) =>
+      `${el.tagName.toLowerCase()}${el.getAttribute('aria-label') ? `[${el.getAttribute('aria-label')}]` : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`;
+    const check = (selector: string, min: number) => {
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        // The field around an Autocomplete input and its buttons is the target; Monaco draws its own gutter.
+        if (el.closest('.monaco-editor, .MuiAutocomplete-endAdornment') || el.matches('input')) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+        if (r.width < min || r.height < min) out.push(describe(el, r));
+      }
+    };
+    // Clickable chips stay small: 24 px or more meets WCAG 2.2 AA (2.5.8).
+    const controls = 'button, [role=button]:not(.MuiChip-root), [role=tab], [role=combobox], .MuiInputBase-root, .MuiCheckbox-root, .MuiSwitch-root';
+    check(['main', 'header', 'nav'].map((s) => controls.split(', ').map((c) => `${s} ${c}`).join(', ')).join(', '), 44);
+    // Breadcrumb and other page links are left to the page issues (#824-#842).
+    check('header a, nav[aria-label="Main navigation"] a', 44);
+    return out;
+  });
+
 test.describe('Mobile layout', () => {
   const ids: Record<string, string> = {};
 
@@ -57,6 +80,45 @@ test.describe('Mobile layout', () => {
     });
     expect(tpl.ok(), await tpl.text()).toBe(true);
     ids.template = (await tpl.json()).id;
+    // A disabled channel, so the notification channels page has a table switch to measure.
+    ids.channelName = uniqueName('mob-chan');
+    const channel = await request.post(`${API_BASE}/api/v1/admin/notification-channels`, {
+      headers,
+      data: { name: ids.channelName, webhook_url: 'https://example.com/mobile', enabled: false, format: 'generic' },
+    });
+    expect(channel.ok(), await channel.text()).toBe(true);
+    ids.channel = (await channel.json()).id;
+  });
+
+  test.afterAll(async ({ request }) => {
+    const token = await apiLogin(request);
+    await request.delete(`${API_BASE}/api/v1/admin/notification-channels/${ids.channel}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  });
+
+  test('a table switch is 44 px and its thumb stays centred on the track', async ({ page }) => {
+    await page.goto('/admin/notification-channels');
+    const input = page.getByRole('switch', { name: `Channel ${ids.channelName} enabled` });
+    const root = page.locator('.MuiSwitch-root').filter({ has: input });
+    await expect(root).toBeVisible({ timeout: 10_000 });
+    // Measure the thumb off (left), then on (right).
+    for (const state of ['off', 'on']) {
+      if (state === 'on') {
+        await input.click();
+        await expect(input).toBeChecked({ timeout: 10_000 });
+      }
+      const [r, track, thumb] = await Promise.all([
+        root.boundingBox(),
+        root.locator('.MuiSwitch-track').boundingBox(),
+        root.locator('.MuiSwitch-thumb').boundingBox(),
+      ]);
+      expect(r!.width, `${state}: width`).toBeGreaterThanOrEqual(44);
+      expect(r!.height, `${state}: height`).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(thumb!.y + thumb!.height / 2 - (track!.y + track!.height / 2)), `${state}: thumb centre`).toBeLessThanOrEqual(1);
+      expect(thumb!.x, `${state}: thumb left`).toBeGreaterThanOrEqual(track!.x - 4);
+      expect(thumb!.x + thumb!.width, `${state}: thumb right`).toBeLessThanOrEqual(track!.x + track!.width + 4);
+    }
   });
 
   test.beforeEach(async ({ page }) => {
@@ -93,8 +155,11 @@ test.describe('Mobile layout', () => {
       const overflow = await pageOverflow(page);
       expect(overflow, `page is ${overflow}px wider than the screen: ${(await overflowingElements(page)).join('; ')}`).toBeLessThanOrEqual(1);
 
+      const small = await smallTargets(page);
+      expect(small, `targets under 44 px: ${small.join('; ')}`).toEqual([]);
+
       // The app bar controls are inside the screen and can be tapped.
-      const bell = page.locator('header').getByRole('button', { name: 'Open notifications' });
+      const bell = page.locator('header').getByRole('button', { name: /^Notifications/ });
       const box = await bell.boundingBox();
       expect(box, 'notification bell').not.toBeNull();
       expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE_WIDTH);

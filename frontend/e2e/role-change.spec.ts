@@ -7,7 +7,9 @@ import {
   e2eDbConfigured,
   loginAsAdmin,
   markUserAsSSO,
+  showUser,
   uniqueName,
+  userCell,
 } from './helpers';
 
 /**
@@ -218,11 +220,12 @@ test.describe('User role change (#585)', () => {
     try {
       await loginAsAdmin(page);
       await page.goto('/admin/users');
-      await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible({ timeout: 10_000 });
 
-      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: target.username, exact: true }) });
-      await expect(row.getByText('user', { exact: true })).toBeVisible({ timeout: 10_000 });
-      await row.getByRole('button', { name: `Edit role of ${target.username}` }).click();
+      await showUser(page, target.username);
+      const row = page.getByRole('row').filter({ has: userCell(page, target.username) });
+      await expect(row.getByText('User', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await row.getByRole('button', { name: `Change role ${target.username}` }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Edit Role' });
       await expect(dialog).toBeVisible();
@@ -230,8 +233,8 @@ test.describe('User role change (#585)', () => {
       // Same role: nothing to submit.
       await expect(submit).toBeDisabled();
       await dialog.getByLabel('Role').click();
-      await page.getByRole('option', { name: 'devops', exact: true }).click();
-      await expect(dialog.getByRole('alert')).toContainText('The role changes from user to devops');
+      await page.getByRole('option', { name: 'Devops', exact: true }).click();
+      await expect(dialog.getByRole('alert')).toContainText('The role changes from User to Devops');
       await expect(dialog.getByRole('alert')).toContainText('The user is signed out and must sign in again');
 
       const answer = page.waitForResponse(
@@ -248,11 +251,12 @@ test.describe('User role change (#585)', () => {
         message: 'Role changed',
       });
       await expect(dialog).toBeHidden();
-      await expect(row.getByText('devops', { exact: true })).toBeVisible();
+      await expect(row.getByText('Devops', { exact: true })).toBeVisible();
 
       // Stored: the role survives a reload and the API agrees.
       await page.reload();
-      await expect(row.getByText('devops', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await showUser(page, target.username);
+      await expect(row.getByText('Devops', { exact: true })).toBeVisible({ timeout: 10_000 });
       expect((await findUser(request, adminToken, target.id)).role).toBe('devops');
 
       // Audit: one change_role entry by admin with the old and the new role.
@@ -287,7 +291,7 @@ test.describe('User role change (#585)', () => {
       // The user's app, before the change: no devops navigation.
       const page = await openApp(context, rotatedToken);
       await expect(mainNav(page).getByRole('link', { name: 'Definitions', exact: true })).toBeVisible();
-      await expect(mainNav(page).getByRole('link', { name: 'Audit Log', exact: true })).toHaveCount(0);
+      await expect(mainNav(page).getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
 
       const res = await changeRole(request, adminToken, target.id, 'devops');
       expect(res.status()).toBe(200);
@@ -315,10 +319,10 @@ test.describe('User role change (#585)', () => {
       await page.getByLabel('Username').fill(target.username);
       await page.getByLabel('Password').fill(PASSWORD);
       const login = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${API_BASE}/api/v1/auth/login`);
-      await page.getByRole('button', { name: 'Sign In' }).click();
+      await page.getByRole('button', { name: 'Sign in' }).click();
       expect((await login).status()).toBe(200);
       await expect(page).not.toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });
-      const auditLink = mainNav(page).getByRole('link', { name: 'Audit Log', exact: true });
+      const auditLink = mainNav(page).getByRole('link', { name: 'Audit log', exact: true });
       await expect(auditLink).toBeVisible({ timeout: 10_000 });
       const newToken = await page.evaluate(() => localStorage.getItem('token'));
       const me = await request.get(ME_URL, { headers: bearer(newToken!) });
@@ -328,7 +332,7 @@ test.describe('User role change (#585)', () => {
       // The devops page works for the user.
       await auditLink.click();
       await expect(page).toHaveURL(/\/audit-log$/);
-      await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
     } finally {
       await client.dispose();
       await deleteUser(request, adminToken, target.id);
@@ -394,9 +398,10 @@ test.describe('User role change (#585)', () => {
       // The page shows the role read-only.
       await loginAsAdmin(page);
       await page.goto('/admin/users');
-      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: target.username, exact: true }) });
-      await expect(row.getByText('managed by SSO')).toBeVisible({ timeout: 10_000 });
-      await expect(row.getByRole('button', { name: `Edit role of ${target.username}` })).toHaveCount(0);
+      await showUser(page, target.username);
+      const row = page.getByRole('row').filter({ has: userCell(page, target.username) });
+      await expect(row.getByText('Role from SSO')).toBeVisible({ timeout: 10_000 });
+      await expect(row.getByRole('button', { name: `Change role ${target.username}` })).toHaveCount(0);
     } finally {
       await deleteUser(request, adminToken, target.id);
     }

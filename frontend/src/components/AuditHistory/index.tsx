@@ -72,11 +72,11 @@ const AuditHistory = ({ entityId }: AuditHistoryProps) => {
         <Table size="small" aria-label="Audit history">
           <TableHead>
             <TableRow>
-              <TableCell padding="checkbox"><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
               <TableCell>Timestamp</TableCell>
               <TableCell>User</TableCell>
               <TableCell>Action</TableCell>
               <TableCell>Type</TableCell>
+              <TableCell><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
             </TableRow>
           </TableHead>
           <TableBody>

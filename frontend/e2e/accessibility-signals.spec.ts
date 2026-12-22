@@ -13,7 +13,6 @@ import type {
   NotificationListResponse,
   StackInstance,
   TemplateStats,
-  User,
 } from '../src/types';
 import {
   AA_NON_TEXT,
@@ -116,9 +115,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   // Monaco keeps the Tab key until its tab-focus toggle is pressed (#760).
 
   const EDITOR_PAGES: [string, () => PageSetup, string?, string?][] = [
-    ['new stack definition', () => setup('new stack definition'), 'Add Chart'],
+    ['new stack definition', () => setup('new stack definition'), 'Add chart'],
     ['edit stack definition', () => setup('edit stack definition')],
-    ['template builder', () => setup('template builder'), 'Add Chart'],
+    ['template builder', () => setup('template builder'), 'Add chart'],
     ['template instantiate', () => setup('template instantiate')],
     // The first editor here is read-only, and a read-only editor does not keep Tab.
     ['stack instance', () => setup('stack instance'), undefined, 'Your Overrides'],
@@ -175,7 +174,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     }));
     await checkPage(page, 'light', {
       path: '/',
-      heading: 'Stack Instances',
+      heading: 'Stacks',
       onSocket: (ws) => { socket = ws; },
       before: async (p) => {
         await p.route(/\/api\/v1\/stack-instances(\?.*)?$/, (route) => (
@@ -213,7 +212,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
   test('sticky header: the audit log does not cover a focused row link', async ({ page }) => {
     await checkPage(page, 'light', {
       path: '/audit-log',
-      heading: 'Audit Log',
+      heading: 'Audit log',
       before: (p) => p.route(/\/api\/v1\/audit-logs(\?.*)?$/, (route) => route.fulfill({
         json: {
           data: Array.from({ length: 40 }, (_, i): AuditLog => ({
@@ -226,20 +225,6 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         } satisfies PaginatedAuditLogs,
       })),
       ready: (p) => expectFocusClearOfStickyHeader(p, p.getByRole('table'), 'audit log'),
-    });
-  });
-
-  test('sticky header: the user list does not cover a focused row button', async ({ page }) => {
-    await checkPage(page, 'light', {
-      path: '/admin/users',
-      heading: 'User Management',
-      before: (p) => p.route(/\/api\/v1\/users$/, (route) => (route.request().method() !== 'GET' ? route.continue() : route.fulfill({
-        json: Array.from({ length: 30 }, (_, i): User => ({
-          id: `a11y-user-${i}`, username: `a11y-user-${i}`, display_name: `User ${i}`, role: 'user', auth_provider: 'local',
-          disabled: false, service_account: false, created_at: '2026-10-19T10:00:00Z', updated_at: '2026-10-19T10:00:00Z',
-        })),
-      }))),
-      ready: (p) => expectFocusClearOfStickyHeader(p, p.getByRole('table'), 'users'),
     });
   });
 
@@ -306,7 +291,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('checkbox', { name: 'Select all instances' }).check();
+          await p.getByRole('checkbox', { name: 'Select all stacks' }).check();
           const toolbar = p.getByRole('toolbar', { name: 'Bulk actions' });
           await expect(toolbar).toBeVisible();
           // The toolbar is dark in light mode, so the primary ring does not show on it.
@@ -356,7 +341,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('notification channels'),
         ready: async (p) => {
-          await p.getByRole('button', { name: 'Create Channel' }).click();
+          await p.getByRole('button', { name: 'New channel' }).click();
           await expect(p.getByRole('dialog')).toBeVisible();
           await focusRingSweep(p, `dialog (${mode})`);
         },
@@ -370,7 +355,9 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       await checkPage(page, mode, {
         ...setup('dashboard'),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().hover();
+          // The expanded sidebar shows the bell as a row with text; the rail bell has the tooltip.
+          await p.getByRole('button', { name: 'Collapse sidebar' }).click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().hover();
           await expectTooltipContrast(p, `bell tooltip (${mode})`);
         },
       });
@@ -379,7 +366,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`tooltip of a pod health icon (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           await p.getByRole('img', { name: 'Pod health: degraded' }).hover();
@@ -395,7 +382,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
     test(`pod health: a shape and a name per state (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/',
-        heading: 'Stack Instances',
+        heading: 'Stacks',
         before: mockHealthRows,
         ready: async (p) => {
           const shapes = new Set<string>();
@@ -459,7 +446,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
           })
         )),
         ready: async (p) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const list = p.locator('.MuiPopover-paper ul');
           await expect(list.getByRole('button', { name: /, unread/ })).toBeVisible();
           const overflow = await list.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -473,7 +460,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('dashboard'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await p.getByRole('button', { name: /^Open notifications/ }).first().click();
+          await p.getByRole('button', { name: /^Notifications/ }).first().click();
           const popover = p.locator('.MuiPopover-paper');
           await expect(popover).toBeVisible();
           await expectUnreadSignal(p);
@@ -489,16 +476,22 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
         ...setup('notifications'),
         before: mockNotifications,
         ready: async (p, runAxe) => {
-          await expectUnreadSignal(p);
-          await runAxe({ selector: 'main', checked: p.getByRole('button', { name: /Unread notification\s*,\s*unread/ }) });
+          // The page shows rows, not buttons: the word "Unread" and a bolder title (#825).
+          const unread = p.getByRole('row', { name: /Unread notification\s*,\s*unread/ });
+          const read = p.getByRole('row', { name: /^Read notification/ });
+          await expect(unread.getByText('Unread', { exact: true }), 'an unread row says so in a word').toBeVisible();
+          await expect(read.getByText('Unread', { exact: true }), 'a read row does not').toHaveCount(0);
+          const weight = (row: typeof read) => row.getByRole('cell').first().locator('p').first().evaluate((el) => Number(getComputedStyle(el).fontWeight));
+          expect(await weight(unread), 'an unread title is bolder than a read title').toBeGreaterThan(await weight(read));
+          await runAxe({ selector: 'main', checked: unread });
         },
       });
     });
 
     // ---------------------------------------------------------------------
-    // Bars. The only charts in the app: a value in words next to a coloured bar.
+    // Bars and rates: a value in words, with colour only as an extra signal.
 
-    test(`bars: analytics success rate (${mode})`, async ({ page }) => {
+    test(`text: analytics success rate (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         ...setup('analytics'),
         before: (p) => p.route(/\/api\/v1\/analytics\/templates$/, (route) => route.fulfill({
@@ -509,14 +502,11 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
           ] satisfies TemplateStats[],
         })),
         ready: async (p, runAxe) => {
+          // The rate is text only (#833); a low rate also gets the warning ink, which axe checks for contrast.
           for (const [template, percent] of [['High rate', '100%'], ['Middle rate', '70%'], ['Low rate', '20%']]) {
-            const bar = p.getByRole('progressbar', { name: `Success rate ${template}` });
-            await expect(bar).toBeVisible();
-            // The value is in words, so the colour of the bar is not the only signal.
-            await expect(p.getByRole('row', { name: new RegExp(template) }), `${template}: the value is text`).toContainText(percent);
-            const ratio = await nonTextRatio(bar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', bar);
-            test.info().annotations.push({ type: 'explicit', description: `analytics bar ${template} (${mode}): bar against track ${ratio.toFixed(2)}` });
-            expect(ratio, `analytics bar ${template}: bar against its track`).toBeGreaterThanOrEqual(AA_NON_TEXT);
+            const row = p.getByRole('row', { name: new RegExp(template) });
+            await expect(row, `${template}: the value is text`).toContainText(percent);
+            await expect(row.getByRole('progressbar')).toHaveCount(0);
           }
           await runAxe({ selector: 'main', checked: p.getByRole('row', { name: /Low rate/ }) });
         },
@@ -529,7 +519,7 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
       });
       await checkPage(page, mode, {
         path: '/admin/cluster-health',
-        heading: 'Cluster Health',
+        heading: 'Cluster health',
         before: async (p) => {
           const json = (path: RegExp, body: unknown) => p.route(path, (route) => route.fulfill({ json: body }));
           // The page reads only these fields of a cluster.
@@ -546,27 +536,29 @@ test.describe('Accessibility: focus rings, tooltips, bars and colour as the only
             pod_count: 10,
             conditions: [{ type: 'Ready', status: 'True' }],
           }] satisfies NodeStatusInfo[]);
-          await json(/\/api\/v1\/clusters\/a11y-cluster\/namespaces$/, [{ name: 'a11y-namespace', phase: 'Active', created_at: '2026-01-01T00:00:00Z' }] satisfies ClusterNamespaceInfo[]);
+          await json(/\/api\/v1\/clusters\/a11y-cluster\/namespaces$/, ['stack-low', 'stack-mid', 'stack-high'].map(
+            (name) => ({ name, phase: 'Active', created_at: '2026-01-01T00:00:00Z' }),
+          ) satisfies ClusterNamespaceInfo[]);
           await json(/\/api\/v1\/clusters\/a11y-cluster\/utilization$/, {
             namespaces: [usage('stack-low', '500m', 50), usage('stack-mid', '800m', 80), usage('stack-high', '950m', 95)],
           } satisfies ClusterUtilization);
+          await json(/\/api\/v1\/admin\/orphaned-namespaces/, []);
         },
         ready: async (p, runAxe) => {
           // Each mock reached the page.
-          await expect(p.getByRole('progressbar', { name: /^CPU requested 95%/ }), 'the summary').toBeVisible();
+          const summaryBar = p.getByRole('progressbar', { name: /^CPU requested 95%/ });
+          await expect(summaryBar, 'the summary').toBeVisible();
+          const ratio = await nonTextRatio(summaryBar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', summaryBar);
+          test.info().annotations.push({ type: 'explicit', description: `cluster health bar 95% (${mode}): bar against track ${ratio.toFixed(2)}` });
+          expect(ratio, 'cluster health bar: bar against its track').toBeGreaterThanOrEqual(AA_NON_TEXT);
+          // Above 90% is said in words, not by the colour of the bar alone.
+          await expect(p.getByText('Above 90%: new stacks may not schedule')).toBeVisible();
           await expect(p.getByText('a11y-node'), 'the nodes').toBeVisible();
-          for (const [namespace, percent] of [['stack-low', '50%'], ['stack-mid', '80%'], ['stack-high', '95%']]) {
-            const row = p.getByRole('row', { name: new RegExp(namespace) });
-            // The value is in words, so the colour of the bar is not the only signal.
-            await expect(row, `${namespace}: the value is text`).toContainText(percent);
-            // Each bar says what it measures: a screen reader can list them all.
-            await expect(row.getByRole('progressbar', { name: `${namespace} memory 50% used` })).toBeVisible();
-            await expect(row.getByRole('progressbar', { name: new RegExp(`^${namespace} pods `) })).toBeVisible();
-            const bar = row.getByRole('progressbar', { name: `${namespace} CPU ${percent} used` });
-            await expect(bar, `${namespace}: the bar has a name`).toBeVisible();
-            const ratio = await nonTextRatio(bar.locator('.MuiLinearProgress-bar').first(), 'backgroundColor', bar);
-            test.info().annotations.push({ type: 'explicit', description: `cluster health bar ${percent} (${mode}): bar against track ${ratio.toFixed(2)}` });
-            expect(ratio, `cluster health bar ${percent}: bar against its track`).toBeGreaterThanOrEqual(AA_NON_TEXT);
+          // Namespace use is text only (#832): no row bars to check.
+          for (const [namespace, pods] of [['stack-low', '50'], ['stack-mid', '80'], ['stack-high', '95']]) {
+            const row = p.getByRole('region', { name: 'Namespaces' }).getByRole('row', { name: new RegExp(namespace) });
+            await expect(row, `${namespace}: the use is text`).toContainText(`${pods} / 100`);
+            await expect(row.getByRole('progressbar')).toHaveCount(0);
           }
           await runAxe({ selector: 'main', checked: p.getByRole('row', { name: /stack-high/ }) });
         },

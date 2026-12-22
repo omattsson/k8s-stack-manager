@@ -7,29 +7,29 @@ test.describe('Profile Page', () => {
   test.beforeEach(async ({ page }) => {
     username = await loginAsUser(page);
     await page.goto('/profile');
-    await expect(page.getByRole('heading', { level: 1, name: 'My Profile' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with user information', async ({ page }) => {
-    await expect(page.getByText('Username:')).toBeVisible();
+    await expect(page.getByText('Username', { exact: true })).toBeVisible();
     await expect(page.locator('#main-content').getByText(username, { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Role:')).toBeVisible();
+    await expect(page.getByText('Role', { exact: true })).toBeVisible();
   });
 
   test('shows API keys section', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'API Keys' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Generate API Key' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'API keys' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
   });
 
   test('create and view a new API key', async ({ page }) => {
     const keyName = uniqueName('e2e-key');
 
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Generate API Key')).toBeVisible();
+    await expect(dialog.getByText('Generate API key')).toBeVisible();
 
     await dialog.getByLabel('Key Name').fill(keyName);
     await dialog.getByRole('button', { name: 'Generate' }).click();
@@ -67,10 +67,10 @@ test.describe('Profile Page', () => {
   });
 
   test('API key dialog defaults to preset 90-day expiry and has no no-expiry option', async ({ page }) => {
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Generate API Key')).toBeVisible();
+    await expect(dialog.getByText('Generate API key')).toBeVisible();
 
     // "Preset duration" should be selected by default
     await expect(dialog.getByLabel('Preset duration')).toBeChecked();
@@ -88,7 +88,7 @@ test.describe('Profile Page', () => {
   test('created API key shows expiry date in table', async ({ page }) => {
     const keyName = uniqueName('e2e-expiry');
 
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Key Name').fill(keyName);
 
@@ -179,7 +179,7 @@ test.describe('Profile Page', () => {
     await expect(page.getByText(keyName)).toBeVisible({ timeout: 10_000 });
 
     // Click revoke button for this key
-    await page.getByRole('button', { name: `Revoke key ${keyName}` }).click();
+    await page.getByRole('button', { name: `Revoke ${keyName}` }).click();
 
     // Confirmation dialog
     const dialog = page.getByRole('dialog');
@@ -189,5 +189,41 @@ test.describe('Profile Page', () => {
     // Dialog closes and key disappears
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(keyName)).not.toBeVisible({ timeout: 10_000 });
+  });
+
+  test('a preference saves from the bottom bar', async ({ page }) => {
+    const sw = page.getByRole('switch', { name: 'Notify me: Stack created' });
+    const bar = page.getByRole('region', { name: 'Page actions' });
+    const was = await sw.isChecked();
+    await sw.click();
+    await expect(bar).toContainText(`Unsaved change: Stack created turned ${was ? 'off' : 'on'}`);
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/v1/notifications/preferences'));
+    await bar.getByRole('button', { name: 'Save', exact: true }).click();
+    try {
+      expect((await put).postDataJSON()).toEqual([{ event_type: 'instance.created', enabled: !was }]);
+      await expect(bar).toBeHidden();
+      await page.reload();
+      await expect(sw).toBeChecked({ checked: !was, timeout: 10_000 });
+    } finally {
+      // The e2e user is shared between specs: put the old value back.
+      const token = await page.evaluate(() => localStorage.getItem('token'));
+      await page.request.put(`${API_BASE}/api/v1/notifications/preferences`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: [{ event_type: 'instance.created', enabled: was }],
+      });
+    }
+  });
+
+  test('Discard restores the preferences', async ({ page }) => {
+    const sw = page.getByRole('switch', { name: 'Notify me: Stack created' });
+    const bar = page.getByRole('region', { name: 'Page actions' });
+    const was = await sw.isChecked();
+    let puts = 0;
+    page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/notifications/preferences')) puts++; });
+    await sw.click();
+    await bar.getByRole('button', { name: 'Discard' }).click();
+    await expect(bar).toBeHidden();
+    await expect(sw).toBeChecked({ checked: was });
+    expect(puts).toBe(0);
   });
 });

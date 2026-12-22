@@ -685,6 +685,28 @@ func (m *MockTemplateChartConfigRepository) ListByTemplate(ctx context.Context, 
 	return out, nil
 }
 
+func (m *MockTemplateChartConfigRepository) CountByTemplateIDs(ctx context.Context, templateIDs []string) (map[string]int, error) {
+	if err := ctxDone(ctx, "count_by_template_ids"); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	want := make(map[string]bool, len(templateIDs))
+	for _, id := range templateIDs {
+		want[id] = true
+	}
+	out := make(map[string]int)
+	for _, c := range m.items {
+		if want[c.StackTemplateID] {
+			out[c.StackTemplateID]++
+		}
+	}
+	return out, nil
+}
+
 func (m *MockTemplateChartConfigRepository) SetError(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

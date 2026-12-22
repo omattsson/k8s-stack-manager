@@ -6,22 +6,22 @@ test.describe('Template Version History', () => {
     await loginAsDevops(page);
   });
 
-  test('published template shows Version History tab on preview page', async ({ page }) => {
+  test('published template shows the Versions tab on the template page', async ({ page }) => {
     const tplName = uniqueName('tpl-ver-tab');
     const templateId = await createAndPublishTemplate(page, tplName);
 
     await page.goto(`/templates/${templateId}`);
-    await expect(page.getByRole('tab', { name: 'Version History' })).toBeVisible({
+    await expect(page.getByRole('tab', { name: /^Versions/ })).toBeVisible({
       timeout: 10_000,
     });
   });
 
-  test('Version History tab shows version entry after publish', async ({ page }) => {
+  test('Versions tab shows the version entry after publish', async ({ page }) => {
     const tplName = uniqueName('tpl-ver-entry');
     const templateId = await createAndPublishTemplate(page, tplName);
 
     await page.goto(`/templates/${templateId}`);
-    await page.getByRole('tab', { name: 'Version History' }).click();
+    await page.getByRole('tab', { name: /^Versions/ }).click();
 
     // Should show at least one version entry (e.g. v1.0.0)
     await expect(page.getByRole('list').getByText('v1.0.0')).toBeVisible({ timeout: 10_000 });
@@ -32,7 +32,7 @@ test.describe('Template Version History', () => {
     const templateId = await createAndPublishTemplate(page, tplName);
 
     await page.goto(`/templates/${templateId}`);
-    await page.getByRole('tab', { name: 'Version History' }).click();
+    await page.getByRole('tab', { name: /^Versions/ }).click();
 
     // v1.0.0 chip should be visible in the version list
     await expect(page.getByRole('list').getByText('v1.0.0')).toBeVisible({ timeout: 10_000 });
@@ -102,9 +102,10 @@ test.describe('Template Version History', () => {
     expect(dupRes.status()).toBe(409);
 
     await page.goto(`/templates/${templateId}`);
-    await page.getByRole('tab', { name: 'Version History' }).click();
+    await page.getByRole('tab', { name: /^Versions/ }).click();
 
-    const versionList = page.getByRole('list');
+    // The breadcrumb is a list too.
+    const versionList = page.getByRole('main').getByRole('list').filter({ hasText: 'v1.0.0' });
     await expect(versionList.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 });
     await expect(versionList.getByText('v1.1.0')).toBeVisible();
     await expect(versionList.getByText('v1.0.0')).toBeVisible();
@@ -116,10 +117,10 @@ test.describe('Template Version History', () => {
 
     // Edit a value in the builder and save: the release stays the same
     await page.goto(`/templates/${templateId}/edit`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit Template' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit template' })).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Version', { exact: true }).fill('1.1.0');
     await page.getByLabel('Description').fill('Changed description');
-    await page.getByRole('button', { name: 'Save Template' }).click();
+    await page.getByRole('button', { name: 'Save draft' }).click();
     await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
 
     await expect(page.getByText('Unpublished changes. Users get version 1.0.0.')).toBeVisible({ timeout: 10_000 });
@@ -132,7 +133,7 @@ test.describe('Template Version History', () => {
     const templateId = await createAndPublishTemplate(page, tplName);
 
     await page.goto(`/templates/${templateId}`);
-    await page.getByRole('tab', { name: 'Version History' }).click();
+    await page.getByRole('tab', { name: /^Versions/ }).click();
 
     // Wait for version entry to appear
     await expect(page.getByRole('list').getByText('v1.0.0')).toBeVisible({ timeout: 10_000 });

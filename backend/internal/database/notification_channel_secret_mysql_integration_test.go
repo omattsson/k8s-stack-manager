@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"backend/internal/models"
 
@@ -122,4 +123,24 @@ func TestDatabaseMySQL_ChannelSecretWithoutKey(t *testing.T) {
 	assert.Empty(t, storedChannelColumn(t, db, "ch-legacy", "secret"))
 
 	require.Error(t, repo.CreateChannel(ctx, &models.NotificationChannel{Name: "new", WebhookURL: "https://c.example.com/x", Secret: "pw", Enabled: true}))
+}
+
+// TestDatabaseMySQL_LatestDeliveryByChannel checks that two logs with the same
+// created_at give one entry per channel on MySQL.
+func TestDatabaseMySQL_LatestDeliveryByChannel(t *testing.T) {
+	db := setupChannelMySQL(t)
+	ctx := context.Background()
+	repo := NewGORMNotificationChannelRepository(db, "test-encryption-key-for-integration")
+	require.NoError(t, repo.CreateChannel(ctx, &models.NotificationChannel{ID: "ch-a", Name: "a", WebhookURL: "https://a.example.com/x", Enabled: true}))
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for _, id := range []string{"l1", "l2"} {
+		require.NoError(t, repo.CreateDeliveryLog(ctx, &models.NotificationDeliveryLog{ID: id, ChannelID: "ch-a", Status: "success", StatusCode: 200, CreatedAt: at}))
+	}
+	require.NoError(t, repo.CreateDeliveryLog(ctx, &models.NotificationDeliveryLog{ID: "l0", ChannelID: "ch-a", Status: "failed", StatusCode: 500, CreatedAt: at.Add(-time.Minute)}))
+
+	got, err := repo.LatestDeliveryByChannel(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "success", got["ch-a"].Status)
+	assert.Equal(t, 200, got["ch-a"].StatusCode)
 }

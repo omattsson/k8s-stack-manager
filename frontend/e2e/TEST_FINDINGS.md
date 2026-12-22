@@ -113,7 +113,7 @@ The tests use the lowest role that the page or the API needs. The helpers are in
 | Spec file | Description |
 |-----------|-------------|
 | `cluster-health.spec.ts` | The full page with a mocked API: selector, toggle, summary cards, tables, error handling, access control |
-| `orphaned-namespaces.spec.ts` | Page load, empty state, column headers, refresh, breadcrumbs, access control |
+| `orphaned-namespaces.spec.ts` | Page load, empty state, column headers, refresh, sections, Deleting state, typed delete confirm, access control |
 | `instances.spec.ts` (additions) | Favorites toggle, export values, TTL selector |
 | `templates.spec.ts` (additions) | Quick deploy dialog, quick deploy navigation, favorites, category filter, My Templates tab |
 | `clusters.spec.ts` (additions) | Test connection, set default cluster |

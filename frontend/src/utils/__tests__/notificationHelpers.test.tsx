@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { timeAgo, notificationIcon, entityPath, formatTrigger } from '../notificationHelpers';
+import { timeAgo, notificationIcon, entityPath, formatTrigger, groupByDay } from '../notificationHelpers';
 
 describe('notificationHelpers', () => {
   describe('timeAgo', () => {
@@ -165,6 +165,35 @@ describe('notificationHelpers', () => {
     it('returns null for an unknown trigger type', () => {
       const trigger = { type: 'robot' } as unknown as Parameters<typeof formatTrigger>[0];
       expect(formatTrigger(trigger, 'u1')).toBeNull();
+    });
+  });
+
+  describe('groupByDay', () => {
+    // Local times, so the test holds in any time zone.
+    const now = new Date(2026, 0, 15, 0, 5);
+    const row = (id: string, created_at: string) => ({ id, created_at });
+
+    it('puts rows of the local day under Today and the rest under Earlier, in API order', () => {
+      const rows = [
+        row('a', new Date(2026, 0, 15, 0, 1).toISOString()),
+        row('b', new Date(2026, 0, 14, 23, 59).toISOString()),
+        row('c', new Date(2026, 0, 3).toISOString()),
+      ];
+      expect(groupByDay(rows, now)).toEqual([
+        { label: 'Today', rows: [rows[0]] },
+        { label: 'Earlier', rows: [rows[1], rows[2]] },
+      ]);
+    });
+
+    it('drops an empty group', () => {
+      const rows = [row('b', new Date(2026, 0, 14).toISOString())];
+      expect(groupByDay(rows, now)).toEqual([{ label: 'Earlier', rows }]);
+      expect(groupByDay([], now)).toEqual([]);
+    });
+
+    it('puts a row with a bad date under Earlier', () => {
+      const rows = [row('x', 'not a date')];
+      expect(groupByDay(rows, now)).toEqual([{ label: 'Earlier', rows }]);
     });
   });
 });

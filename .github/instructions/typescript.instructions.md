@@ -80,7 +80,7 @@ Paginated list endpoints return `{ data, total }` for `page` and `pageSize`. `MA
 
 ## State management
 
-The app uses React hooks (`useState`, `useEffect`) and four contexts (`AuthContext`, `BrandingContext`, `NotificationContext`, `ThemeContext`). There is no global state library.
+The app uses React hooks (`useState`, `useEffect`) and five contexts (`AuthContext`, `BrandingContext`, `NotificationContext`, `ThemeContext`, `UnreadCountContext`). There is no global state library.
 
 ## Development
 

@@ -290,7 +290,7 @@ test.describe('Per-instance quota overrides', () => {
     const s = await setupScenario();
     await loginAsAdmin(page);
     await page.goto('/admin/clusters');
-    await page.getByRole('button', { name: `Resource quotas for ${s.clusterName}` }).click({ timeout: 10_000 });
+    await page.getByRole('button', { name: `Quotas ${s.clusterName}` }).click({ timeout: 10_000 });
 
     const dialog = page.getByRole('dialog', { name: `Resource Quotas for ${s.clusterName}` });
     await expect(dialog).toBeVisible();
@@ -595,7 +595,7 @@ test.describe('Per-instance quota overrides', () => {
     await loginAsAdmin(page);
     await page.goto('/admin/clusters');
     const openDialog = async () => {
-      await page.getByRole('button', { name: `Resource quotas for ${s.clusterName}` }).click({ timeout: 10_000 });
+      await page.getByRole('button', { name: `Quotas ${s.clusterName}` }).click({ timeout: 10_000 });
       const dialog = page.getByRole('dialog', { name: `Resource Quotas for ${s.clusterName}` });
       await expect(dialog.getByLabel('CPU Request', { exact: true })).toHaveValue('1', { timeout: 10_000 });
       return dialog;

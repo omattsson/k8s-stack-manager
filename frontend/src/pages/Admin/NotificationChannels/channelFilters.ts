@@ -23,12 +23,12 @@ export function filtersEmpty(filters?: NotificationChannelFilters): boolean {
 }
 
 /**
- * Returns a short text for the channel list: "All instances" without
+ * Returns a short text for the channel list: "All stacks" without
  * filters, else one part per set filter (for example "Names: rdbtest-*;
  * Owners: 2").
  */
 export function filtersSummary(filters?: NotificationChannelFilters): string {
-  if (!filters || filtersEmpty(filters)) return 'All instances';
+  if (!filters || filtersEmpty(filters)) return 'All stacks';
   const parts: string[] = [];
   const patterns = filters.instance_name_patterns ?? [];
   if (patterns.length > 0) {

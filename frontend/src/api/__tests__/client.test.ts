@@ -549,6 +549,22 @@ describe('instanceService', () => {
     expect(api.get).toHaveBeenCalledWith('/api/v1/stack-instances', { params: { team: 'mine', page: 1, pageSize: 100 } });
   });
 
+  it('listAll passes cluster_id on every page', async () => {
+    const api = mockApi;
+    api.get
+      .mockResolvedValueOnce(mockResponse({ data: rows(0, 100), total: 250, page: 1, pageSize: 100 }))
+      .mockResolvedValueOnce(mockResponse({ data: rows(100, 100), total: 250, page: 2, pageSize: 100 }))
+      .mockResolvedValueOnce(mockResponse({ data: rows(200, 50), total: 250, page: 3, pageSize: 100 }));
+
+    const result = await instanceService.listAll({ cluster_id: 'c1' });
+
+    expect(api.get).toHaveBeenCalledTimes(3);
+    for (const page of [1, 2, 3]) {
+      expect(api.get).toHaveBeenNthCalledWith(page, '/api/v1/stack-instances', { params: { cluster_id: 'c1', page, pageSize: 100 } });
+    }
+    expect(result).toHaveLength(250);
+  });
+
   it('listAll stops after one request when the first page has all rows', async () => {
     const api = mockApi;
     api.get.mockResolvedValueOnce(mockResponse({ data: rows(0, 3), total: 3, page: 1, pageSize: 100 }));
@@ -688,6 +704,13 @@ describe('instanceService', () => {
     await instanceService.delete('i1');
 
     expect(api.delete).toHaveBeenCalledWith('/api/v1/stack-instances/i1');
+  });
+
+  it('delete says whether a cleanup started (202) or not (204)', async () => {
+    mockApi.delete.mockResolvedValueOnce({ ...mockResponse(undefined), status: 202 });
+    await expect(instanceService.delete('i1')).resolves.toBe(true);
+    mockApi.delete.mockResolvedValueOnce({ ...mockResponse(undefined), status: 204 });
+    await expect(instanceService.delete('i1')).resolves.toBe(false);
   });
 
   it('clone sends POST with name, branch and TTL to clone endpoint', async () => {

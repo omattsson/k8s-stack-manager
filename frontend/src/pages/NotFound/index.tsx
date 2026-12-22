@@ -1,30 +1,31 @@
-import { Box, Typography, Button } from '@mui/material';
+import { Box, Button, Link } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
+import PageHeader from '../../components/PageHeader';
+import EmptyState from '../../components/EmptyState';
+import { useAuth } from '../../context/AuthContext';
 
 const NotFound = () => {
+  const { isAuthenticated, isLoading } = useAuth();
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: '60vh',
-        textAlign: 'center',
-      }}
-    >
-      <Typography variant="h1" sx={{ fontSize: '8rem', fontWeight: 700, color: 'text.secondary' }}>
-        404
-      </Typography>
-      <Typography variant="h5" component="h2" sx={{ mb: 1 }}>
-        Page not found
-      </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
-        The page you are looking for does not exist or has been moved.
-      </Typography>
-      <Button variant="contained" component={RouterLink} to="/">
-        Back to Dashboard
-      </Button>
+    <Box>
+      <PageHeader title="Page not found" />
+      <EmptyState
+        title="This page does not exist"
+        description="The link may be old, or the stack or template was deleted. Check the address, or start again from your stacks."
+        // No links until the sign-in check ends: "Search all stacks" would appear later and move the row.
+        action={!isLoading && (
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <Button variant="contained" component={RouterLink} to="/">
+              Go to your stacks
+            </Button>
+            {isAuthenticated && (
+              <Link component={RouterLink} to="/?scope=all&focus=search">
+                Search all stacks
+              </Link>
+            )}
+          </Box>
+        )}
+      />
     </Box>
   );
 };

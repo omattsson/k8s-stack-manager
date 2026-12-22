@@ -10,7 +10,10 @@ interface EmptyStateProps {
 
 const EmptyState = ({ icon, title, description, action }: EmptyStateProps) => (
   <Box
-    sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '200px', py: 4 }}
+    sx={{
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '200px', py: 4, px: 2,
+      border: '1px dashed', borderColor: (t) => t.palette.tokens.lineStrong, borderRadius: 1,
+    }}
   >
     {icon && (
       <Box sx={{ mb: 2, color: 'text.secondary', '& .MuiSvgIcon-root': { fontSize: 48 } }}>

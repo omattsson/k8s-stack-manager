@@ -14,16 +14,22 @@ import {
   MenuItem,
   Button,
   TablePagination,
-  Menu,
-  ListItemText,
-  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  ToggleButton,
+  ToggleButtonGroup,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import { auditService } from '../../api/client';
 import type { AuditLog as AuditLogType } from '../../types';
 import AuditEntryRow from '../../components/AuditHistory/AuditEntryRow';
 import { useAuth } from '../../context/AuthContext';
 import LoadingState from '../../components/LoadingState';
+import PageHeader from '../../components/PageHeader';
+import PagerActions from '../../components/PagerActions';
 import { scrollBoxFocusSx, visuallyHidden } from '../../utils/visuallyHidden';
 import { describeApiError } from '../../utils/apiError';
 import { localDateString, localDayBoundary, localDaysAgo } from '../../utils/localDates';
@@ -54,6 +60,9 @@ const ACTIONS = [
   'login', 'login_failed', 'oidc_login', 'logout', 'logout_all', 'refresh_reuse_revoked',
 ];
 
+/** A quick range in days, or custom dates. */
+type Range = '1' | '7' | '30' | 'custom';
+
 const AuditLog = () => {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLogType[]>([]);
@@ -66,9 +75,12 @@ const AuditLog = () => {
   const [entityID, setEntityID] = useState('');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
-  const [exportAnchor, setExportAnchor] = useState<null | HTMLElement>(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [range, setRange] = useState<Range | ''>('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
@@ -99,13 +111,7 @@ const AuditLog = () => {
     fetchLogs();
   }, [fetchLogs]);
 
-  const handleFilter = () => {
-    setPage(0);
-    fetchLogs();
-  };
-
   const handleExport = async (format: 'csv' | 'json') => {
-    setExportAnchor(null);
     try {
       const filters: Record<string, string> = {};
       if (entityType !== 'All') filters.entity_type = entityType;
@@ -120,52 +126,69 @@ const AuditLog = () => {
     }
   };
 
-  return (
-    <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Audit Log
-      </Typography>
+  const changeRange = (next: Range | null) => {
+    setPage(0);
+    if (next === null) {
+      setRange('');
+      setStartDate('');
+      setEndDate('');
+      return;
+    }
+    setRange(next);
+    if (next === 'custom') return;
+    const now = new Date();
+    setStartDate(localDateString(localDaysAgo(Number(next), now)));
+    setEndDate(localDateString(now));
+  };
 
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <TextField
-            label="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            size="small"
-            sx={{ minWidth: 150 }}
-          />
-          <TextField
-            label="Entity Type"
-            value={entityType}
-            onChange={(e) => setEntityType(e.target.value)}
-            select
-            size="small"
-            sx={{ minWidth: 180 }}
-          >
-            {ENTITY_TYPES.map((t) => (
-              <MenuItem key={t} value={t}>{t === 'All' ? 'All Types' : t}</MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            label="Entity ID"
-            value={entityID}
-            onChange={(e) => { setEntityID(e.target.value.trim()); setPage(0); }}
-            size="small"
-            sx={{ minWidth: 150 }}
-          />
-          <TextField
-            label="Action"
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-            select
-            size="small"
-            sx={{ minWidth: 150 }}
-          >
-            {ACTIONS.map((a) => (
-              <MenuItem key={a} value={a}>{a === 'All' ? 'All Actions' : a}</MenuItem>
-            ))}
-          </TextField>
+  const filterFields = (
+    <>
+      <TextField
+        label="User"
+        value={username}
+        onChange={(e) => { setUsername(e.target.value); setPage(0); }}
+        size="small"
+        sx={{ minWidth: 150 }}
+      />
+      <TextField
+        label="Action"
+        value={action}
+        onChange={(e) => { setAction(e.target.value); setPage(0); }}
+        select
+        size="small"
+        sx={{ minWidth: 150 }}
+      >
+        {ACTIONS.map((a) => (
+          <MenuItem key={a} value={a}>{a === 'All' ? 'All actions' : a}</MenuItem>
+        ))}
+      </TextField>
+      <TextField
+        label="Entity type"
+        value={entityType}
+        onChange={(e) => { setEntityType(e.target.value); setPage(0); }}
+        select
+        size="small"
+        sx={{ minWidth: 180 }}
+      >
+        {ENTITY_TYPES.map((t) => (
+          <MenuItem key={t} value={t}>{t === 'All' ? 'All types' : t}</MenuItem>
+        ))}
+      </TextField>
+      <ToggleButtonGroup
+        size="small"
+        exclusive
+        value={range}
+        onChange={(_, next: Range | null) => changeRange(next)}
+        aria-label="Range"
+        sx={{ '& .MuiToggleButton-root': { minHeight: { xs: 44, md: 'auto' } } }}
+      >
+        <ToggleButton value="1">24 h</ToggleButton>
+        <ToggleButton value="7">7 days</ToggleButton>
+        <ToggleButton value="30">30 days</ToggleButton>
+        <ToggleButton value="custom">Custom</ToggleButton>
+      </ToggleButtonGroup>
+      {range === 'custom' && (
+        <>
           <TextField
             label="From"
             type="date"
@@ -184,71 +207,58 @@ const AuditLog = () => {
             slotProps={{ inputLabel: { shrink: true } }}
             sx={{ minWidth: 150 }}
           />
-          <Button variant="outlined" onClick={handleFilter}>
-            Filter
-          </Button>
-          {user?.role === 'admin' && (
-            <>
-              <Button
-                variant="outlined"
-                startIcon={<FileDownloadIcon />}
-                onClick={(e) => setExportAnchor(e.currentTarget)}
-              >
-                Export
-              </Button>
-              <Menu
-                anchorEl={exportAnchor}
-                open={Boolean(exportAnchor)}
-                onClose={() => setExportAnchor(null)}
-              >
-                <MenuItem onClick={() => handleExport('json')}>
-                  <ListItemText>Export as JSON</ListItemText>
-                </MenuItem>
-                <MenuItem onClick={() => handleExport('csv')}>
-                  <ListItemText>Export as CSV</ListItemText>
-                </MenuItem>
-              </Menu>
-            </>
-          )}
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'center' }}>
-          <Typography variant="body2" color="text.secondary">Quick:</Typography>
-          {[
-            { label: 'Last 24h', days: 1 },
-            { label: 'Last 7 days', days: 7 },
-            { label: 'Last 30 days', days: 30 },
-          ].map(({ label, days }) => {
-            const now = new Date();
-            const expectedStart = localDateString(localDaysAgo(days, now));
-            const expectedEnd = localDateString(now);
-            const isActive = startDate === expectedStart && endDate === expectedEnd;
-            return (
-              <Chip
-                key={label}
-                label={label}
-                size="small"
-                onClick={() => {
-                  const n = new Date();
-                  const s = localDaysAgo(days, n);
-                  setStartDate(localDateString(s));
-                  setEndDate(localDateString(n));
-                  setPage(0);
-                }}
-                color={isActive ? 'primary' : 'default'}
-                variant={isActive ? 'filled' : 'outlined'}
-              />
-            );
-          })}
-          {(startDate || endDate) && (
-            <Chip
-              label="Clear dates"
+        </>
+      )}
+    </>
+  );
+
+  // The filters that are out of sight in the Filters dialog.
+  const dialogFilters = [
+    entityID,
+    phone && username.trim(),
+    phone && action !== 'All',
+    phone && entityType !== 'All',
+    phone && range,
+  ].filter(Boolean).length;
+
+  return (
+    <Box>
+      <PageHeader
+        title="Audit log"
+        description="Every change made through the UI, the API and stackctl."
+        actions={user?.role === 'admin' && (
+          <>
+            <Button variant="outlined" onClick={() => handleExport('csv')}>Export CSV</Button>
+            <Button variant="outlined" onClick={() => handleExport('json')}>Export JSON</Button>
+          </>
+        )}
+      />
+
+      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 3 }}>
+        {!phone && filterFields}
+        <Button variant="outlined" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+          {dialogFilters ? `Filters (${dialogFilters})` : 'Filters'}
+        </Button>
+      </Box>
+
+      <Dialog open={filtersOpen} onClose={() => setFiltersOpen(false)} fullWidth fullScreen={phone} aria-labelledby="audit-filters-title">
+        <DialogTitle id="audit-filters-title">Filters</DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, pt: 1 }}>
+            {phone && filterFields}
+            <TextField
+              label="Entity ID"
+              value={entityID}
+              onChange={(e) => { setEntityID(e.target.value.trim()); setPage(0); }}
               size="small"
-              variant="outlined"
-              onDelete={() => { setStartDate(''); setEndDate(''); setPage(0); }}
+              fullWidth
             />
-          )}
-        </Box>
-      </Paper>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={() => setFiltersOpen(false)}>Done</Button>
+        </DialogActions>
+      </Dialog>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -260,18 +270,17 @@ const AuditLog = () => {
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  <TableCell padding="checkbox"><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
-                  <TableCell>Timestamp</TableCell>
+                  <TableCell>When</TableCell>
                   <TableCell>User</TableCell>
                   <TableCell>Action</TableCell>
-                  <TableCell>Entity Type</TableCell>
                   <TableCell>Entity</TableCell>
+                  <TableCell><Box component="span" sx={visuallyHidden}>Details</Box></TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {logs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} align="center">
+                    <TableCell colSpan={5} align="center">
                       <Typography color="text.secondary" sx={{ py: 2 }}>
                         No audit log entries found.
                       </Typography>
@@ -295,6 +304,10 @@ const AuditLog = () => {
               setRowsPerPage(Number.parseInt(e.target.value, 10));
               setPage(0);
             }}
+            labelDisplayedRows={({ from, to, count }) => `${from} to ${to} of ${count}`}
+            ActionsComponent={PagerActions}
+            // The toolbar wraps, so the root needs no scroll that clips the focus ring of Next.
+            sx={{ overflow: 'visible', '& .MuiTablePagination-toolbar': { flexWrap: 'wrap' } }}
           />
         </Paper>
       )}

@@ -14,8 +14,10 @@ import { useAuth } from '../../../context/AuthContext';
 import { canModifyInstance } from '../../../utils/roles';
 import type { DashboardExpiring } from '../../../types';
 
+type ExpiringItem = Pick<DashboardExpiring, 'id' | 'name' | 'namespace' | 'expires_at' | 'owner_id'>;
+
 interface ExpiringRowProps {
-  item: DashboardExpiring;
+  item: ExpiringItem;
   onExtended: (id: string, newExpiresAt: string) => void;
 }
 
@@ -63,7 +65,7 @@ const ExpiringRow = ({ item, onExtended }: ExpiringRowProps) => {
 };
 
 interface Props {
-  instances: DashboardExpiring[];
+  instances: ExpiringItem[];
   onExtended: (id: string, newExpiresAt: string) => void;
 }
 
@@ -71,7 +73,7 @@ const ExpiringSoonWidget = ({ instances, onExtended }: Props) => {
   if (instances.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No instances expiring soon.
+        No stacks expiring soon.
       </Typography>
     );
   }

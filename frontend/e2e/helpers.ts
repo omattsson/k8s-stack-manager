@@ -17,6 +17,18 @@ export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
 /** Repository root (docker compose runs there). This file is frontend/e2e/helpers.ts. */
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** The username line of a user's row on Admin > Users. */
+export const userCell = (page: Page, username: string): Locator => {
+  const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.getByTestId('user-username').filter({ hasText: new RegExp(`^${escaped}$`) });
+};
+
+/** Search for the user on Admin > Users, so the row is on the first page of the pager. */
+export async function showUser(page: Page, username: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'Search username or name' }).fill(username);
+  await expect(userCell(page, username)).toBeVisible({ timeout: 10_000 });
+}
+
 /** Values that go into SQL: lowercase letters, digits and dashes only (uniqueName output). */
 const SAFE_SQL_VALUE = /^[a-z0-9-]{1,100}$/;
 /** Database name and user: passed as separate arguments, never into SQL text. */
@@ -473,7 +485,7 @@ export async function createTemplate(page: Page, name: string): Promise<string> 
   await page.getByLabel('Category').click();
   await page.getByRole('option', { name: 'Web' }).click();
   await page.getByLabel('Version', { exact: true }).fill('1.0.0');
-  await page.getByRole('button', { name: 'Save Template' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   // Wait for navigation to the preview page
   await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 10_000 });
@@ -508,7 +520,7 @@ export async function createAndPublishTemplate(page: Page, name: string): Promis
   await page.getByLabel('Chart Name').fill('my-chart');
   await page.getByLabel('Repository URL').fill('https://charts.example.com');
 
-  await page.getByRole('button', { name: 'Save Template' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   // Wait for redirect to preview page (UUID in URL, not /templates/new)
   await page.waitForURL(/\/templates\/(?!new)[^/]+$/, { timeout: 10_000 });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 10_000 });
@@ -539,16 +551,16 @@ export async function instantiateTemplate(
   defName: string,
 ): Promise<string> {
   await page.goto(`/templates/${templateId}/use`);
-  await expect(page.getByRole('heading', { level: 1, name: /Use Template/ })).toBeVisible({
+  await expect(page.getByRole('heading', { level: 1, name: /^Use / })).toBeVisible({
     timeout: 10_000,
   });
 
   // Clear the pre-filled name and set our own
-  const nameField = page.getByLabel('Definition Name');
+  const nameField = page.getByLabel('Definition name');
   await nameField.clear();
   await nameField.fill(defName);
 
-  await page.getByRole('button', { name: 'Create Stack Definition' }).click();
+  await page.getByRole('button', { name: 'Create definition', exact: true }).click();
   await page.waitForURL(/\/stack-definitions\/[^/]+\/edit/, { timeout: 10_000 });
 
   return defName;
@@ -589,8 +601,10 @@ export async function ensureAdminEnabled(request: APIRequestContext): Promise<st
  * editor, not a form label). `nth` picks one of several editors with the same label.
  */
 export function yamlEditor(page: Page, label: string, nth = 0): Locator {
+  // The label can end with an "Edited" tag (#828).
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return page
-    .getByText(label, { exact: true })
+    .getByText(new RegExp(`^${escaped}( Edited)?$`))
     .nth(nth)
     .locator('xpath=following-sibling::*[1]')
     .locator('.monaco-editor');

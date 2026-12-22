@@ -551,13 +551,13 @@ export async function checkPage(page: Page, mode: Mode, spec: PageCheck): Promis
     } else {
       const nav = page.getByRole('navigation', { name: 'Main navigation' });
       await expect(nav, `${what}: sidebar "Main navigation" is not visible`).toBeVisible();
-      await expect(nav, `${what}: sidebar has no "Administration" section`).toContainText('Administration');
+      await expect(nav.getByText('Admin', { exact: true }), `${what}: sidebar has no "Admin" section`).toBeVisible();
     }
   }
   await expect(page.locator('body'), `${what}: the ${mode} mode did not take effect`)
     .toHaveCSS('background-color', BODY_BACKGROUND[mode]);
   // Only an indeterminate bar means loading: a determinate one shows a value
-  // (the success rate on Analytics, the usage on Cluster Health) and stays.
+  // (the requested share on Cluster Health) and stays.
   await expect(page.locator('[role=progressbar]:not([aria-valuenow])'), `${what}: a spinner is still shown`)
     .toHaveCount(spec.progressbars ?? 0, { timeout: 20_000 });
   // Data that arrives after the spinner is gone (lists, charts, editors).
@@ -983,30 +983,30 @@ export const forceInstanceFields = (page: Page, instanceId: string, fields: Part
 
 /** All pages, with their setup. `path` needs the seed, so this is a function. */
 export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
-  { name: 'login', spec: { path: '/login', heading: 'Sign In', sidebar: false } },
+  { name: 'login', spec: { path: '/login', heading: 'Sign in', sidebar: false } },
   {
     name: 'dashboard',
     spec: {
       path: '/',
-      heading: 'Stack Instances',
+      heading: 'Stacks',
       // The page reads the status of each running instance, which needs a
       // cluster. Other specs set rows to running on the same backend.
       allowed5xx: [/^GET \/api\/v1\/stack-instances\/[^/]+\/status$/],
     },
   },
-  { name: 'templates', spec: { path: '/templates', heading: 'Template Gallery' } },
-  { name: 'template builder', spec: { path: '/templates/new', heading: 'Create Template' } },
+  { name: 'templates', spec: { path: '/templates', heading: 'Templates' } },
+  { name: 'template builder', spec: { path: '/templates/new', heading: 'New template' } },
   { name: 'template preview, draft', spec: { path: `/templates/${seed.templateId}`, heading: seed.templateName } },
   { name: 'template preview, published', spec: { path: `/templates/${seed.publishedTemplateId}`, heading: seed.publishedTemplateName } },
   {
     name: 'template instantiate',
-    spec: { path: `/templates/${seed.publishedTemplateId}/use`, heading: `Use Template: ${seed.publishedTemplateName}` },
+    spec: { path: `/templates/${seed.publishedTemplateId}/use`, heading: `Use ${seed.publishedTemplateName}` },
   },
   { name: 'stack definitions', spec: { path: '/stack-definitions', heading: 'Stack Definitions' } },
-  { name: 'new stack definition', spec: { path: '/stack-definitions/new', heading: 'Create Stack Definition' } },
+  { name: 'new stack definition', spec: { path: '/stack-definitions/new', heading: 'New definition' } },
   {
     name: 'edit stack definition',
-    spec: { path: `/stack-definitions/${seed.definitionId}/edit`, heading: 'Edit Stack Definition' },
+    spec: { path: `/stack-definitions/${seed.definitionId}/edit`, heading: 'Edit definition' },
   },
   {
     name: 'new stack instance',
@@ -1017,40 +1017,44 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'compare, with a difference',
     spec: {
       path: `/stack-instances/compare?left=${seed.instanceId}&right=${seed.instance2Id}`,
-      heading: 'Compare Stack Instances',
+      heading: 'Compare stacks',
     },
   },
-  { name: 'compare, empty', spec: { path: '/stack-instances/compare', heading: 'Compare Stack Instances' } },
-  { name: 'audit log', spec: { path: '/audit-log', heading: 'Audit Log' } },
-  { name: 'users', spec: { path: '/admin/users', heading: 'User Management' } },
+  { name: 'compare, empty', spec: { path: '/stack-instances/compare', heading: 'Compare stacks' } },
+  { name: 'audit log', spec: { path: '/audit-log', heading: 'Audit log' } },
+  { name: 'users', spec: { path: '/admin/users', heading: 'Users' } },
   { name: 'teams', spec: { path: '/admin/teams', heading: 'Teams' } },
   {
     name: 'orphaned namespaces',
     spec: {
       path: '/admin/orphaned-namespaces',
-      heading: 'Orphaned Namespaces',
+      heading: 'Orphaned namespaces',
       // The scan lists the namespaces of the cluster: 503 without cluster access.
       allowed5xx: [/^GET \/api\/v1\/admin\/orphaned-namespaces$/],
     },
   },
-  { name: 'clusters', spec: { path: '/admin/clusters', heading: 'Cluster Management' } },
+  { name: 'clusters', spec: { path: '/admin/clusters', heading: 'Clusters' } },
   {
     name: 'cluster health',
     spec: {
       path: '/admin/cluster-health',
-      heading: 'Cluster Health',
+      heading: 'Cluster health',
       // The e2e backend has no cluster access: the live health (summary,
-      // nodes), namespace and utilization reads of the default cluster answer 500.
-      allowed5xx: [/^GET \/api\/v1\/clusters\/[^/]+\/(health\/(summary|nodes)|namespaces|utilization)$/],
+      // nodes), namespace and utilization reads of the default cluster answer 500,
+      // and the orphaned namespace list answers 503.
+      allowed5xx: [
+        /^GET \/api\/v1\/clusters\/[^/]+\/(health\/(summary|nodes)|namespaces|utilization)$/,
+        /^GET \/api\/v1\/admin\/orphaned-namespaces$/,
+      ],
     },
   },
   { name: 'analytics', spec: { path: '/admin/analytics', heading: 'Analytics' } },
-  { name: 'shared values', spec: { path: '/admin/shared-values', heading: 'Shared Values' } },
-  { name: 'cleanup policies', spec: { path: '/admin/cleanup-policies', heading: 'Cleanup Policies' } },
-  { name: 'notification channels', spec: { path: '/admin/notification-channels', heading: 'Notification Channels' } },
-  { name: 'profile', spec: { path: '/profile', heading: 'My Profile' } },
+  { name: 'shared values', spec: { path: '/admin/shared-values', heading: 'Shared values' } },
+  { name: 'cleanup policies', spec: { path: '/admin/cleanup-policies', heading: 'Cleanup policies' } },
+  { name: 'notification channels', spec: { path: '/admin/notification-channels', heading: 'Notification channels' } },
+  { name: 'profile', spec: { path: '/profile', heading: 'Profile' } },
   { name: 'notifications', spec: { path: '/notifications', heading: 'Notifications' } },
-  { name: 'not found', spec: { path: '/does-not-exist', heading: '404' } },
+  { name: 'not found', spec: { path: '/does-not-exist', heading: 'Page not found' } },
 ];
 
 export { uniqueName };

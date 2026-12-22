@@ -309,7 +309,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - Do not send `expires_at` and `ttl_minutes` together (400). A later `ttl_minutes` replaces the stop time.
 - A deploy keeps the stop time. It is exact also for a draft. When the stop time has passed, a deploy gives 409 "The stop time has passed. Set a new stop time or a TTL."
 - The stack list and the instance page show "Stops at <time>". The TTL reaper stops the stack at that time, and the notification says "reached its stop time".
-- On the instance page, choose "Custom stop time", pick the time and click "Save stop time".
+- On the instance page, choose "Custom stop time", pick the time and click Save in the save bar.
 
 **Redeploy.** `POST /stack-instances/:id/deploy` also works for a `running` instance. It upgrades the releases with the current values. With a TTL, the expiry becomes now + `ttl_minutes`, unless the current expiry is later. A redeploy never makes the expiry earlier.
 
@@ -323,6 +323,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 - A `draft` instance is deleted at once (204). `instance.deleted` (`instance_id`) goes to all clients.
 - An instance with an operation in progress (`deploying`, `stopping`, `cleaning`, `queued`, `stabilizing`) gives 409 (in bulk delete an `error` result with the same message). This check runs before the `pre-instance-delete` hook fires.
 - The start of the clean is one conditional database update. It also stores the delete (`stack_instances.delete_after_clean`, migration 57).
+  - The API returns the stored delete as the read-only field `delete_after_clean` (omitted when false). A request body cannot set it. The `deployment.status` message with status `cleaning` has `delete_after_clean: true` when the clean starts a delete. The UI then shows "Deleting…" in place of "Cleaning" (#755).
   - Of two deletes at the same time (also on two replicas), one starts the clean. The other gets 409 `Cannot delete: another operation started on the instance`.
   - The replica that finishes the clean deletes the row.
   - When the clean fails, the instance stays with the status `error` and the message `Clean failed; the stack was not deleted. <reason>`.
@@ -353,7 +354,7 @@ Use `stopped_days:N` for "stopped for N days", and `cleaned_days:N` for "cleaned
 - The clean time (`cleaned_at`) is set when a clean finishes. A deploy clears it. The upgrade sets it for drafts from their last successful clean log.
 - Existing policies with `status:stopped,age_days:N` keep their meaning: created more than N days ago.
 
-**Cleanup policy update.** `PUT /admin/cleanup-policies/:id` is a partial update. Only the fields in the body change, for example `{"enabled": false}` or `{"dry_run": true}`. The API validates the merged policy, and the scheduler reloads. The Enabled and Dry Run switches in the policy table use this call.
+**Cleanup policy update.** `PUT /admin/cleanup-policies/:id` is a partial update. Only the fields in the body change, for example `{"enabled": false}` or `{"dry_run": true}`. The API validates the merged policy, and the scheduler reloads. The policy table shows one Mode: Live, Dry run or Disabled. The edit dialog sets it. Run in the UI starts with a dry run. Run for real acts on the stacks that match at that time.
 
 ### Custom actions
 
@@ -408,7 +409,7 @@ Exec runs one command in a container of a stack, through the backend, and stream
 - Command: `stackctl stack exec <instance name> <chart> -- <command> [args...]`. The instance page lists the command when the feature is on and you can change the instance: one line for each container that exec accepts (with `-c <container>` when the container is needed), no line for a chart without such a container, and the help line "stackctl commands need stackctl and a session: run stackctl login first. API keys are not accepted." (the last sentence is left out when `STACK_STREAM_ALLOW_API_KEYS=true`). The page learns the containers from `?exec_hints=true` on the status; when the server sends no `exec_hints`, the page keeps one line for each chart.
 - The API is `GET /stack-instances/:id/exec?chart=<chart name>&container=<name>` with a WebSocket upgrade (`container` is optional). It takes the `Authorization` header (or `X-API-Key` when `STACK_STREAM_ALLOW_API_KEYS=true`), never `?token=`. The chart name is the Helm release name and must be a chart of the definition of the instance (404 `chart_not_found`).
 - Who: the owner, `devops` and `admin`. Other users get 403.
-- Switches: `STACK_EXEC_ENABLED=true` (Helm `backend.exec.enabled`), the cluster switch **Allow exec** (`allow_exec`, `admin`, off by default) and `STACK_EXEC_ALLOWED_CONTAINERS`, a short list of container names. Without the first the API returns 404 `feature_disabled`; without the second 403 `cluster_exec_disabled`; a container that is not in the list (or an empty list) gives 403 `container_not_allowed`.
+- Switches: `STACK_EXEC_ENABLED=true` (Helm `backend.exec.enabled`), the cluster checkbox **Allow exec into pods** (`allow_exec`, `admin`, off by default) and `STACK_EXEC_ALLOWED_CONTAINERS`, a short list of container names. Without the first the API returns 404 `feature_disabled`; without the second 403 `cluster_exec_disabled`; a container that is not in the list (or an empty list) gives 403 `container_not_allowed`.
 - The server chooses the pod: the first Running and Ready pod of the release, by name, in the namespace of the instance. Without `container`, it takes the first allowed container of the first pod that has one. No ready pod: 503 `no_ready_pod`. The pod runs no such container: 404 `container_not_found`.
 - Protocol: within 10 s the client sends the text frame `{"type":"start","command":["bin/console","cache:clear"]}` (1 to 256 arguments, the first not empty, no NUL byte, at most `STACK_EXEC_MAX_COMMAND_LENGTH` bytes). The read limit for this frame is 64 KiB or, for a large `STACK_EXEC_MAX_COMMAND_LENGTH`, 6 times that length plus 4 KiB (JSON escapes a control character as six bytes), so a command within the limit never closes the socket with 1009. The server answers `{"type":"started","pod":"...","container":"..."}`, then sends the output as binary frames (first byte 1 for stdout or 2 for stderr, at most 32 KiB per frame), and ends with `{"type":"exit","exit_code":N}` and the close code 1000.
 - Close codes: 1000 the command ended (read `exit_code`), 1001 server shutdown, 1008 access revoked, 1009 client frame above the read limit (see above), 1011 internal error (also when the start audit entry cannot be written; the command does not run then), 4001 maximum duration (no exit frame), 4400 invalid start message, 4408 no start message in 10 s, 4502 Kubernetes stream error (an `error` frame comes first).
@@ -464,9 +465,9 @@ The application records every mutating API call (POST, PUT, DELETE) with the use
 **In-app notifications.** The lifecycle events of an instance (deploy, stop, clean, rollback, delete, expiry warning, cleanup policy action) give an in-app notification to the owner of the instance and to each follower.
 
 - A receiver gets the notification only when the event type is on in the own notification preferences (Profile page). A receiver without a preference for the event type gets it.
-- The Profile page lists every event type that the user can get as owner or follower. For `admin` and `devops` users it also lists the system events `cleanup.policy.executed`, `quota.warning`, and `secret.expiring`. The system notifications to `admin` and `devops` users also follow these preferences.
+- The Profile page lists every event type that the user can get as owner or follower. For `admin` and `devops` users it also lists the system events `cleanup.policy.executed`, `quota.warning`, and `secret.expiring`. The system notifications to `admin` and `devops` users also follow these preferences. The page groups them under Deploys, Lifecycle, Expiry and System. A change shows a bar with Discard and Save; Save sends only the changed types in one request.
 - `PUT /notifications/preferences` accepts only these event types. An unknown event type gives 400, and the request changes no preference. Notification channels accept the same event types.
-- Upgrade note: Before this version, the backend did not store a switched-off preference (it stored "on"), and it did not check the preferences. Users who switched events off before must open the Profile page, switch them off again, and save.
+- Upgrade note: Before this version, the backend did not store a switched-off preference (it stored "on"), and it did not check the preferences. Users who switched events off before must open the Profile page, switch them off again, and select Save in the bar.
 - An owner who also follows the instance gets one notification, not two.
 - The user who started the operation is not excluded. For example, a follower who deploys the instance also gets the deploy notification. The owner always got the notifications of the own operations. Followers get the same rule.
 - The WebSocket message `notification.new` goes only to the sockets of each receiver.
@@ -572,9 +573,9 @@ A cluster can store **container registry credentials** (`registry_url`, `registr
 
 `/admin/orphaned-namespaces` (`admin`) lists `stack-*` namespaces without an instance. It shows pod, deployment, and service counts and Helm releases with `?details=true`.
 
-- The deployer labels each namespace that it creates `managed-by=k8s-stack-manager` (and `k8s-stack-manager.io/instance-name`, see "Namespace labels"). The page lists labeled namespaces as orphans. It lists unlabeled `stack-*` namespaces in a separate "Unmanaged namespaces" table.
-- `DELETE /admin/orphaned-namespaces/:namespace` deletes a labeled namespace. An unlabeled namespace can belong to another team or tool. The delete returns 409 unless `?confirm=<full namespace name>` is set. The page asks the `admin` to type the full name. A missing namespace gives 404.
-- After a delete, the page removes the row. The namespace can stay in the phase `Terminating` for some time. A refresh then shows it with the delete button disabled.
+- The deployer labels each namespace that it creates `managed-by=k8s-stack-manager` (and `k8s-stack-manager.io/instance-name`, see "Namespace labels"). The page lists labeled namespaces in the section "Managed by Stack Manager, no stack". It lists unlabeled `stack-*` namespaces in the section "Unmanaged". The page shows the name of the default cluster: the API covers only that cluster.
+- `DELETE /admin/orphaned-namespaces/:namespace` deletes a labeled namespace. An unlabeled namespace can belong to another team or tool. The delete returns 409 unless `?confirm=<full namespace name>` is set. The page asks the `admin` to type the full name for each delete, also for a labeled namespace. A missing namespace gives 404.
+- After a delete, the page removes the row. The namespace can stay in the phase `Terminating` for some time. A refresh then shows it as "Deleting", without a Delete action.
 
 ### Analytics
 
@@ -612,11 +613,11 @@ The leader replica deletes old rows of five tables once at the start and then ev
 
 ### Users
 
-`/admin/users` (`admin`) shows the sign-in method (Local or SSO) and the status (Active or Disabled) of each user.
+`/admin/users` (`admin`) shows the sign-in method (Local or SSO) and the status (Active or Disabled) of each user. A search (username or display name) and the Role and Status filters narrow the list; the table shows 25 users per page, sorted by username. API keys opens the keys of a user under the row.
 
 - Disable (with a confirmation) and Enable call `PUT /users/:id/disable` and `/enable`.
-- An `admin` cannot disable, enable, or delete the own account. The buttons on the own row are disabled.
-- Reset password shows only for local users.
+- An `admin` cannot disable, enable, or delete the own account. The own row has only API keys.
+- Reset password shows only for local users, and not on the own row.
 
 Rules for delete, disable, enable, and role change (guarded admin changes):
 
@@ -625,11 +626,11 @@ Rules for delete, disable, enable, and role change (guarded admin changes):
 - The last enabled `admin` cannot be demoted, disabled, or deleted. Over the API, the earlier rules already prevent it: an admin cannot change the own role (403), status or account (400), and the caller must be an enabled `admin` (403), so another enabled admin always exists. The database guard (409 "last enabled admin") is a second line of defense. Two admins who demote, disable, or delete each other at the same time are serialized: exactly one change succeeds, and the other gets 403. An index on `users.role` (migration 50) keeps the lock on the admin rows.
 - Every user change writes only its own columns (role, disabled, password hash, SSO profile). No change saves the full row. So a password reset or an SSO profile sync never undoes a concurrent role change or disable. An SSO login sets the role from the identity provider only for SSO users.
 
-Edit role (local users only) opens a dialog with a role select (`user`, `devops`, `admin`) and a warning that the user is signed out. It calls `PUT /api/v1/users/:id/role` with `{"role": "devops"}`. The rules are:
+Change role (local users only) opens a dialog with a role select (User, Devops, Admin) and a warning that the user is signed out. It calls `PUT /api/v1/users/:id/role` with `{"role": "devops"}`. The rules are:
 
 - Only an `admin` can change a role.
-- The role of an SSO user comes from the identity provider (`OIDC_ROLE_CLAIM`). It is set again at each SSO login. The API refuses the change with 409 "Role is managed by the identity provider". The page shows the role read-only with the hint "managed by SSO".
-- An `admin` cannot change the own role (403). The button on the own row is disabled.
+- The role of an SSO user comes from the identity provider (`OIDC_ROLE_CLAIM`). It is set again at each SSO login. The API refuses the change with 409 "Role is managed by the identity provider". The page shows the role read-only, with "Role from SSO" in place of Change role.
+- An `admin` cannot change the own role (403). The own row has no Change role.
 - The last enabled `admin` cannot lose the `admin` role, and the caller must still be an enabled `admin` (403). See the rules above.
 - An unchanged role is a no-op: 200 with `"changed": false`. The sessions of the user stay valid, and no `change_role` audit entry is written.
 - A change signs the user out (see [Revoking a user](#revoking-a-user)): it revokes the access tokens and refresh tokens of the user and closes the open WebSockets (1008). The next request needs a new login, which gives a token with the new role. API keys stay valid and use the new role at once, because the API-key auth reads the role from the database on each request.
@@ -649,7 +650,7 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
   The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
-- Clone of a stack: the team of the source. The **Clone Instance** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
+- Clone of a stack: the team of the source. The **Clone Stack** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
   The **Create Stack Definition** form shows this team in the **Team** field. The user can change it or pick **No team**. The **Edit Stack Definition** form shows the stored team and sends `team_id` only after a change. The form hides the field when a team list does not load or no team exists.
 - Template instantiate and template clone: the team of the source template. Both accept `team_id` (`""` is no team, an unknown team gives 400).
@@ -929,6 +930,6 @@ See `.github/instructions/api-extension.instructions.md` for the step-by-step gu
 - **JWT errors.** Make sure that `JWT_SECRET` is set and has at least 16 characters.
 - **Database connection errors (MySQL).** Make sure that MySQL runs. Check the environment variables `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`.
 - **Git provider errors.** Check that `AZURE_DEVOPS_PAT` (or `AZURE_DEVOPS_AUTH=workload-identity` with the `AZURE_*` variables), `GITHUB_TOKEN`, or `GITLAB_TOKEN` is correct. An empty token is valid. The provider is then not available (HTTP 503), except GitHub: public GitHub repositories work without a token. With a GitHub token, the repository must be in `GITHUB_ALLOWED_REPOSITORIES`, or the request gives HTTP 403. For a self-hosted GitLab, set `GITLAB_BASE_URL` in `backend.env`, not in a Secret.
-- **Cluster connection errors.** Check that the kubeconfig path or data is valid. Use the "Test Connection" button on the Clusters admin page. If `KUBECONFIG_ENCRYPTION_KEY` is set, the backend encrypts all kubeconfig data, registry passwords, channel secrets and channel webhook URLs at rest. A different key makes existing encrypted data unreadable.
+- **Cluster connection errors.** Check that the kubeconfig path or data is valid. Use the **Test** button in the cluster row on the Clusters admin page. If `KUBECONFIG_ENCRYPTION_KEY` is set, the backend encrypts all kubeconfig data, registry passwords, channel secrets and channel webhook URLs at rest. A different key makes existing encrypted data unreadable.
 - **A chart is rejected with "chart source not allowed".** The chart is not in a repository of `ALLOWED_CHART_REPOS`. Add the repository to the list, or change the chart config.
 - **The UI cannot reach the API behind a port-forward.** By default the frontend pod does not proxy the API. Open the UI through the ingress, or set `frontend.apiProxy.enabled=true` (see [Without an ingress](helm/k8s-stack-manager/README.md#without-an-ingress)).

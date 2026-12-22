@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Profile from '../index';
@@ -13,6 +13,10 @@ vi.mock('../../../api/client', () => ({
   notificationService: {
     getPreferences: vi.fn(),
     updatePreferences: vi.fn(),
+  },
+  teamService: {
+    list: vi.fn(),
+    listMine: vi.fn(),
   },
 }));
 
@@ -29,8 +33,9 @@ vi.mock('../../../context/NotificationContext', () => ({
   }),
 }));
 
-import { apiKeyService, notificationService } from '../../../api/client';
+import { apiKeyService, notificationService, teamService } from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
+import { useNotification } from '../../../context/NotificationContext';
 
 const currentUser = {
   id: 'u1',
@@ -76,6 +81,8 @@ describe('Profile Page', () => {
       { event_type: 'instance.deleted', enabled: true },
     ]);
     (notificationService.updatePreferences as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (teamService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (teamService.listMine as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -100,7 +107,7 @@ describe('Profile Page', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My Profile');
+      expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument();
       expect(screen.getByText('alice')).toBeInTheDocument();
       expect(screen.getByText('Alice Smith')).toBeInTheDocument();
     });
@@ -235,7 +242,7 @@ describe('Profile Page', () => {
       expect(screen.getByText('CI Key')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /revoke key ci key/i }));
+    await user.click(screen.getByRole('button', { name: /^revoke ci key$/i }));
     expect(screen.getByText('Revoke API Key')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^revoke$/i }));
@@ -307,7 +314,7 @@ describe('Profile Page', () => {
       expect(screen.getByText('CI Key')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /revoke key ci key/i }));
+    await user.click(screen.getByRole('button', { name: /^revoke ci key$/i }));
     await user.click(screen.getByRole('button', { name: /^revoke$/i }));
 
     await waitFor(() => {
@@ -444,7 +451,7 @@ describe('Profile Page', () => {
       </MemoryRouter>
     );
 
-    const expiring = await screen.findByRole('switch', { name: 'Toggle Stack expiring soon' });
+    const expiring = await screen.findByRole('switch', { name: 'Notify me: Stack expiring soon' });
     expect(expiring).not.toBeChecked();
     for (const label of [
       'Deployment timed out',
@@ -455,7 +462,7 @@ describe('Profile Page', () => {
       'Stack cleaned by a cleanup policy',
       'Cleanup policy ran (admin and devops)',
     ]) {
-      expect(screen.getByRole('switch', { name: `Toggle ${label}` })).toBeChecked();
+      expect(screen.getByRole('switch', { name: `Notify me: ${label}` })).toBeChecked();
     }
   });
 
@@ -474,36 +481,8 @@ describe('Profile Page', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByRole('switch', { name: 'Toggle Stack expiring soon' })).toBeInTheDocument();
-    expect(screen.queryByRole('switch', { name: 'Toggle Cluster quota warning (admin and devops)' })).not.toBeInTheDocument();
-  });
-
-  it('toggles notification preference and saves', async () => {
-    (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Notification Preferences')).toBeInTheDocument();
-    });
-
-    // MUI Switch's input exposes role="switch" (overrides the implicit
-    // checkbox role of <input type="checkbox">). Wait for the prefs
-    // table to render before clicking.
-    const toggles = await screen.findAllByRole('switch');
-    expect(toggles.length).toBeGreaterThanOrEqual(1);
-    await user.click(toggles[0]);
-
-    // Save preferences
-    await user.click(screen.getByRole('button', { name: /save/i }));
-    await waitFor(() => {
-      expect(notificationService.updatePreferences).toHaveBeenCalled();
-    });
+    expect(await screen.findByRole('switch', { name: 'Notify me: Stack expiring soon' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Notify me: Cluster quota warning (admin and devops)' })).not.toBeInTheDocument();
   });
 
   it('sends expires_at when custom date mode is selected', async () => {
@@ -642,8 +621,7 @@ describe('Profile Page', () => {
 
     // Expired chip should be present (label starts with "Expired" followed by a date)
     const expiredChip = screen.getByText(/^Expired \d/);
-    expect(expiredChip.closest('.MuiChip-root')).toBeInTheDocument();
-    expect(expiredChip.closest('.MuiChip-colorError')).toBeInTheDocument();
+    expect(expiredChip.closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
   });
 
   it('displays expiring-soon key with warning chip', async () => {
@@ -671,8 +649,231 @@ describe('Profile Page', () => {
     });
 
     // Warning chip should be present, and say it in words: not only by its colour.
-    const dateStr = soonDate.toLocaleDateString();
-    const chip = screen.getByText(`Expires soon ${dateStr}`);
-    expect(chip.closest('.MuiChip-colorWarning')).toBeInTheDocument();
+    const chip = screen.getByText(/^Expires soon \(in 1[45] days\)$/);
+    expect(chip.closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
+  });
+
+  describe('design A (#841)', () => {
+    const renderPage = () => render(<MemoryRouter><Profile /></MemoryRouter>);
+    const authAs = (extra: Record<string, unknown>) =>
+      (useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
+        user: currentUser, isAuthenticated: true, isLoading: false, login: vi.fn(), logout: vi.fn(), ...extra,
+      });
+    const row = (term: string) => screen.getByText(term, { selector: 'dt' }).nextElementSibling;
+
+    beforeEach(() => {
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    });
+
+    it('shows the purpose under the h1', async () => {
+      renderPage();
+      expect(await screen.findByText('Your account, your API keys for stackctl and scripts, and which events notify you.')).toBeInTheDocument();
+    });
+
+    it('lists the account of a local user', async () => {
+      authAs({ authProvider: 'local', authEmail: null });
+      renderPage();
+      expect(await screen.findByRole('heading', { level: 2, name: 'Account' })).toBeInTheDocument();
+      expect(row('Username')).toHaveTextContent('alice');
+      expect(row('Name')).toHaveTextContent('Alice Smith');
+      expect(row('Role')).toHaveTextContent(/^Devops$/);
+      expect(row('Sign-in')).toHaveTextContent('Local account');
+      expect(screen.queryByText('Email', { selector: 'dt' })).toBeNull();
+    });
+
+    it('says the role comes from SSO and shows the email of an SSO user', async () => {
+      authAs({ authProvider: 'oidc', oidcConfig: { provider_name: 'Okta' }, authEmail: 'alice@example.com' });
+      renderPage();
+      await screen.findByRole('heading', { level: 2, name: 'Account' });
+      expect(row('Role')).toHaveTextContent('Devops, from SSO');
+      expect(row('Sign-in')).toHaveTextContent('SSO via Okta');
+      expect(row('Email')).toHaveTextContent('alice@example.com');
+    });
+
+    it('shows the teams row only when teams exist', async () => {
+      (teamService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 't1', name: 'Platform' }, { id: 't2', name: 'Web' }]);
+      (teamService.listMine as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 't1', name: 'Platform' }, { id: 't2', name: 'Web' }]);
+      renderPage();
+      await waitFor(() => expect(row('Teams')).toHaveTextContent('Platform, Web'));
+    });
+
+    it('leaves out the teams row without teams', async () => {
+      renderPage();
+      await screen.findByRole('heading', { level: 2, name: 'Account' });
+      await waitFor(() => expect(teamService.listMine).toHaveBeenCalled());
+      expect(screen.queryByText('Teams', { selector: 'dt' })).toBeNull();
+    });
+
+    it('puts the keys in a region with a Generate API key button and Revoke per row', async () => {
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue(mockApiKeys);
+      renderPage();
+      expect(await screen.findByRole('region', { name: 'API keys' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'API keys' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generate API key' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Revoke Deploy Key' })).toBeInTheDocument();
+    });
+
+    it('shows a far expiry as days to go, without a chip', async () => {
+      const far = new Date(Date.now() + 61 * 86_400_000 + 3_600_000).toISOString();
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockApiKeys[0], expires_at: far }]);
+      renderPage();
+      const cell = await screen.findByText('in 61 days');
+      expect(cell.closest('[data-tone]')).toBeNull();
+    });
+
+    it('shows Never for a key without expiry', async () => {
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([mockApiKeys[0]]);
+      renderPage();
+      expect(await screen.findByText('Never')).toBeInTheDocument();
+    });
+
+    it('uses the singular for one day', async () => {
+      const soon = new Date(Date.now() + 86_400_000 + 3_600_000).toISOString();
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...mockApiKeys[0], expires_at: soon }]);
+      renderPage();
+      expect(await screen.findByText('Expires soon (in 1 day)')).toBeInTheDocument();
+    });
+  });
+
+  describe('notifications in design A (#841)', () => {
+    const renderPage = () => render(<MemoryRouter><Profile /></MemoryRouter>);
+    const sw = (label: string) => screen.getByRole('switch', { name: `Notify me: ${label}` });
+    const bar = () => screen.queryByRole('region', { name: 'Page actions' });
+    const asRole = (role: string) =>
+      (useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
+        user: { ...currentUser, role }, isAuthenticated: true, isLoading: false, login: vi.fn(), logout: vi.fn(),
+      });
+
+    beforeEach(() => {
+      (apiKeyService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    });
+
+    it('groups the events under Deploys, Lifecycle and Expiry for role user', async () => {
+      asRole('user');
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      for (const g of ['Deploys', 'Lifecycle', 'Expiry']) {
+        expect(screen.getByRole('rowheader', { name: g })).toBeInTheDocument();
+      }
+      expect(screen.queryByRole('rowheader', { name: 'System' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('switch')).toHaveLength(17);
+    });
+
+    it('adds the System group for devops', async () => {
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      expect(screen.getByRole('rowheader', { name: 'System' })).toBeInTheDocument();
+      expect(screen.getAllByRole('switch')).toHaveLength(20);
+    });
+
+    it('has the Notifications heading and no Save button before a change', async () => {
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('shows the bar with a summary and Edited for each change, and hides it when the changes are undone', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      expect(bar()).toHaveTextContent('Unsaved change: Deployment succeeded turned off');
+      expect(screen.getAllByText('Edited')).toHaveLength(1);
+      await user.click(sw('Stack deleted'));
+      expect(bar()).toHaveTextContent('Unsaved changes: 2 notifications');
+      expect(screen.getAllByText('Edited')).toHaveLength(2);
+      await user.click(sw('Deployment succeeded'));
+      await user.click(sw('Stack deleted'));
+      expect(bar()).not.toBeInTheDocument();
+      expect(screen.queryByText('Edited')).not.toBeInTheDocument();
+    });
+
+    it('saves only the changed rows in one request', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(notificationService.updatePreferences).toHaveBeenCalledTimes(1);
+      expect(notificationService.updatePreferences).toHaveBeenCalledWith([
+        { event_type: 'deployment.success', enabled: false },
+      ]);
+      expect(useNotification().showSuccess).toHaveBeenCalledWith('Notification preferences saved');
+      expect(sw('Deployment succeeded')).not.toBeChecked();
+      expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toHaveFocus();
+    });
+
+    it('keeps the bar and the new value when the save fails', async () => {
+      (notificationService.updatePreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(useNotification().showError).toHaveBeenCalledWith('Failed to save notification preferences'));
+      expect(bar()).toBeInTheDocument();
+      expect(sw('Deployment succeeded')).not.toBeChecked();
+    });
+
+    it('Discard restores the saved values and focuses the heading', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+      expect(bar()).not.toBeInTheDocument();
+      expect(sw('Deployment succeeded')).toBeChecked();
+      expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toHaveFocus();
+      expect(notificationService.getPreferences).toHaveBeenCalledTimes(1);
+    });
+
+    it('Discard after a failed save loads the preferences again', async () => {
+      (notificationService.updatePreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(useNotification().showError).toHaveBeenCalled());
+      await user.click(within(bar()!).getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(notificationService.getPreferences).toHaveBeenCalledTimes(2));
+    });
+
+    it('says so when the preferences do not load, and shows no switches', async () => {
+      (notificationService.getPreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      renderPage();
+      expect(await screen.findByText('Failed to load notification preferences')).toBeInTheDocument();
+      expect(screen.queryAllByRole('switch')).toHaveLength(0);
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('loads the preferences again when the user undoes a failed save by hand', async () => {
+      (notificationService.updatePreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(useNotification().showError).toHaveBeenCalled());
+      await user.click(sw('Deployment succeeded'));
+      await waitFor(() => expect(notificationService.getPreferences).toHaveBeenCalledTimes(2));
+    });
+
+    it('warns before the tab closes while a change is unsaved', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      const leave = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      expect(leave()).toBe(false);
+      await user.click(sw('Deployment succeeded'));
+      expect(leave()).toBe(true);
+    });
   });
 });

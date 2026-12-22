@@ -256,7 +256,7 @@ async function expectTabLandsOnLogin(page: Page, timeout: number): Promise<void>
     }
     await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 2_000 });
   }).toPass({ timeout, intervals: [500] });
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible({ timeout: 10_000 });
 }
 
 /** Wait until the token in localStorage is valid for at least `minMs` (the app refreshes it on its own). */
@@ -408,7 +408,7 @@ test.describe('Session lifecycle', () => {
 
     for (const tab of [tabA, tabB]) {
       await expect(tab).toHaveURL(/\/templates$/);
-      await expect(tab.getByRole('heading', { level: 1, name: 'Template Gallery' })).toBeVisible({ timeout: 10_000 });
+      await expect(tab.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible({ timeout: 10_000 });
     }
     // Let a late or second refresh show up before counting.
     await sleep(1_500);
@@ -563,7 +563,7 @@ test.describe('Session lifecycle', () => {
     }
     const endedAt = Date.now();
     await expect(page).toHaveURL(/\/login(\?|$)/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible({ timeout: 10_000 });
 
     await settled(traffic);
     const ok = traffic.refreshes.filter((r) => r.status === 200);
@@ -657,7 +657,7 @@ test.describe('Session lifecycle', () => {
     const logoutResponse = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url() === `${API_BASE}/api/v1/auth/logout`,
     );
-    await page.getByRole('button', { name: 'Logout' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
     expect((await logoutRequest).headers()['authorization']).toBe(`Bearer ${current}`);
     expect((await logoutResponse).status()).toBe(200);
     await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });

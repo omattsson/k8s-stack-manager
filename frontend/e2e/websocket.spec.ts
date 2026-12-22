@@ -26,7 +26,7 @@ async function openAppWithWebSocket(
   await page.goto('/');
 
   // The notification bell mounts the WebSocket-backed NotificationCenter.
-  await expect(page.getByRole('button', { name: 'Open notifications' })).toBeVisible({
+  await expect(page.getByRole('button', { name: /^Notifications/ })).toBeVisible({
     timeout: 10_000,
   });
 
@@ -62,7 +62,7 @@ test.describe('WebSocket real-time updates', () => {
 
     await loginAsDevops(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Open notifications' })).toBeVisible({
+    await expect(page.getByRole('button', { name: /^Notifications/ })).toBeVisible({
       timeout: 10_000,
     });
 

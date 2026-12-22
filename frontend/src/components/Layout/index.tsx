@@ -20,6 +20,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { UnreadCountProvider } from '../../context/UnreadCountContext';
 import { useThemeMode } from '../../context/ThemeContext';
 import { hasAtLeastRole } from '../../utils/roles';
 import { useBranding } from '../../context/BrandingContext';
@@ -63,25 +64,25 @@ interface NavItem {
 }
 
 const mainNav: NavItem[] = [
-  { label: 'Dashboard', path: '/', icon: <DashboardOutlined /> },
+  { label: 'Stacks', path: '/', icon: <DashboardOutlined /> },
   { label: 'Templates', path: '/templates', icon: <ViewModuleOutlined /> },
   { label: 'Definitions', path: '/stack-definitions', icon: <DescriptionOutlined /> },
-  { label: 'Audit Log', path: '/audit-log', icon: <HistoryOutlined />, minRole: 'devops' },
+  { label: 'Audit log', path: '/audit-log', icon: <HistoryOutlined />, minRole: 'devops' },
 ];
 
 const operationsNav: NavItem[] = [
-  { label: 'Cluster Health', path: '/admin/cluster-health', icon: <MonitorHeartOutlined /> },
+  { label: 'Cluster health', path: '/admin/cluster-health', icon: <MonitorHeartOutlined /> },
   { label: 'Analytics', path: '/admin/analytics', icon: <BarChartOutlined /> },
-  { label: 'Notification Channels', path: '/admin/notification-channels', icon: <NotificationsActiveOutlined /> },
+  { label: 'Notification channels', path: '/admin/notification-channels', icon: <NotificationsActiveOutlined /> },
 ];
 
 const adminNav: NavItem[] = [
   { label: 'Users', path: '/admin/users', icon: <PeopleOutlined /> },
   { label: 'Teams', path: '/admin/teams', icon: <GroupsOutlined /> },
-  { label: 'Orphaned NS', path: '/admin/orphaned-namespaces', icon: <DeleteSweepOutlined /> },
   { label: 'Clusters', path: '/admin/clusters', icon: <CloudOutlined /> },
-  { label: 'Shared Values', path: '/admin/shared-values', icon: <TuneOutlined /> },
-  { label: 'Cleanup Policies', path: '/admin/cleanup-policies', icon: <CleaningServicesOutlined /> },
+  { label: 'Shared values', path: '/admin/shared-values', icon: <TuneOutlined /> },
+  { label: 'Cleanup policies', path: '/admin/cleanup-policies', icon: <CleaningServicesOutlined /> },
+  { label: 'Orphaned namespaces', path: '/admin/orphaned-namespaces', icon: <DeleteSweepOutlined /> },
 ];
 
 const isRouteActive = (pathname: string, itemPath: string): boolean => {
@@ -156,6 +157,7 @@ const Layout = ({ children }: LayoutProps) => {
             component={RouterLink}
             to={item.path}
             selected={active}
+            aria-label={open ? undefined : item.label}
             // "page" only on the page itself. On a child route, the link is the current
             // section, for example Definitions on /stack-definitions/:id/edit.
             aria-current={location.pathname === item.path ? 'page' : active ? 'true' : undefined}
@@ -200,7 +202,7 @@ const Layout = ({ children }: LayoutProps) => {
         <Box
           component={RouterLink}
           to="/"
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: 44, color: 'inherit', textDecoration: 'none' }}
         >
           <BrandLogo size={28} />
           <Typography variant="h6" noWrap component="span" sx={{ fontWeight: 700 }}>
@@ -292,7 +294,7 @@ const Layout = ({ children }: LayoutProps) => {
           sx={{ borderRadius: 1, py: 0.5, flex: 1, justifyContent: 'center' }}
         >
           <ListItemText
-            primary="Logout"
+            primary="Sign out"
             slotProps={{ primary: { variant: 'body2', sx: { textAlign: 'center' } } }}
           />
         </ListItemButton>
@@ -313,8 +315,8 @@ const Layout = ({ children }: LayoutProps) => {
           <AccountCircleOutlined />
         </IconButton>
       </Tooltip>
-      <Tooltip title="Logout" placement="right" arrow>
-        <IconButton onClick={logout} size="small" aria-label="Logout">
+      <Tooltip title="Sign out" placement="right" arrow>
+        <IconButton onClick={logout} size="small" aria-label="Sign out">
           <LogoutIcon />
         </IconButton>
       </Tooltip>
@@ -329,13 +331,13 @@ const Layout = ({ children }: LayoutProps) => {
       <List component="nav" aria-label="Main navigation" sx={{ flex: 1, overflow: 'auto', pt: 1 }}>
         {renderNavSection(
           mainNav.filter((item) => !item.minRole || hasAtLeastRole(user?.role, item.minRole)),
-          'Main',
+          'Stacks',
           open,
         )}
         {hasAtLeastRole(user?.role, 'devops') &&
           renderNavSection(operationsNav, 'Operations', open)}
         {user?.role === 'admin' &&
-          renderNavSection(adminNav, 'Administration', open)}
+          renderNavSection(adminNav, 'Admin', open)}
       </List>
 
       <Divider />
@@ -345,7 +347,7 @@ const Layout = ({ children }: LayoutProps) => {
       <Box sx={{ p: open ? 2 : 1, display: 'flex', flexDirection: 'column', alignItems: open ? 'stretch' : 'center', gap: 1 }}>
         {!isMobile && (
           <Box sx={{ display: 'flex', justifyContent: open ? 'flex-start' : 'center', pl: open ? 0.5 : 0 }}>
-            <NotificationCenter />
+            <NotificationCenter variant={open ? 'row' : 'rail'} />
           </Box>
         )}
         {open ? renderUserSectionExpanded() : renderUserSectionCollapsed()}
@@ -354,124 +356,126 @@ const Layout = ({ children }: LayoutProps) => {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-      {/* Skip to content link */}
-      <Box
-        component="a"
-        href="#main-content"
-        sx={{
-          position: 'absolute',
-          left: '-9999px',
-          top: 'auto',
-          width: '1px',
-          height: '1px',
-          overflow: 'hidden',
-          '&:focus': {
-            position: 'fixed',
-            top: 8,
-            left: 8,
-            width: 'auto',
-            height: 'auto',
-            zIndex: 9999,
-            bgcolor: 'background.paper',
-            p: 1,
-            borderRadius: 1,
-            boxShadow: 3,
-          },
-        }}
-      >
-        Skip to main content
-      </Box>
-
-      {/* Mobile AppBar */}
-      {isMobile && (
-        <AppBar
-          position="fixed"
-          sx={{ zIndex: theme.zIndex.drawer + 1 }}
-        >
-          <Toolbar>
-            <IconButton
-              color="inherit"
-              edge="start"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-              sx={{ mr: 2 }}
-            >
-              <MenuIcon />
-            </IconButton>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexGrow: 1, minWidth: 0 }}>
-              <BrandLogo size={24} />
-              <Typography variant="h6" component="span" noWrap sx={{ fontWeight: 700 }}>
-                {appTitle}
-              </Typography>
-            </Box>
-            <NotificationCenter />
-          </Toolbar>
-        </AppBar>
-      )}
-
-      {/* Mobile drawer (temporary overlay) */}
-      {isMobile && (
-        <Drawer
-          variant="temporary"
-          open={mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          ModalProps={{ keepMounted: true }}
+    <UnreadCountProvider>
+      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+        {/* Skip to content link */}
+        <Box
+          component="a"
+          href="#main-content"
           sx={{
-            '& .MuiDrawer-paper': {
-              width: DRAWER_WIDTH,
-              boxSizing: 'border-box',
+            position: 'absolute',
+            left: '-9999px',
+            top: 'auto',
+            width: '1px',
+            height: '1px',
+            overflow: 'hidden',
+            '&:focus': {
+              position: 'fixed',
+              top: 8,
+              left: 8,
+              width: 'auto',
+              height: 'auto',
+              zIndex: 9999,
+              bgcolor: 'background.paper',
+              p: 1,
+              borderRadius: 1,
+              boxShadow: 3,
             },
           }}
         >
-          {drawerContent(true)}
-        </Drawer>
-      )}
+          Skip to main content
+        </Box>
 
-      {/* Desktop drawer (persistent) */}
-      {!isMobile && (
-        <Drawer
-          variant="permanent"
-          open={desktopOpen}
-          sx={{
-            width: currentWidth,
-            flexShrink: 0,
-            '& .MuiDrawer-paper': {
+        {/* Mobile AppBar */}
+        {isMobile && (
+          <AppBar
+            position="fixed"
+            sx={{ zIndex: theme.zIndex.drawer + 1 }}
+          >
+            <Toolbar>
+              <IconButton
+                color="inherit"
+                edge="start"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open navigation"
+                sx={{ mr: 2 }}
+              >
+                <MenuIcon />
+              </IconButton>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexGrow: 1, minWidth: 0 }}>
+                <BrandLogo size={24} />
+                <Typography variant="h6" component="span" noWrap sx={{ fontWeight: 700 }}>
+                  {appTitle}
+                </Typography>
+              </Box>
+              <NotificationCenter variant="bar" />
+            </Toolbar>
+          </AppBar>
+        )}
+
+        {/* Mobile drawer (temporary overlay) */}
+        {isMobile && (
+          <Drawer
+            variant="temporary"
+            open={mobileOpen}
+            onClose={() => setMobileOpen(false)}
+            ModalProps={{ keepMounted: true }}
+            sx={{
+              '& .MuiDrawer-paper': {
+                width: DRAWER_WIDTH,
+                boxSizing: 'border-box',
+              },
+            }}
+          >
+            {drawerContent(true)}
+          </Drawer>
+        )}
+
+        {/* Desktop drawer (persistent) */}
+        {!isMobile && (
+          <Drawer
+            variant="permanent"
+            open={desktopOpen}
+            sx={{
               width: currentWidth,
-              boxSizing: 'border-box',
-              overflowX: 'hidden',
-              transition: theme.transitions.create('width', {
-                easing: theme.transitions.easing.sharp,
-                duration: desktopOpen
-                  ? theme.transitions.duration.enteringScreen
-                  : theme.transitions.duration.leavingScreen,
-              }),
-            },
+              flexShrink: 0,
+              '& .MuiDrawer-paper': {
+                width: currentWidth,
+                boxSizing: 'border-box',
+                overflowX: 'hidden',
+                transition: theme.transitions.create('width', {
+                  easing: theme.transitions.easing.sharp,
+                  duration: desktopOpen
+                    ? theme.transitions.duration.enteringScreen
+                    : theme.transitions.duration.leavingScreen,
+                }),
+              },
+            }}
+          >
+            {drawerContent(desktopOpen)}
+          </Drawer>
+        )}
+
+        {/* Main content */}
+        <Box
+          component="main"
+          id="main-content"
+          sx={{
+            flexGrow: 1,
+            minWidth: 0,
+            transition: theme.transitions.create('margin', {
+              easing: theme.transitions.easing.sharp,
+              duration: theme.transitions.duration.enteringScreen,
+            }),
+            ...(isMobile && { mt: '64px' }),
           }}
         >
-          {drawerContent(desktopOpen)}
-        </Drawer>
-      )}
-
-      {/* Main content */}
-      <Box
-        component="main"
-        id="main-content"
-        sx={{
-          flexGrow: 1,
-          minWidth: 0,
-          transition: theme.transitions.create('margin', {
-            easing: theme.transitions.easing.sharp,
-            duration: theme.transitions.duration.enteringScreen,
-          }),
-          ...(isMobile && { mt: '64px' }),
-        }}
-      >
-        <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-          {children}
-        </Container>
+          <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, mt: { xs: 2, md: 4 }, mb: 4 }}>
+            {children}
+          </Container>
+        </Box>
       </Box>
-    </Box>
+    </UnreadCountProvider>
   );
 };
 

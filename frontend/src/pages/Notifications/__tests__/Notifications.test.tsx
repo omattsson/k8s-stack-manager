@@ -1,25 +1,22 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, within, act } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { UnreadCountProvider, useUnreadCount } from '../../../context/UnreadCountContext';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Notifications from '../index';
 
-const mockNavigate = vi.fn();
-
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual('react-router-dom');
-  return {
-    ...actual,
-    useNavigate: () => mockNavigate,
-  };
-});
-
 vi.mock('../../../api/client', () => ({
   notificationService: {
     list: vi.fn(),
+    countUnread: vi.fn(),
     markAsRead: vi.fn(),
     markAllAsRead: vi.fn(),
   },
+}));
+
+vi.mock('../../../hooks/useWebSocket', () => ({
+  useWebSocket: vi.fn(),
 }));
 
 vi.mock('../../../context/AuthContext', () => ({
@@ -27,6 +24,10 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 import { notificationService } from '../../../api/client';
+
+const render = (ui: ReactElement) => rtlRender(<UnreadCountProvider>{ui}</UnreadCountProvider>);
+
+const NOW = new Date(2026, 0, 15, 12, 0).getTime();
 
 const mockNotifications = [
   {
@@ -38,7 +39,7 @@ const mockNotifications = [
     is_read: false,
     entity_type: 'stack_instance',
     entity_id: 'inst-1',
-    created_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+    created_at: new Date(NOW - 1000).toISOString(),
   },
   {
     id: 'n2',
@@ -49,7 +50,7 @@ const mockNotifications = [
     is_read: true,
     entity_type: 'stack_instance',
     entity_id: 'inst-2',
-    created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    created_at: new Date(NOW - 3 * 24 * 60 * 60 * 1000).toISOString(),
   },
 ];
 
@@ -64,23 +65,27 @@ const triggerNotifications = [
   type: 'deployment.stopped',
   message: `Message of ${n.id}`,
   is_read: true,
-  created_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  created_at: new Date(NOW - 5 * 60 * 1000).toISOString(),
   ...n,
 }));
 
 describe('Notifications Page', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     (notificationService.list as ReturnType<typeof vi.fn>).mockResolvedValue({
       notifications: mockNotifications,
       total: 2,
       unread_count: 1,
     });
+    (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 1 });
     (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockResolvedValue({});
     (notificationService.markAllAsRead as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('shows loading state initially', () => {
@@ -156,10 +161,10 @@ describe('Notifications Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /mark all read/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /mark all read/i }));
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
 
     await waitFor(() => {
       expect(notificationService.markAllAsRead).toHaveBeenCalled();
@@ -194,31 +199,139 @@ describe('Notifications Page', () => {
     await waitFor(() => {
       expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();
     });
-    // MUI TablePagination renders rows per page
-    expect(screen.getByText(/1–2 of 2/i)).toBeInTheDocument();
+    expect(screen.getByText('1 to 2 of 2')).toBeInTheDocument();
   });
 
-  it('calls markAsRead when an unread notification is clicked', async () => {
+  it('marks an unread row read with "Mark as read"', async () => {
+    const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
     const user = userEvent.setup();
     render(
       <MemoryRouter>
+        <Bell />
         <Notifications />
       </MemoryRouter>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('1'));
+    expect(screen.queryByRole('button', { name: 'Mark as read Deploy failed' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mark as read Deploy succeeded' }));
+
+    expect(notificationService.markAsRead).toHaveBeenCalledWith('n1');
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('0'));
+    expect(screen.queryByRole('button', { name: 'Mark as read Deploy succeeded' })).not.toBeInTheDocument();
+  });
+
+  describe('design A (#825)', () => {
+    const open = () => render(
+      <MemoryRouter>
+        <Notifications />
+      </MemoryRouter>,
+    );
+    const row = async (title: string) => within((await screen.findByText(title)).closest('tr') as HTMLElement);
+
+    it('shows the header, the filter group and the settings link', async () => {
+      open();
+      expect(await screen.findByText('Events on your stacks and the stacks you follow. Choose which ones in your profile.')).toBeInTheDocument();
+      const group = screen.getByRole('group', { name: 'Show' });
+      expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(group).getByRole('button', { name: /^Unread/ })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('link', { name: 'Notification settings' })).toHaveAttribute('href', '/profile');
     });
 
-    // Click the unread notification (n1)
-    await user.click(screen.getByText('Deploy succeeded'));
+    it('groups the rows under Today and Earlier', async () => {
+      open();
+      expect(await screen.findByRole('heading', { level: 2, name: 'Today' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Earlier' })).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'Today' })).getByText('Deploy succeeded')).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'Earlier' })).getByText('Deploy failed')).toBeInTheDocument();
+    });
 
-    await waitFor(() => {
+    it('shows the word Unread on unread rows only', async () => {
+      open();
+      expect((await row('Deploy succeeded')).getByText('Unread')).toBeInTheDocument();
+      expect((await row('Deploy failed')).queryByText('Unread')).not.toBeInTheDocument();
+    });
+
+    it('opens a row with a path and marks it read', async () => {
+      const user = userEvent.setup();
+      open();
+      const link = (await row('Deploy succeeded')).getByRole('link', { name: 'Open Deploy succeeded' });
+      expect(link).toHaveAttribute('href', '/stack-instances/inst-1');
+      await user.click(link);
       expect(notificationService.markAsRead).toHaveBeenCalledWith('n1');
     });
+
+    it('marks a row read once on a double click', async () => {
+      const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
+      let answer!: () => void;
+      (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { answer = r; }));
+      (notificationService.countUnread as ReturnType<typeof vi.fn>).mockResolvedValue({ unread_count: 2 });
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter>
+          <Bell />
+          <Notifications />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('2'));
+      const button = await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' });
+      await user.click(button);
+      await user.click(button);
+      await act(async () => answer());
+      expect(notificationService.markAsRead).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('shell-count')).toHaveTextContent('1');
+    });
+
+    it('moves focus to the Open link of the row after Mark as read', async () => {
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' }));
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Open Deploy succeeded' })).toHaveFocus());
+    });
+
+    it('says so when Mark as read fails', async () => {
+      (notificationService.markAsRead as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole('button', { name: 'Mark as read Deploy succeeded' }));
+      expect(await screen.findByText('Failed to mark the notification as read')).toBeInTheDocument();
+    });
+
+    it('has no Open on a row without a path', async () => {
+      (notificationService.list as ReturnType<typeof vi.fn>).mockResolvedValue({
+        notifications: triggerNotifications,
+        total: triggerNotifications.length,
+        unread_count: 0,
+      });
+      open();
+      await screen.findByText('Stack stopped');
+      expect(screen.queryByRole('link', { name: /^Open/ })).not.toBeInTheDocument();
+    });
   });
 
-  it('navigates to entity URL when notification is clicked', async () => {
+  it('shares the unread count with the rest of the shell', async () => {
+    const Bell = () => <span data-testid="shell-count">{useUnreadCount().unreadCount}</span>;
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Bell />
+        <Notifications />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('1'));
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(screen.getByTestId('shell-count')).toHaveTextContent('0'));
+  });
+
+  it('ignores a list answer for a filter that is no longer selected', async () => {
+    let answerAll!: (v: unknown) => void;
+    const listMock = notificationService.list as ReturnType<typeof vi.fn>;
+    listMock.mockImplementation((unread: boolean) =>
+      unread
+        ? Promise.resolve({ notifications: [], total: 0, unread_count: 0 })
+        : new Promise((resolve) => { answerAll = resolve; }),
+    );
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -226,15 +339,11 @@ describe('Notifications Page', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Deploy succeeded')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByText('Deploy succeeded'));
-
-    await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith('/stack-instances/inst-1');
-    });
+    await user.click(screen.getByRole('button', { name: /^unread/i }));
+    expect(await screen.findByText('No unread notifications')).toBeInTheDocument();
+    await act(async () => answerAll({ notifications: mockNotifications, total: 2, unread_count: 1 }));
+    expect(screen.queryByText('Deploy succeeded')).not.toBeInTheDocument();
+    expect(screen.getByText('No unread notifications')).toBeInTheDocument();
   });
 
   it('navigates to next page when pagination is clicked', async () => {
@@ -260,7 +369,7 @@ describe('Notifications Page', () => {
     expect(notificationService.list).toHaveBeenCalledWith(false, 25, 0);
 
     // Click the next page button
-    const nextPageButton = screen.getByRole('button', { name: /next page/i });
+    const nextPageButton = screen.getByRole('button', { name: 'Next' });
     await user.click(nextPageButton);
 
     await waitFor(() => {
@@ -288,8 +397,8 @@ describe('Notifications Page', () => {
         </MemoryRouter>,
       );
 
-      expect(await screen.findByText('1–25 of 1000+')).toBeInTheDocument();
-      const next = screen.getByRole('button', { name: /next page/i });
+      expect(await screen.findByText('1 to 25 of 1000+')).toBeInTheDocument();
+      const next = screen.getByRole('button', { name: 'Next' });
       expect(next).toBeEnabled();
 
       await user.click(next);
@@ -297,8 +406,8 @@ describe('Notifications Page', () => {
       await waitFor(() => {
         expect(notificationService.list).toHaveBeenLastCalledWith(false, 25, 25);
       });
-      expect(await screen.findByText('26–50 of 1025+')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /next page/i })).toBeEnabled();
+      expect(await screen.findByText('26 to 50 of 1025+')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
     });
 
     it('shows the exact count when the total is not capped', async () => {
@@ -314,7 +423,7 @@ describe('Notifications Page', () => {
         </MemoryRouter>,
       );
 
-      expect(await screen.findByText('1–25 of 30')).toBeInTheDocument();
+      expect(await screen.findByText('1 to 25 of 30')).toBeInTheDocument();
       expect(screen.queryByText(/of 30\+/)).not.toBeInTheDocument();
     });
 
@@ -330,13 +439,14 @@ describe('Notifications Page', () => {
         </MemoryRouter>,
       );
 
-      expect(await screen.findByText('1–25 of 1000')).toBeInTheDocument();
+      expect(await screen.findByText('1 to 25 of 1000')).toBeInTheDocument();
       expect(screen.queryByText(/of 1000\+/)).not.toBeInTheDocument();
     });
   });
 
   describe('capped unread count (#654)', () => {
     const listMock = () => notificationService.list as ReturnType<typeof vi.fn>;
+    const countMock = () => notificationService.countUnread as ReturnType<typeof vi.fn>;
 
     it('shows "Unread (1000+)" and clears it on mark all read', async () => {
       listMock().mockResolvedValue({
@@ -346,6 +456,7 @@ describe('Notifications Page', () => {
         unread_count: 1000,
         unread_count_capped: true,
       });
+      countMock().mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
       const user = userEvent.setup();
       render(
         <MemoryRouter>
@@ -355,7 +466,7 @@ describe('Notifications Page', () => {
 
       expect(await screen.findByRole('button', { name: 'Unread (1000+)' })).toBeInTheDocument();
 
-      await user.click(screen.getByRole('button', { name: /mark all read/i }));
+      await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
 
       expect(await screen.findByRole('button', { name: 'Unread' })).toBeInTheDocument();
       expect(screen.queryByText(/\+\)/)).not.toBeInTheDocument();
@@ -369,6 +480,7 @@ describe('Notifications Page', () => {
         unread_count: 1000,
         unread_count_capped: true,
       });
+      countMock().mockResolvedValue({ unread_count: 1000, unread_count_capped: true });
       const user = userEvent.setup();
       render(
         <MemoryRouter>
@@ -377,7 +489,7 @@ describe('Notifications Page', () => {
       );
 
       await screen.findByRole('button', { name: 'Unread (1000+)' });
-      await user.click(screen.getByText(mockNotifications[0].title));
+      await user.click(screen.getByRole('button', { name: `Mark as read ${mockNotifications[0].title}` }));
 
       expect(await screen.findByRole('button', { name: 'Unread (999+)' })).toBeInTheDocument();
     });
@@ -388,6 +500,7 @@ describe('Notifications Page', () => {
         total: 30,
         unread_count: 1000,
       });
+      countMock().mockResolvedValue({ unread_count: 1000 });
       render(
         <MemoryRouter>
           <Notifications />
@@ -411,7 +524,7 @@ describe('Notifications Page', () => {
     );
 
     const item = async (title: string) =>
-      within((await screen.findByText(title)).closest('li') as HTMLElement);
+      within((await screen.findByText(title)).closest('tr') as HTMLElement);
     expect((await item('Stack stopped')).getByText('by alice')).toBeInTheDocument();
     expect((await item('Stack created')).getByText('by you')).toBeInTheDocument();
     expect((await item('Stack expired')).getByText('by expiry')).toBeInTheDocument();

@@ -163,13 +163,12 @@ test.describe('Port-forward (no cluster)', () => {
   test('the audit log filter offers port_forward and sends it to the API', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/audit-log');
-    await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible({ timeout: 10_000 });
 
     await page.getByLabel('Action').click();
     await expect(page.getByRole('option', { name: 'port_forward_end' })).toBeVisible();
     const request = page.waitForRequest((r) => r.url().includes('/api/v1/audit-logs') && r.url().includes('action=port_forward'));
     await page.getByRole('option', { name: 'port_forward', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter' }).click();
     await request;
   });
 
