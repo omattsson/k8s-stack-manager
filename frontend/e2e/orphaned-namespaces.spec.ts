@@ -191,7 +191,7 @@ test.describe('Orphaned Namespaces', () => {
     await newPage.goto('/login');
     await newPage.getByLabel('Username').fill(username);
     await newPage.getByLabel('Password').fill('testpass123');
-    await newPage.getByRole('button', { name: 'Sign In' }).click();
+    await newPage.getByRole('button', { name: 'Sign in' }).click();
     await newPage.waitForURL('/', { timeout: 10_000 });
 
     // Navigate to orphaned namespaces page

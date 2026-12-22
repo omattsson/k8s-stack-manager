@@ -1,6 +1,6 @@
 import { getApiErrorInfo } from '../../utils/apiError';
 
-export const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password';
+export const INVALID_CREDENTIALS_MESSAGE = 'Wrong username or password.';
 export const RATE_LIMITED_MESSAGE = 'Too many sign-in attempts. Wait a minute and try again.';
 export const SERVER_ERROR_MESSAGE = 'Sign-in failed because of a server error. Try again later.';
 export const NETWORK_ERROR_MESSAGE = 'Cannot reach the server. Check your connection and try again.';

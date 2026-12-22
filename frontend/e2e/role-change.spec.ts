@@ -319,7 +319,7 @@ test.describe('User role change (#585)', () => {
       await page.getByLabel('Username').fill(target.username);
       await page.getByLabel('Password').fill(PASSWORD);
       const login = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${API_BASE}/api/v1/auth/login`);
-      await page.getByRole('button', { name: 'Sign In' }).click();
+      await page.getByRole('button', { name: 'Sign in' }).click();
       expect((await login).status()).toBe(200);
       await expect(page).not.toHaveURL(/\/login(\?|$)/, { timeout: 10_000 });
       const auditLink = mainNav(page).getByRole('link', { name: 'Audit log', exact: true });

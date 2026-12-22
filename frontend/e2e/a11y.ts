@@ -983,7 +983,7 @@ export const forceInstanceFields = (page: Page, instanceId: string, fields: Part
 
 /** All pages, with their setup. `path` needs the seed, so this is a function. */
 export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
-  { name: 'login', spec: { path: '/login', heading: 'Sign In', sidebar: false } },
+  { name: 'login', spec: { path: '/login', heading: 'Sign in', sidebar: false } },
   {
     name: 'dashboard',
     spec: {
