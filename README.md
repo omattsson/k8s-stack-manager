@@ -58,16 +58,16 @@ If you do not need the web UI, see [Headless / API-only deployment](docs/deploym
 
 ## Features
 
-### Dashboard: stack instance management
+### Stacks page
 
-Use the dashboard to view, search, and manage all your stack instances. You can:
+Use the Stacks page to view, search, and manage all your stacks. You can:
 
 - Filter the list by status: `draft`, `deploying`, `stabilizing`, `running`, `partial`, `stopped`, or `error`.
 - Show all stacks, your own stacks (Mine), the stacks of your teams (My team), the stacks you follow, or your favorites. My team shows only when you are in a team. Mine is the default when you own a stack. The choice is kept in the URL (`?scope=`).
 - Mark favorites with a star.
-- Select instances and deploy, stop, clean, or delete up to 50 of them in one request. This needs the `devops` or `admin` role.
+- Select stacks and deploy, stop, clean, or delete up to 50 of them in one request. This needs the `devops` or `admin` role.
 
-![Dashboard](docs/screenshots/dashboard.png)
+![Stacks page](docs/screenshots/dashboard.png)
 
 ### Port-forward and exec
 
@@ -89,7 +89,7 @@ The stack page shows these commands, ready to copy. It lists exec commands only 
 
 Browse reusable stack templates. Filter them by category: Web, API, Data, Infrastructure, or Other. Each template has a description and a version.
 
-- **Quick Deploy** creates a new instance from a template and deploys it with one click.
+- **Quick deploy** creates a new stack from a template and deploys it with one click.
 - Users with the `devops` or `admin` role create templates and publish them. A published template is a snapshot (a version). Users always get the latest snapshot.
 
 ![Template Gallery](docs/screenshots/templates.png)
@@ -104,7 +104,7 @@ Users with the `user` role get definitions from templates. Users with the `devop
 
 ### Analytics dashboard
 
-The analytics page shows the number of templates, definitions, instances, running instances, deployments, and users. A table shows the deployments and the success rate of each template. Users with the `devops` or `admin` role can open the page. Only the `admin` role gets the per-user statistics.
+The analytics page shows the number of templates, definitions, stacks, running stacks, deployments, and users. A table shows the deployments and the success rate of each template. Users with the `devops` or `admin` role can open the page. Only the `admin` role gets the per-user statistics.
 
 ![Analytics](docs/screenshots/analytics.png)
 
@@ -134,7 +134,7 @@ On the profile page, you manage your account, create API keys for CI/CD automati
 - **Real-time updates.** WebSocket messages send deployment status changes to all connected clients.
 - **Role-based access control (RBAC).** The roles are `admin`, `devops`, and `user`. Authentication uses JSON Web Tokens (JWT), API keys, and optional OpenID Connect (OIDC) single sign-on (SSO).
 - **Notifications.** Users get in-app notifications for deploy, stop, and clean events. `devops` and `admin` users can send events to webhook channels.
-- **Instance comparison.** Compare two instances side by side, with the merged Helm values of each chart.
+- **Compare stacks.** Compare two stacks side by side, with the merged Helm values of each chart.
 - **Shared values.** Set Helm values for a whole cluster. The application merges them by priority before the instance values.
 - **Branding.** Set the product name, the logo, and the favicon (see [Branding](WIKI.md#branding)).
 - **Dark mode.** The UI has a light theme and a dark theme.
@@ -168,8 +168,8 @@ The application has three roles. Each role includes the rights of the roles belo
 
 | Role | Main rights |
 |---|---|
-| `user` | Use templates (Use Template, Quick Deploy). Create instances. Deploy, stop, clean, and delete own instances. Change the names, values, and branches of own definitions. |
-| `devops` | Everything of `user`. Create templates. Change, publish, and delete own templates (an `admin` can do this for all templates). Create, import, and export definitions, and add or remove charts. Operate all instances, and use bulk operations. Read the audit log, analytics, and cluster health. Manage notification channels. |
+| `user` | Use templates (Use template, Quick deploy). Create stacks. Deploy, stop, clean, and delete own stacks. Change the names, values, and branches of own definitions. |
+| `devops` | Everything of `user`. Create templates. Change, publish, and delete own templates (an `admin` can do this for all templates). Create, import, and export definitions, and add or remove charts. Operate all stacks, and use bulk operations. Read the audit log, analytics, and cluster health. Manage notification channels. |
 | `admin` | Everything of `devops`. Manage clusters, quotas, shared values, users, API keys of other users, cleanup policies, and orphaned namespaces. Export the audit log. |
 
 See the [security model](docs/security.md) for the security controls: instance and definition access, the chart source allowlist, namespace-scoped RBAC, port-forward and exec, sessions and tokens, secrets at rest, and HTTP hardening.
