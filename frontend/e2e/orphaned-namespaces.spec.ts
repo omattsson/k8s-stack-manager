@@ -49,29 +49,27 @@ test.describe('Orphaned Namespaces', () => {
     await loginAsAdmin(page);
     await page.goto('/admin/orphaned-namespaces');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Orphaned Namespaces' }),
+      page.getByRole('heading', { level: 1, name: 'Orphaned namespaces' }),
     ).toBeVisible({ timeout: 10_000 });
   });
 
   test('page loads with correct heading and refresh button', async ({ page }) => {
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Orphaned Namespaces' }),
+      page.getByRole('heading', { level: 1, name: 'Orphaned namespaces' }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
   });
 
   test('shows descriptive text about orphaned namespaces', async ({ page }) => {
     await expect(
-      page.getByText('Namespaces matching the stack-* pattern'),
+      page.getByText('Namespaces named stack-… that no stack owns. Usually left behind by a failed delete.'),
     ).toBeVisible({ timeout: 5_000 });
   });
 
   test('shows empty state or table of orphaned namespaces', async ({ page }) => {
     test.skip(!process.env.E2E_KUBECONFIG, 'Needs a cluster: set E2E_KUBECONFIG (see make test-e2e)');
     // After loading completes, either the empty state message or the table should be visible.
-    const emptyMessage = page.getByText(
-      'No orphaned namespaces found. All stack namespaces have matching instances.',
-    );
+    const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
     const table = page.locator('table');
     await expect(emptyMessage.or(table)).toBeVisible({ timeout: 10_000 });
   });
@@ -80,7 +78,7 @@ test.describe('Orphaned Namespaces', () => {
     test.skip(!process.env.E2E_KUBECONFIG, 'Needs a cluster: set E2E_KUBECONFIG (see make test-e2e)');
     // This test checks the table structure if there are orphaned namespaces.
     // If empty state is shown, we verify the empty message instead.
-    const emptyMessage = page.getByText('No orphaned namespaces found');
+    const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
     const table = page.locator('table');
     await expect(emptyMessage.or(table)).toBeVisible({ timeout: 10_000 });
 
@@ -91,15 +89,15 @@ test.describe('Orphaned Namespaces', () => {
       await expect(page.getByRole('columnheader', { name: 'Pods' })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'Deployments' })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'Services' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Helm Releases' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Helm releases' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Actions', exact: true }).first()).toBeAttached();
     }
   });
 
   test('refresh button reloads data', async ({ page }) => {
     test.skip(!process.env.E2E_KUBECONFIG, 'Needs a cluster: set E2E_KUBECONFIG (see make test-e2e)');
     // Wait for initial load to complete (empty state, table, or error visible).
-    const emptyMessage = page.getByText('No orphaned namespaces found');
+    const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
     const table = page.locator('table');
     const errorAlert = page.getByText('Failed to load orphaned namespaces');
     await expect(emptyMessage.or(table).or(errorAlert).first()).toBeVisible({ timeout: 10_000 });
@@ -122,9 +120,35 @@ test.describe('Orphaned Namespaces', () => {
     await expect(emptyMessage.or(table).or(errorAlert).first()).toBeVisible({ timeout: 10_000 });
   });
 
-  test('breadcrumb navigation is visible', async ({ page }) => {
-    await expect(page.getByRole('link', { name: 'Home' })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByText('Orphaned Namespaces').first()).toBeVisible();
+  test('has no breadcrumb', async ({ page }) => {
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
+  });
+
+  test('shows the cluster, both sections and Deleting for a terminating namespace', async ({ page }) => {
+    await page.route(/\/api\/v1\/clusters$/, (route) => route.fulfill({
+      json: [{ id: 'e2e-c1', name: 'e2e-default', is_default: true }],
+    }));
+    await page.route(/\/api\/v1\/admin\/orphaned-namespaces(\?.*)?$/, (route) => route.fulfill({
+      json: [
+        { name: 'stack-e2e-managed', created_at: '2026-10-19T09:00:00Z', phase: 'Active', helm_releases: ['web'], managed: true, resource_counts: { pods: 1, deployments: 1, services: 1 } },
+        { name: 'stack-e2e-going', created_at: '2026-10-19T09:00:00Z', phase: 'Terminating', helm_releases: [], managed: true, resource_counts: null },
+        { name: 'stack-e2e-foreign', created_at: '2026-10-19T09:00:00Z', phase: 'Active', helm_releases: [], managed: false, resource_counts: null },
+      ],
+    }));
+    await page.reload();
+
+    await expect(page.getByText('Cluster: e2e-default')).toBeVisible({ timeout: 10_000 });
+    const managed = page.getByRole('region', { name: 'Managed by Stack Manager, no stack' });
+    await expect(managed.getByText('stack-e2e-managed')).toBeVisible();
+    await expect(page.getByText('Carries the managed-by label. Safe to delete once you have checked nobody uses it.')).toBeVisible();
+    const unmanaged = page.getByRole('region', { name: 'Unmanaged' });
+    await expect(unmanaged.getByText('stack-e2e-foreign')).toBeVisible();
+    await expect(page.getByText('Has the stack- prefix but not our label: another team or tool may own it.')).toBeVisible();
+
+    const going = managed.getByRole('row').filter({ hasText: 'stack-e2e-going' });
+    await expect(going.getByText('Deleting')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete stack-e2e-going' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete stack-e2e-managed' })).toBeVisible();
   });
 
   test('non-admin users cannot access orphaned namespaces page', async ({ page, request }) => {

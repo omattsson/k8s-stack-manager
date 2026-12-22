@@ -8,7 +8,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Paper,
@@ -17,35 +16,36 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Tooltip,
-  Breadcrumbs,
-  Link as MuiLink,
   TextField,
 } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
-import { adminService } from '../../../api/client';
+import { adminService, clusterService } from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
 import { useNotification } from '../../../context/NotificationContext';
 import type { OrphanedNamespace } from '../../../types';
+import LoadingState from '../../../components/LoadingState';
+import PageHeader from '../../../components/PageHeader';
+import TableScrollBox from '../../../components/TableScrollBox';
+import RowAction from '../../../components/RowAction';
+import EmptyState from '../../../components/EmptyState';
+import { toneChipProps } from '../../../components/StatusChip';
+import { FONT_FAMILY_MONO } from '../../../theme/typography';
+import { visuallyHidden } from '../../../utils/visuallyHidden';
+import { timeAgo } from '../../../utils/timeAgo';
+import { getApiErrorInfo } from '../../../utils/apiError';
 
 /** Helm releases of a namespace; null from the API means none. */
 const releasesOf = (ns: OrphanedNamespace): string[] => ns.helm_releases ?? [];
-import LoadingState from '../../../components/LoadingState';
-import { getApiErrorInfo } from '../../../utils/apiError';
-import { Link } from 'react-router-dom';
 
-const formatAge = (dateStr: string): string => {
-  const created = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - created.getTime();
-  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  if (days > 0) return `${days}d ago`;
-  const hours = Math.floor(diffMs / (1000 * 60 * 60));
-  if (hours > 0) return `${hours}h ago`;
-  const minutes = Math.floor(diffMs / (1000 * 60));
-  return `${minutes}m ago`;
+const SECTIONS = {
+  managed: {
+    title: 'Managed by Stack Manager, no stack',
+    why: 'Carries the managed-by label. Safe to delete once you have checked nobody uses it.',
+  },
+  unmanaged: {
+    title: 'Unmanaged',
+    why: 'Has the stack- prefix but not our label: another team or tool may own it.',
+  },
 };
 
 const OrphanedNamespaces = () => {
@@ -54,6 +54,7 @@ const OrphanedNamespaces = () => {
   const [namespaces, setNamespaces] = useState<OrphanedNamespace[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [clusterName, setClusterName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<OrphanedNamespace | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [confirmName, setConfirmName] = useState('');
@@ -62,6 +63,9 @@ const OrphanedNamespaces = () => {
   const fetchNamespaces = useCallback(async () => {
     setLoading(true);
     setError(null);
+    clusterService.list()
+      .then((clusters) => setClusterName(clusters.find((c) => c.is_default)?.name ?? ''))
+      .catch(() => setClusterName(''));
     try {
       const data = await adminService.listOrphanedNamespaces();
       setNamespaces(data || []);
@@ -122,77 +126,63 @@ const OrphanedNamespaces = () => {
   const confirmRequired = Boolean(deleteTarget && !deleteTarget.managed);
   const confirmMatches = !confirmRequired || confirmName === deleteTarget?.name;
 
-  const renderTable = (rows: OrphanedNamespace[], label: string) => (
-    <TableContainer component={Paper} sx={{ mb: 3 }}>
-      <Table aria-label={label}>
-        <TableHead>
-          <TableRow>
-            <TableCell>Namespace</TableCell>
-            <TableCell>Age</TableCell>
-            <TableCell>Phase</TableCell>
-            <TableCell>Pods</TableCell>
-            <TableCell>Deployments</TableCell>
-            <TableCell>Services</TableCell>
-            <TableCell>Helm Releases</TableCell>
-            <TableCell>Actions</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((ns) => {
-            const terminating = ns.phase === 'Terminating';
-            return (
+  const renderSection = (rows: OrphanedNamespace[], { title, why }: { title: string; why: string }) => (
+    <Paper component="section" sx={{ p: 3, mb: 3 }}>
+      <Typography variant="h6" component="h2">{title}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{why}</Typography>
+      <TableScrollBox label={title}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableCell>Namespace</TableCell>
+              <TableCell>Age</TableCell>
+              <TableCell>Phase</TableCell>
+              <TableCell align="right">Pods</TableCell>
+              <TableCell align="right">Deployments</TableCell>
+              <TableCell align="right">Services</TableCell>
+              <TableCell>Helm releases</TableCell>
+              <TableCell align="right">
+                <Box component="span" sx={visuallyHidden}>Actions</Box>
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((ns) => (
               <TableRow key={ns.name} hover>
                 <TableCell>
-                  <Typography variant="body2" sx={{ fontWeight: 'medium', fontFamily: 'monospace' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 500, fontFamily: FONT_FAMILY_MONO }}>
                     {ns.name}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <Tooltip title={new Date(ns.created_at).toLocaleString()}>
-                    <span>{formatAge(ns.created_at)}</span>
-                  </Tooltip>
+                  <time dateTime={ns.created_at} title={new Date(ns.created_at).toLocaleString()}>
+                    {timeAgo(ns.created_at)}
+                  </time>
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    label={ns.phase}
-                    size="small"
-                    color={ns.phase === 'Active' ? 'success' : 'warning'}
-                    variant="outlined"
-                  />
+                  <Chip label={ns.phase} size="small" {...toneChipProps(ns.phase === 'Active' ? 'ok' : 'neutral')} />
                 </TableCell>
-                <TableCell>{ns.resource_counts?.pods ?? '-'}</TableCell>
-                <TableCell>{ns.resource_counts?.deployments ?? '-'}</TableCell>
-                <TableCell>{ns.resource_counts?.services ?? '-'}</TableCell>
+                <TableCell align="right">{ns.resource_counts?.pods ?? '-'}</TableCell>
+                <TableCell align="right">{ns.resource_counts?.deployments ?? '-'}</TableCell>
+                <TableCell align="right">{ns.resource_counts?.services ?? '-'}</TableCell>
                 <TableCell>
-                  {releasesOf(ns).length > 0 ? (
-                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                      {releasesOf(ns).map((r) => (
-                        <Chip key={r} label={r} size="small" variant="outlined" />
-                      ))}
-                    </Box>
-                  ) : (
+                  {releasesOf(ns).length > 0 ? releasesOf(ns).join(', ') : (
                     <Typography variant="body2" color="text.secondary">None</Typography>
                   )}
                 </TableCell>
-                <TableCell>
-                  <Button
-                    size="small"
-                    color="error"
-                    variant="outlined"
-                    startIcon={<DeleteIcon />}
-                    onClick={() => openDelete(ns)}
-                    disabled={terminating}
-                    aria-label={`Delete namespace ${ns.name}`}
-                  >
-                    Delete
-                  </Button>
+                <TableCell align="right">
+                  {ns.phase === 'Terminating' ? (
+                    <Typography variant="body2" color="text.secondary">Deleting</Typography>
+                  ) : (
+                    <RowAction label="Delete" rowName={ns.name} destructive onClick={() => openDelete(ns)} />
+                  )}
                 </TableCell>
               </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </TableContainer>
+            ))}
+          </TableBody>
+        </Table>
+      </TableScrollBox>
+    </Paper>
   );
 
   // Access guard
@@ -206,56 +196,31 @@ const OrphanedNamespaces = () => {
 
   return (
     <Box>
-      <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ mb: 2 }}>
-        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
-        <Typography color="text.primary">Orphaned Namespaces</Typography>
-      </Breadcrumbs>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Orphaned Namespaces
-        </Typography>
-        <Button
-          variant="outlined"
-          startIcon={<RefreshIcon />}
-          onClick={fetchNamespaces}
-          disabled={loading}
-        >
-          Refresh
-        </Button>
-      </Box>
-
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Namespaces matching the <code>stack-*</code> pattern that have no corresponding stack instance in the database.
-        These may have been left behind after an instance was deleted or created before a naming convention change.
-      </Typography>
+      <PageHeader
+        title="Orphaned namespaces"
+        description="Namespaces named stack-… that no stack owns. Usually left behind by a failed delete."
+        actions={
+          <>
+            {clusterName && (
+              <Typography color="text.secondary" sx={{ alignSelf: 'center' }}>Cluster: {clusterName}</Typography>
+            )}
+            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={fetchNamespaces} disabled={loading}>
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {loading ? (
-        <LoadingState label="Loading namespaces..." />
-      ) : namespaces.length === 0 ? (
-        <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography color="text.secondary">
-            No orphaned namespaces found. All stack namespaces have matching instances.
-          </Typography>
-        </Paper>
-      ) : (
-        <>
-          {managedNamespaces.length > 0 && renderTable(managedNamespaces, 'Orphaned namespaces')}
-          {unmanagedNamespaces.length > 0 && (
-            <>
-              <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-                Unmanaged namespaces
-              </Typography>
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                These namespaces have the stack- prefix but not the label managed-by=k8s-stack-manager.
-                Another team or tool can own them. To delete one, type its full name.
-              </Alert>
-              {renderTable(unmanagedNamespaces, 'Unmanaged namespaces')}
-            </>
-          )}
-        </>
+      {loading && <LoadingState label="Loading namespaces..." />}
+
+      {!loading && !error && namespaces.length === 0 && (
+        <EmptyState title="No orphaned namespaces found" description="All stack namespaces have matching instances." />
       )}
+
+      {!loading && managedNamespaces.length > 0 && renderSection(managedNamespaces, SECTIONS.managed)}
+      {!loading && unmanagedNamespaces.length > 0 && renderSection(unmanagedNamespaces, SECTIONS.unmanaged)}
 
       {/* Delete confirmation dialog */}
       <Dialog open={Boolean(deleteTarget)} onClose={() => !deleteLoading && closeDelete()}>

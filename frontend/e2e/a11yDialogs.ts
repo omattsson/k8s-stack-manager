@@ -730,12 +730,12 @@ export const DIALOGS: DialogState[] = [
   // Orphaned namespaces
   {
     name: 'orphaned namespaces: delete',
-    setup: () => adminPage('/admin/orphaned-namespaces', 'Orphaned Namespaces', {
+    setup: () => adminPage('/admin/orphaned-namespaces', 'Orphaned namespaces', {
       before: (p) => p.route(/\/api\/v1\/admin\/orphaned-namespaces(\?.*)?$/, (route) => route.fulfill({
         json: [{ name: 'stack-a11y', created_at: '2026-10-19T09:00:00Z', phase: 'Active', helm_releases: ['web'], managed: true, resource_counts: null }] satisfies OrphanedNamespace[],
       })),
     }),
-    open: (page) => page.getByRole('button', { name: 'Delete namespace stack-a11y' }).click(),
+    open: (page) => page.getByRole('button', { name: 'Delete stack-a11y' }).click(),
     checked: (d) => d.getByText('stack-a11y'),
     hover: (d) => d.getByRole('button', { name: 'Cancel' }),
   },

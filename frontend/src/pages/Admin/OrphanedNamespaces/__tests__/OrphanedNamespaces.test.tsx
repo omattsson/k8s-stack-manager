@@ -10,13 +10,17 @@ vi.mock('../../../../api/client', () => ({
     listOrphanedNamespaces: vi.fn(),
     deleteOrphanedNamespace: vi.fn(),
   },
+  clusterService: {
+    list: vi.fn(),
+  },
 }));
 
 vi.mock('../../../../context/AuthContext', () => ({
   useAuth: vi.fn(),
 }));
 
-import { adminService } from '../../../../api/client';
+import { adminService, clusterService } from '../../../../api/client';
+import { timeAgo } from '../../../../utils/timeAgo';
 import { useAuth } from '../../../../context/AuthContext';
 
 const adminUser = {
@@ -65,6 +69,10 @@ describe('OrphanedNamespaces Page', () => {
       login: vi.fn(),
       logout: vi.fn(),
     });
+    (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'c1', name: 'kvk-dev', is_default: true },
+      { id: 'c2', name: 'other', is_default: false },
+    ]);
   });
 
   afterEach(() => {
@@ -103,8 +111,7 @@ describe('OrphanedNamespaces Page', () => {
     });
 
     expect(screen.getByText('stack-old-alice')).toBeTruthy();
-    expect(screen.getByText('nginx')).toBeTruthy();
-    expect(screen.getByText('redis')).toBeTruthy();
+    expect(screen.getByText('nginx, redis')).toBeTruthy();
   });
 
   it('shows empty state when no orphaned namespaces exist', async () => {
@@ -119,7 +126,7 @@ describe('OrphanedNamespaces Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/No orphaned namespaces found/)).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' })).toBeTruthy();
     });
   });
 
@@ -189,7 +196,7 @@ describe('OrphanedNamespaces Page', () => {
     const noCounts = screen.getByText('stack-nocounts').closest('tr') as HTMLElement;
     expect(within(noCounts).getAllByText('-')).toHaveLength(3);
 
-    await user.click(screen.getByRole('button', { name: 'Delete namespace stack-retest2-se-stackctl-tester' }));
+    await user.click(screen.getByRole('button', { name: 'Delete stack-retest2-se-stackctl-tester' }));
     expect(screen.queryByText(/Helm release\(s\) will be uninstalled/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete Namespace' })).toBeTruthy();
   });
@@ -200,7 +207,7 @@ describe('OrphanedNamespaces Page', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Delete namespace stack-orphan-bob' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
     await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
 
     await waitFor(() => {
@@ -217,7 +224,7 @@ describe('OrphanedNamespaces Page', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Delete namespace stack-orphan-bob' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
     await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
 
     expect(await screen.findByText('Failed to delete namespace "stack-orphan-bob"')).toBeTruthy();
@@ -233,11 +240,11 @@ describe('OrphanedNamespaces Page', () => {
     const user = userEvent.setup();
     renderPage();
 
-    const unmanagedTable = await screen.findByRole('table', { name: 'Unmanaged namespaces' });
+    const unmanagedTable = await screen.findByRole('region', { name: 'Unmanaged' });
     expect(within(unmanagedTable).getByText('stack-foreign-team')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Orphaned namespaces' })).queryByText('stack-foreign-team')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Managed by Stack Manager, no stack' })).queryByText('stack-foreign-team')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Delete namespace stack-foreign-team' }));
+    await user.click(screen.getByRole('button', { name: 'Delete stack-foreign-team' }));
     const confirmButton = screen.getByRole('button', { name: 'Delete Namespace' });
     expect(confirmButton).toBeDisabled();
 
@@ -253,13 +260,19 @@ describe('OrphanedNamespaces Page', () => {
     });
   });
 
-  it('disables delete for a terminating namespace', async () => {
+  it('shows Deleting and no Delete action for a terminating namespace', async () => {
     (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
       { ...mockOrphaned[0], phase: 'Terminating' },
+      mockOrphaned[1],
     ]);
     renderPage();
 
-    expect(await screen.findByRole('button', { name: 'Delete namespace stack-orphan-bob' })).toBeDisabled();
+    const row = (await screen.findByText('stack-orphan-bob')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Deleting')).toBeTruthy();
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).getByText('Terminating').closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
+    const active = screen.getByText('stack-old-alice').closest('tr') as HTMLElement;
+    expect(within(active).getByText('Active').closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
   });
 
   it('shows the API error text for a 409 and keeps the row', async () => {
@@ -270,7 +283,7 @@ describe('OrphanedNamespaces Page', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Delete namespace stack-orphan-bob' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
     await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
 
     expect(await screen.findByText(
@@ -287,12 +300,93 @@ describe('OrphanedNamespaces Page', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Delete namespace stack-orphan-bob' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
     await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
 
     expect(await screen.findByText('Failed to delete namespace "stack-orphan-bob": Namespace not found')).toBeTruthy();
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Delete namespace stack-orphan-bob' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Delete stack-orphan-bob' })).toBeNull();
+    });
+  });
+
+  describe('design A (#839)', () => {
+    it('shows the header with the purpose and the default cluster, and no breadcrumb', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      renderPage();
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Orphaned namespaces' })).toBeTruthy();
+      expect(screen.getByText('Namespaces named stack-… that no stack owns. Usually left behind by a failed delete.')).toBeTruthy();
+      expect(await screen.findByText('Cluster: kvk-dev')).toBeTruthy();
+      expect(screen.queryByRole('navigation', { name: /breadcrumb/i })).toBeNull();
+    });
+
+    it('leaves out the cluster when none is default', async () => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 'c2', name: 'other', is_default: false }]);
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      renderPage();
+
+      expect(await screen.findByText('stack-orphan-bob')).toBeTruthy();
+      expect(screen.queryByText(/^Cluster:/)).toBeNull();
+    });
+
+    it('leaves out the cluster and shows no error when the cluster list fails', async () => {
+      (clusterService.list as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      renderPage();
+
+      expect(await screen.findByText('stack-orphan-bob')).toBeTruthy();
+      expect(screen.queryByText(/^Cluster:/)).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows each list in its own section with its sentence', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+        mockOrphaned[0],
+        { ...mockOrphaned[1], name: 'stack-foreign-team', managed: false },
+      ]);
+      renderPage();
+
+      const managed = await screen.findByRole('region', { name: 'Managed by Stack Manager, no stack' });
+      expect(within(managed).getByText('stack-orphan-bob')).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 2, name: 'Managed by Stack Manager, no stack' })).toBeTruthy();
+      expect(screen.getByText('Carries the managed-by label. Safe to delete once you have checked nobody uses it.')).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 2, name: 'Unmanaged' })).toBeTruthy();
+      expect(screen.getByText('Has the stack- prefix but not our label: another team or tool may own it.')).toBeTruthy();
+    });
+
+    it('does not show a section with no rows', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      renderPage();
+
+      expect(await screen.findByRole('region', { name: 'Managed by Stack Manager, no stack' })).toBeTruthy();
+      expect(screen.queryByRole('heading', { name: 'Unmanaged' })).toBeNull();
+    });
+
+    it('shows the load error without the empty state', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      renderPage();
+
+      expect(await screen.findByText('Failed to load orphaned namespaces')).toBeTruthy();
+      expect(screen.queryByText(/No orphaned namespaces found/)).toBeNull();
+    });
+
+    it('shows the age as relative time in a time element', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([mockOrphaned[0]]);
+      renderPage();
+
+      const row = (await screen.findByText('stack-orphan-bob')).closest('tr') as HTMLElement;
+      const time = row.querySelector('time');
+      expect(time).toHaveAttribute('datetime', mockOrphaned[0].created_at);
+      expect(time).toHaveTextContent(timeAgo(mockOrphaned[0].created_at));
+    });
+
+    it('names the columns and hides the Actions header text', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      renderPage();
+
+      const region = await screen.findByRole('region', { name: 'Managed by Stack Manager, no stack' });
+      const headers = within(region).getAllByRole('columnheader').map((h) => h.textContent);
+      expect(headers).toEqual(['Namespace', 'Age', 'Phase', 'Pods', 'Deployments', 'Services', 'Helm releases', 'Actions']);
     });
   });
 });

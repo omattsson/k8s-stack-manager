@@ -1028,7 +1028,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
     name: 'orphaned namespaces',
     spec: {
       path: '/admin/orphaned-namespaces',
-      heading: 'Orphaned Namespaces',
+      heading: 'Orphaned namespaces',
       // The scan lists the namespaces of the cluster: 503 without cluster access.
       allowed5xx: [/^GET \/api\/v1\/admin\/orphaned-namespaces$/],
     },
