@@ -70,7 +70,7 @@ test.describe('Orphaned Namespaces', () => {
     test.skip(!process.env.E2E_KUBECONFIG, 'Needs a cluster: set E2E_KUBECONFIG (see make test-e2e)');
     // After loading completes, either the empty state message or the table should be visible.
     const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
-    const table = page.locator('table');
+    const table = page.locator('table').first();
     await expect(emptyMessage.or(table)).toBeVisible({ timeout: 10_000 });
   });
 
@@ -79,18 +79,18 @@ test.describe('Orphaned Namespaces', () => {
     // This test checks the table structure if there are orphaned namespaces.
     // If empty state is shown, we verify the empty message instead.
     const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
-    const table = page.locator('table');
+    const table = page.locator('table').first();
     await expect(emptyMessage.or(table)).toBeVisible({ timeout: 10_000 });
 
     if (await table.isVisible()) {
-      await expect(page.getByRole('columnheader', { name: 'Namespace' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Age' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Phase' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Pods' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Deployments' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Services' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Helm releases' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Actions', exact: true }).first()).toBeAttached();
+      await expect(table.getByRole('columnheader', { name: 'Namespace' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Age' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Phase' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Pods' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Deployments' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Services' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Helm releases' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Actions', exact: true }).first()).toBeAttached();
     }
   });
 
@@ -98,7 +98,7 @@ test.describe('Orphaned Namespaces', () => {
     test.skip(!process.env.E2E_KUBECONFIG, 'Needs a cluster: set E2E_KUBECONFIG (see make test-e2e)');
     // Wait for initial load to complete (empty state, table, or error visible).
     const emptyMessage = page.getByRole('heading', { level: 2, name: 'No orphaned namespaces found' });
-    const table = page.locator('table');
+    const table = page.locator('table').first();
     const errorAlert = page.getByText('Failed to load orphaned namespaces');
     await expect(emptyMessage.or(table).or(errorAlert).first()).toBeVisible({ timeout: 10_000 });
 

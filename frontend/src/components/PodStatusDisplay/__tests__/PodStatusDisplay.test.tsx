@@ -77,6 +77,18 @@ describe('PodStatusDisplay', () => {
     expect(screen.getByText('Image')).toBeInTheDocument();
   });
 
+  it('pod table scroll box is a named Tab stop, for phone keyboard users', () => {
+    render(<PodStatusDisplay status={mockStatus} />);
+    expect(screen.getByRole('region', { name: 'Pods: my-release' })).toHaveAttribute('tabindex', '0');
+  });
+
+  it('names each pod table by its release, so two releases of one chart get unique regions', () => {
+    const chart = mockStatus.charts[0];
+    render(<PodStatusDisplay status={{ ...mockStatus, charts: [chart, { ...chart, release_name: 'my-release-2' }] }} />);
+    expect(screen.getByRole('region', { name: 'Pods: my-release' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Pods: my-release-2' })).toBeInTheDocument();
+  });
+
   it('shows restart count in red when > 5', () => {
     const highRestartStatus: NamespaceStatus = {
       ...mockStatus,

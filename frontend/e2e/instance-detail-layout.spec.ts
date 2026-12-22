@@ -81,7 +81,13 @@ test.describe('Instance detail layout', () => {
     await expect(crumbs.getByRole('link', { name: 'Stacks' })).toHaveAttribute('href', '/', { timeout: 10_000 });
     await expect(crumbs.getByText(name)).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: definitionName })).toHaveAttribute('href', `/stack-definitions/${definitionId}/edit`);
-    await expect(page.getByRole('main').getByText('Cluster e2e-default-cluster')).toBeVisible();
+    // With E2E_KUBECONFIG, make test-e2e registers its own default cluster: read its name.
+    const clustersRes = await api.get(`${API_BASE}/api/v1/clusters`, { headers: auth(adminToken) });
+    expect(clustersRes.ok(), `Failed to list clusters: ${clustersRes.status()}`).toBe(true);
+    const clusters: { name: string; is_default: boolean }[] = await clustersRes.json();
+    const defaultCluster = clusters.find((c) => c.is_default)?.name;
+    expect(defaultCluster, 'no default cluster').toBeTruthy();
+    await expect(page.getByRole('main').getByText(`Cluster ${defaultCluster}`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to Dashboard' })).toHaveCount(0);
   });
 
