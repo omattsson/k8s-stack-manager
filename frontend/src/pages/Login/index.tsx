@@ -116,6 +116,7 @@ const Login = () => {
             startIcon={ssoLoading ? undefined : <SecurityOutlinedIcon />}
             onClick={handleSsoLogin}
             disabled={ssoLoading}
+            aria-label={ssoLoading ? `Signing in with ${oidcConfig?.provider_name || 'SSO'}` : undefined}
           >
             {ssoLoading ? (
               <CircularProgress size={24} color="inherit" />
@@ -136,7 +137,7 @@ const Login = () => {
         {showLocalAuth && (
           <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-              <FormLabel htmlFor="login-username">Username</FormLabel>
+              <FormLabel htmlFor="login-username" required>Username</FormLabel>
               <TextField
                 id="login-username"
                 value={username}
@@ -148,7 +149,7 @@ const Login = () => {
               />
             </Box>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-              <FormLabel htmlFor="login-password">Password</FormLabel>
+              <FormLabel htmlFor="login-password" required>Password</FormLabel>
               <TextField
                 id="login-password"
                 type="password"

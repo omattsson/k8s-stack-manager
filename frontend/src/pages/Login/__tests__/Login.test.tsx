@@ -384,8 +384,8 @@ describe('Login Page — design A (#840)', () => {
 
   it('puts visible labels above the fields, with autocomplete', () => {
     renderLogin();
-    expect(screen.getByText('Username').closest('label')).not.toBeNull();
-    expect(screen.getByText('Password').closest('label')).not.toBeNull();
+    expect(document.querySelector('label[for="login-username"]')).toHaveTextContent(/^Username\s*\*$/);
+    expect(document.querySelector('label[for="login-password"]')).toHaveTextContent(/^Password\s*\*$/);
     expect(screen.getByLabelText(/username/i)).toHaveAttribute('autocomplete', 'username');
     expect(screen.getByLabelText(/password/i)).toHaveAttribute('autocomplete', 'current-password');
     expect(screen.getByLabelText(/username/i)).toBeRequired();
@@ -399,6 +399,15 @@ describe('Login Page — design A (#840)', () => {
     const username = screen.getByLabelText(/username/i);
     expect(sso.compareDocumentPosition(username) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveClass('MuiButton-outlined');
+  });
+
+  it('gives the SSO button a name while it loads', async () => {
+    mockOidcConfig = { enabled: true, provider_name: 'Microsoft', local_auth_enabled: true };
+    mockLoginWithOIDC.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderLogin();
+    await user.click(screen.getByRole('button', { name: /sign in with microsoft/i }));
+    expect(screen.getByRole('button', { name: 'Signing in with Microsoft' })).toBeDisabled();
   });
 
   it('uses a contained submit without SSO', () => {
