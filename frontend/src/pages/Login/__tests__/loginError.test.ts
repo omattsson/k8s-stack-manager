@@ -33,7 +33,11 @@ describe('describeLoginError', () => {
       .toBe('Too many sign-in attempts. Wait 2 minutes and try again.');
   });
 
+  it('says "Wrong username or password." for a 401', () => {
+    expect(describeLoginError({ response: { status: 401, data: {} } })).toBe('Wrong username or password.');
+  });
+
   it('falls back to the credentials message for a 403 without a server message', () => {
-    expect(describeLoginError({ response: { status: 403, data: {} } })).toBe('Invalid username or password');
+    expect(describeLoginError({ response: { status: 403, data: {} } })).toBe('Wrong username or password.');
   });
 });

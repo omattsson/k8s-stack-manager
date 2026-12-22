@@ -281,7 +281,7 @@ describe('Login Page — OIDC modes', () => {
 
       await waitFor(() => {
         expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByText(/invalid username or password/i)).toBeInTheDocument();
+        expect(screen.getByText('Wrong username or password.')).toBeInTheDocument();
       });
     });
   });
@@ -307,15 +307,15 @@ describe('Login Page — sign-in error messages', () => {
     return waitFor(() => screen.getByRole('alert'));
   }
 
-  it('shows "Invalid username or password" for a 401', async () => {
+  it('shows "Wrong username or password." for a 401', async () => {
     const alert = await submitWithError(httpError(401, 'Invalid credentials'));
-    expect(alert).toHaveTextContent('Invalid username or password');
+    expect(alert).toHaveTextContent('Wrong username or password.');
   });
 
   it('shows the server message for a 403 (disabled account)', async () => {
     const alert = await submitWithError(httpError(403, 'Account disabled'));
     expect(alert).toHaveTextContent('Account disabled');
-    expect(alert).not.toHaveTextContent(/invalid username or password/i);
+    expect(alert).not.toHaveTextContent(/wrong username or password/i);
   });
 
   it('shows a rate limit message for a 429 without Retry-After', async () => {
@@ -331,7 +331,7 @@ describe('Login Page — sign-in error messages', () => {
   it('shows a server error message for a 500, not the credentials message', async () => {
     const alert = await submitWithError(httpError(500, 'Internal server error'));
     expect(alert).toHaveTextContent('Sign-in failed because of a server error. Try again later.');
-    expect(alert).not.toHaveTextContent(/invalid username or password/i);
+    expect(alert).not.toHaveTextContent(/wrong username or password/i);
   });
 
   it('shows a server error message for a 503', async () => {

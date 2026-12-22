@@ -34,7 +34,7 @@ test.describe('Authentication', () => {
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('wrongpassword');
     await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.getByRole('alert')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('alert')).toHaveText('Wrong username or password.', { timeout: 5_000 });
   });
 
   test('logout returns to login page', async ({ page }) => {
