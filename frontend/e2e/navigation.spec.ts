@@ -97,3 +97,29 @@ test.describe('Navigation & Layout', () => {
     await expect(page).toHaveURL('/');
   });
 });
+
+test.describe('Page not found (#842)', () => {
+  test('signed in: Search all stacks focuses the Stacks search', async ({ page }) => {
+    await loginAsUser(page);
+    await page.goto('/does-not-exist');
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await page.getByRole('link', { name: 'Search all stacks' }).click();
+    await expect(page.getByPlaceholder('Search stacks...')).toBeFocused({ timeout: 15_000 });
+    await expect(page).toHaveURL((u) => u.pathname === '/' && !u.searchParams.has('focus') && u.searchParams.get('scope') === 'all');
+  });
+
+  test('signed in: Go to your stacks opens Stacks', async ({ page }) => {
+    await loginAsUser(page);
+    await page.goto('/does-not-exist');
+    await page.getByRole('link', { name: 'Go to your stacks' }).click();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+
+  test('signed out: only Go to your stacks, which leads to sign in', async ({ page }) => {
+    await page.goto('/does-not-exist');
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Search all stacks' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Go to your stacks' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+  });
+});

@@ -863,6 +863,15 @@ const Dashboard = () => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selectedIds.size, search, setFilterParams]);
 
+  // Page not found links here (#842). The field is missing while loading, on an error and in the
+  // setup wizard: keep the parameter until it shows.
+  const focusParam = searchParams.get('focus');
+  useEffect(() => {
+    if (focusParam !== 'search' || !searchRef.current) return;
+    searchRef.current.focus();
+    setFilterParams({ focus: '' });
+  }, [loading, error, wizardDismissed, anyStackExists, focusParam, setFilterParams]);
+
   const clusterNameMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of clusters) {
