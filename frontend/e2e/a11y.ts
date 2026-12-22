@@ -1052,7 +1052,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
   { name: 'shared values', spec: { path: '/admin/shared-values', heading: 'Shared values' } },
   { name: 'cleanup policies', spec: { path: '/admin/cleanup-policies', heading: 'Cleanup policies' } },
   { name: 'notification channels', spec: { path: '/admin/notification-channels', heading: 'Notification channels' } },
-  { name: 'profile', spec: { path: '/profile', heading: 'My Profile' } },
+  { name: 'profile', spec: { path: '/profile', heading: 'Profile' } },
   { name: 'notifications', spec: { path: '/notifications', heading: 'Notifications' } },
   { name: 'not found', spec: { path: '/does-not-exist', heading: '404' } },
 ];

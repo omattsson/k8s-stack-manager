@@ -742,12 +742,12 @@ export const DIALOGS: DialogState[] = [
   // Profile
   {
     name: 'profile: generate API key',
-    setup: () => adminPage('/profile', 'My Profile'),
+    setup: () => adminPage('/profile', 'Profile'),
     open: clickButton(/^Generate/),
   },
   {
     name: 'profile: API key generated',
-    setup: () => adminPage('/profile', 'My Profile', { before: mockGeneratedKey }),
+    setup: () => adminPage('/profile', 'Profile', { before: mockGeneratedKey }),
     open: async (page, dialog) => {
       await page.getByRole('button', { name: /^Generate/ }).first().click();
       await dialog.getByRole('textbox', { name: /Name/ }).fill('a11y-key');
@@ -758,7 +758,7 @@ export const DIALOGS: DialogState[] = [
   },
   {
     name: 'profile: revoke API key',
-    setup: () => adminPage('/profile', 'My Profile', { before: mockGeneratedKey }),
+    setup: () => adminPage('/profile', 'Profile', { before: mockGeneratedKey }),
     open: (page) => page.getByRole('button', { name: /^Revoke/ }).first().click(),
     checked: (d) => d.getByText('a11y-key'),
   },

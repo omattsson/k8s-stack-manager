@@ -224,7 +224,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
   /** The Profile page answers a saved preference with a toast: success, or error on a refusal. */
   const preferencesSaveAnswers = (status: number): PageSetup => ({
     path: '/profile',
-    heading: 'My Profile',
+    heading: 'Profile',
     before: (p) => p.route(/\/api\/v1\/notifications\/preferences$/, (route) => (
       route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
     )),
@@ -265,7 +265,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     {
       severity: 'Info',
       text: 'Forced info toast',
-      setup: () => ({ path: '/profile', heading: 'My Profile' }),
+      setup: () => ({ path: '/profile', heading: 'Profile' }),
       // NotificationCenter shows a pushed notification as an info toast.
       trigger: async (_page, socket) => {
         await expect.poll(socket, { message: 'the app did not open its socket' }).toBeTruthy();
@@ -480,7 +480,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE API-key expiry chips on the profile (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/profile',
-        heading: 'My Profile',
+        heading: 'Profile',
         before: (p) => p.route(/\/api\/v1\/users\/[^/]+\/api-keys$/, (route) => (
           route.request().method() !== 'GET' ? route.continue() : route.fulfill({
             json: [

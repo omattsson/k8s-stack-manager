@@ -113,7 +113,7 @@ test.describe('Accessibility: phone layout', () => {
       test(`toast ${severity} (${mode}, phone)`, async ({ page }) => {
         await checkPage(page, mode, {
           path: '/profile',
-          heading: 'My Profile',
+          heading: 'Profile',
           phone: true,
           before: (p) => p.route(/\/api\/v1\/notifications\/preferences$/, (route) => (
             route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()

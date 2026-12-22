@@ -7,29 +7,29 @@ test.describe('Profile Page', () => {
   test.beforeEach(async ({ page }) => {
     username = await loginAsUser(page);
     await page.goto('/profile');
-    await expect(page.getByRole('heading', { level: 1, name: 'My Profile' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible({
       timeout: 10_000,
     });
   });
 
   test('page loads with user information', async ({ page }) => {
-    await expect(page.getByText('Username:')).toBeVisible();
+    await expect(page.getByText('Username', { exact: true })).toBeVisible();
     await expect(page.locator('#main-content').getByText(username, { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Role:')).toBeVisible();
+    await expect(page.getByText('Role', { exact: true })).toBeVisible();
   });
 
   test('shows API keys section', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'API Keys' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Generate API Key' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'API keys' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
   });
 
   test('create and view a new API key', async ({ page }) => {
     const keyName = uniqueName('e2e-key');
 
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Generate API Key')).toBeVisible();
+    await expect(dialog.getByText('Generate API key')).toBeVisible();
 
     await dialog.getByLabel('Key Name').fill(keyName);
     await dialog.getByRole('button', { name: 'Generate' }).click();
@@ -67,10 +67,10 @@ test.describe('Profile Page', () => {
   });
 
   test('API key dialog defaults to preset 90-day expiry and has no no-expiry option', async ({ page }) => {
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Generate API Key')).toBeVisible();
+    await expect(dialog.getByText('Generate API key')).toBeVisible();
 
     // "Preset duration" should be selected by default
     await expect(dialog.getByLabel('Preset duration')).toBeChecked();
@@ -88,7 +88,7 @@ test.describe('Profile Page', () => {
   test('created API key shows expiry date in table', async ({ page }) => {
     const keyName = uniqueName('e2e-expiry');
 
-    await page.getByRole('button', { name: 'Generate API Key' }).click();
+    await page.getByRole('button', { name: 'Generate API key' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Key Name').fill(keyName);
 
@@ -179,7 +179,7 @@ test.describe('Profile Page', () => {
     await expect(page.getByText(keyName)).toBeVisible({ timeout: 10_000 });
 
     // Click revoke button for this key
-    await page.getByRole('button', { name: `Revoke key ${keyName}` }).click();
+    await page.getByRole('button', { name: `Revoke ${keyName}` }).click();
 
     // Confirmation dialog
     const dialog = page.getByRole('dialog');
