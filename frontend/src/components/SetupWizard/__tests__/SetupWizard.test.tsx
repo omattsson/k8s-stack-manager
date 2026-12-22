@@ -52,7 +52,7 @@ describe('SetupWizard', () => {
     renderWizard();
     expect(screen.getAllByText('Register a Cluster').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Create a Template')).toBeInTheDocument();
-    expect(screen.getByText('Deploy an Instance')).toBeInTheDocument();
+    expect(screen.getByText('Deploy a stack')).toBeInTheDocument();
   });
 
   it('shows cluster step as active when no clusters exist', () => {
@@ -67,7 +67,7 @@ describe('SetupWizard', () => {
 
   it('shows instance step as active when clusters and templates exist', () => {
     renderWizard({ hasClusters: true, hasTemplates: true, hasInstances: false });
-    expect(screen.getByRole('button', { name: 'Deploy an Instance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Deploy a stack' })).toBeInTheDocument();
   });
 
   it('shows step 3 of 3 with steps 1 and 2 complete when clusters and templates exist', () => {
@@ -100,7 +100,7 @@ describe('SetupWizard', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByText(/Only administrators|Only DevOps users/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Deploy an Instance' }));
+    await user.click(screen.getByRole('button', { name: 'Deploy a stack' }));
     expect(screen.getByText('Templates page')).toBeInTheDocument();
   });
 

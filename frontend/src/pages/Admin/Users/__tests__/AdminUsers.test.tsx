@@ -381,6 +381,7 @@ describe('AdminUsers Page', () => {
       await user.click(await screen.findByRole('button', { name: 'Disable alice' }));
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText(/cannot sign in/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/The user keeps all stacks and data\./)).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
 
       await waitFor(() => {

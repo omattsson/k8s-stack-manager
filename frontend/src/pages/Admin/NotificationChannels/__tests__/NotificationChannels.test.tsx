@@ -379,7 +379,9 @@ describe('NotificationChannels Page', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^name/i), 'team-a');
     await user.type(within(dialog).getByLabelText(/webhook url/i), 'https://hooks.example.com/a');
-    await user.type(within(dialog).getByLabelText(/instance name patterns/i), 'RdbTest-*{Enter}');
+    expect(within(dialog).getByText(/get the events of all stacks\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Events without a stack \(for example quota warnings\)/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/stack name patterns/i), 'RdbTest-*{Enter}');
 
     // Devops users pick owners from the stack owners (GET /users is admin-only).
     await user.click(within(dialog).getByLabelText(/owners/i));

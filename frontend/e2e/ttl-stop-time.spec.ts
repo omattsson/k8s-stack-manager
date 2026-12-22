@@ -58,7 +58,7 @@ test.describe('TTL stop time', () => {
     const defId = await apiCreateDefinition(page.request, token, uniqueName('ttl-def'));
 
     await page.goto(`/stack-instances/new?definition=${defId}`);
-    await page.getByLabel('Instance Name').fill(uniqueName('stop').slice(0, 40));
+    await page.getByLabel('Stack name').fill(uniqueName('stop').slice(0, 40));
     await page.getByRole('combobox', { name: 'TTL (Time to Live)' }).click();
     await page.getByRole('option', { name: 'Custom stop time' }).click();
 
@@ -70,7 +70,7 @@ test.describe('TTL stop time', () => {
     const stop = daysFromNowAt1030(2);
     await picker.fill(toLocalInput(stop));
     await expect(page.getByText(/\(in \d+d \d+h\)/)).toBeVisible();
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
 
     // The instance page shows the fixed stop time, also before the deploy.
@@ -86,13 +86,13 @@ test.describe('TTL stop time', () => {
     const defId = await apiCreateDefinition(page.request, token, uniqueName('ttl-def'));
 
     await page.goto(`/stack-instances/new?definition=${defId}`);
-    await page.getByLabel('Instance Name').fill(uniqueName('late').slice(0, 40));
+    await page.getByLabel('Stack name').fill(uniqueName('late').slice(0, 40));
     await page.getByRole('combobox', { name: 'TTL (Time to Live)' }).click();
     await page.getByRole('option', { name: 'Custom stop time' }).click();
     await page.getByLabel('Stop at').fill(toLocalInput(daysFromNowAt1030(maxDays + 1)));
 
     await expect(page.getByText(/^Choose a time before /)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Create Instance' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Create stack' })).toBeDisabled();
   });
 
   test('extend a fixed stop time with Custom...', async ({ page }) => {

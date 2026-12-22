@@ -812,7 +812,7 @@ test.describe('QuickDeploy Retry Button', () => {
     await expect(dialog.getByText(`Quick Deploy: ${name}`)).toBeVisible({ timeout: 5_000 });
 
     // Fill in required name
-    await dialog.getByLabel('Instance Name').fill('test-retry-instance');
+    await dialog.getByLabel('Stack name').fill('test-retry-instance');
 
     // Initial deploy button text
     const deployButton = dialog.getByRole('button', { name: 'Deploy' });
@@ -862,7 +862,7 @@ test.describe('QuickDeploy Retry Button', () => {
     await card.getByRole('button', { name: 'Quick Deploy' }).click();
 
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Instance Name').fill('test-retry-again');
+    await dialog.getByLabel('Stack name').fill('test-retry-again');
 
     // First attempt
     await dialog.getByRole('button', { name: 'Deploy' }).click();

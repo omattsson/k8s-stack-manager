@@ -354,7 +354,7 @@ test.describe('Notification channels', () => {
     const dialog = page.getByRole('dialog', { name: 'Create Notification Channel' });
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(uniqueName('e2e-nc-glob-ui'));
     await dialog.getByLabel('Webhook URL').fill(CLOSED_URL);
-    const patterns = dialog.getByLabel('Instance name patterns');
+    const patterns = dialog.getByLabel('Stack name patterns');
     await patterns.fill('[');
     await patterns.press('Enter');
     await dialog.getByRole('button', { name: 'Create' }).click();

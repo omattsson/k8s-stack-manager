@@ -81,9 +81,9 @@ const emptyForm: PolicyFormState = {
 };
 
 const actionDescriptions: Record<string, string> = {
-  stop: 'Stop running instances (uninstall Helm releases)',
+  stop: 'Stop running stacks (uninstall Helm releases)',
   clean: 'Clean namespace resources',
-  delete: 'Delete stack instances permanently',
+  delete: 'Delete stacks permanently',
 };
 
 function buildConditionString(form: PolicyFormState): string {
@@ -131,7 +131,7 @@ function parseConditionToForm(condition: string): ConditionFormFields {
 /** Meaning of each condition key, shown as help in the policy dialog. */
 const CONDITION_HELP: ReadonlyArray<{ key: string; meaning: string }> = [
   { key: 'idle_days:N', meaning: 'Not deployed for more than N days (since the last deploy, or since creation when never deployed). A running or partial stack whose time to live (TTL) expiry is in the future never matches.' },
-  { key: 'stopped_days:N', meaning: 'Stopped N or more days ago (time since the stop). Matches stopped instances only.' },
+  { key: 'stopped_days:N', meaning: 'Stopped N or more days ago (time since the stop). Matches stopped stacks only.' },
   { key: 'cleaned_days:N', meaning: 'Cleaned N or more days ago (time since the clean). Matches drafts only.' },
   { key: 'age_days:N', meaning: 'Created more than N days ago (creation age, not the time since the stop).' },
   { key: 'status:S', meaning: 'Has the status S, for example status:stopped or status:error.' },
@@ -516,7 +516,7 @@ const CleanupPolicies = () => {
                 value={form.idleDays}
                 onChange={(e) => setForm({ ...form, idleDays: e.target.value })}
                 slotProps={{ htmlInput: { min: 1 } }}
-                helperText={`Matches instances idle for more than ${form.idleDays} days`}
+                helperText={`Matches stacks idle for more than ${form.idleDays} days`}
               />
             )}
             {form.conditionPreset === 'stopped_days' && (
@@ -526,7 +526,7 @@ const CleanupPolicies = () => {
                 value={form.stoppedDays}
                 onChange={(e) => setForm({ ...form, stoppedDays: e.target.value })}
                 slotProps={{ htmlInput: { min: 1 } }}
-                helperText={`Matches instances stopped more than ${form.stoppedDays} days ago`}
+                helperText={`Matches stacks stopped more than ${form.stoppedDays} days ago`}
               />
             )}
             {form.conditionPreset === 'age_days' && (
@@ -536,7 +536,7 @@ const CleanupPolicies = () => {
                 value={form.ageDays}
                 onChange={(e) => setForm({ ...form, ageDays: e.target.value })}
                 slotProps={{ htmlInput: { min: 1 } }}
-                helperText={`Matches instances created more than ${form.ageDays} days ago, in any status`}
+                helperText={`Matches stacks created more than ${form.ageDays} days ago, in any status`}
               />
             )}
             {form.conditionPreset === 'stopped_age' && (
@@ -546,12 +546,12 @@ const CleanupPolicies = () => {
                 value={form.stoppedAgeDays}
                 onChange={(e) => setForm({ ...form, stoppedAgeDays: e.target.value })}
                 slotProps={{ htmlInput: { min: 1 } }}
-                helperText={`Matches stopped instances created more than ${form.stoppedAgeDays} days ago. To use the time since the stop, select "Stopped for X days".`}
+                helperText={`Matches stopped stacks created more than ${form.stoppedAgeDays} days ago. To use the time since the stop, select "Stopped for X days".`}
               />
             )}
             {form.conditionPreset === 'ttl_expired' && (
               <Alert severity="info" sx={{ py: 0.5 }}>
-                Matches instances whose TTL has expired.
+                Matches stacks whose TTL has expired.
               </Alert>
             )}
             {form.conditionPreset === 'custom' && (

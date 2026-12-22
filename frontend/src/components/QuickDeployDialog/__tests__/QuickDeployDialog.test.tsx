@@ -52,7 +52,7 @@ describe('QuickDeployDialog', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/description/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/branch/i)).toBeInTheDocument();
     });
@@ -82,7 +82,7 @@ describe('QuickDeployDialog', () => {
       expect(screen.getByRole('button', { name: /deploy/i })).toBeInTheDocument();
     });
     await user.click(screen.getByRole('button', { name: /deploy/i }));
-    expect(screen.getByText(/instance name is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/stack name is required/i)).toBeInTheDocument();
     expect(templateService.quickDeploy).not.toHaveBeenCalled();
   });
 
@@ -102,10 +102,10 @@ describe('QuickDeployDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText(/instance name/i), 'my-instance');
+    await user.type(screen.getByLabelText(/stack name/i), 'my-instance');
     await user.click(screen.getByRole('button', { name: /deploy/i }));
 
     await waitFor(() => {
@@ -131,10 +131,10 @@ describe('QuickDeployDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText(/instance name/i), 'fail-instance');
+    await user.type(screen.getByLabelText(/stack name/i), 'fail-instance');
     await user.click(screen.getByRole('button', { name: /deploy/i }));
 
     await waitFor(() => {
@@ -155,10 +155,10 @@ describe('QuickDeployDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText(/instance name/i), 'new-instance');
+    await user.type(screen.getByLabelText(/stack name/i), 'new-instance');
     await user.click(screen.getByRole('button', { name: /deploy/i }));
 
     await waitFor(() => {
@@ -186,10 +186,10 @@ describe('QuickDeployDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText(/instance name/i), 'demo');
+    await user.type(screen.getByLabelText(/stack name/i), 'demo');
     await user.click(screen.getByRole('button', { name: /deploy/i }));
 
     await waitFor(() => {
@@ -207,7 +207,7 @@ describe('QuickDeployDialog', () => {
       </MemoryRouter>
     );
 
-    const input = await screen.findByLabelText(/instance name/i);
+    const input = await screen.findByLabelText(/stack name/i);
     expect(screen.getByText(/Use lowercase letters \(a-z\), digits/)).toBeInTheDocument();
 
     await user.type(input, 'My Stack');
@@ -258,7 +258,7 @@ describe('QuickDeployDialog', () => {
       );
 
     const deploy = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.type(screen.getByLabelText(/instance name/i), 'my-instance');
+      await user.type(screen.getByLabelText(/stack name/i), 'my-instance');
       await user.click(screen.getByRole('button', { name: /deploy/i }));
       await waitFor(() => expect(templateService.quickDeploy).toHaveBeenCalledTimes(1));
       return (templateService.quickDeploy as ReturnType<typeof vi.fn>).mock.calls[0][1];
@@ -323,7 +323,7 @@ describe('QuickDeployDialog', () => {
     const teamBox = () => screen.getByRole('combobox', { name: /^team/i });
 
     const deploy = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.type(screen.getByLabelText(/instance name/i), 'my-instance');
+      await user.type(screen.getByLabelText(/stack name/i), 'my-instance');
       await user.click(screen.getByRole('button', { name: /deploy/i }));
       await waitFor(() => expect(mockDeploy).toHaveBeenCalledTimes(1));
       return mockDeploy.mock.calls[0][1];

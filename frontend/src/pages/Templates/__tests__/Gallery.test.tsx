@@ -264,7 +264,7 @@ describe('Template Gallery', () => {
     await user.click(screen.getByRole('button', { name: /quick deploy/i }));
     await waitFor(() => {
       expect(screen.getByText(/quick deploy: my template/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/instance name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/stack name/i)).toBeInTheDocument();
     });
   });
 

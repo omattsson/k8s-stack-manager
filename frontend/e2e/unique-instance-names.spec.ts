@@ -292,18 +292,18 @@ test.describe('Unique instance names per cluster (#587)', () => {
 
     await loginWithToken(page, fx.devops.token);
     await page.goto(`/stack-instances/new?definition=${fx.definitionId}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Create Stack Instance' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'New stack' })).toBeVisible({ timeout: 10_000 });
     // ?definition= preselects the definition once the list has loaded.
     await expect(page.getByLabel('Stack Definition')).toContainText(fx.definitionName, { timeout: 10_000 });
 
-    await page.getByLabel('Instance Name').fill(taken);
+    await page.getByLabel('Stack name').fill(taken);
     await page.getByLabel('Cluster').click();
     await page.getByRole('option', { name: new RegExp(`^${fx.clusterName}`) }).click();
 
     const conflict = page.waitForResponse(
       (r) => r.url() === INSTANCES_URL && r.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await expectNameTaken(await conflict, taken, fx.user.username, suggestionsFor(taken));
 
     const alert = page.getByRole('alert');
@@ -317,14 +317,14 @@ test.describe('Unique instance names per cluster (#587)', () => {
     // A click on a suggestion puts it into the name field and clears the error.
     const pick = `${taken}-3`;
     await alert.getByRole('button', { name: pick, exact: true }).click();
-    await expect(page.getByLabel('Instance Name')).toHaveValue(pick);
+    await expect(page.getByLabel('Stack name')).toHaveValue(pick);
     await expect(page.getByRole('alert')).toHaveCount(0);
 
     // The suggestion is free: the create succeeds and opens the new instance.
     const created = page.waitForResponse(
       (r) => r.url() === INSTANCES_URL && r.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByRole('button', { name: 'Create stack' }).click();
     const createdRes = await created;
     expect(createdRes.status()).toBe(201);
     const createdBody = await createdRes.json();
@@ -426,7 +426,7 @@ test.describe('Unique instance names per cluster (#587)', () => {
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText(`Quick Deploy: ${fx.templateName}`)).toBeVisible({ timeout: 5_000 });
-    await dialog.getByLabel('Instance Name').fill(taken);
+    await dialog.getByLabel('Stack name').fill(taken);
     // The shared database has more than one cluster, so the dialog shows the select.
     await dialog.getByLabel('Cluster').click();
     await page.getByRole('option', { name: fx.clusterName, exact: true }).click();

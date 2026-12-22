@@ -39,9 +39,9 @@ const steps = [
     route: '/templates/new',
   },
   {
-    label: 'Deploy an Instance',
+    label: 'Deploy a stack',
     icon: <RocketLaunchOutlinedIcon sx={{ fontSize: 48 }} />,
-    description: 'Deploy a running instance of your stack to a cluster. Open a template and use Quick Deploy or Use Template.',
+    description: 'Deploy your stack to a cluster. Open a template and use Quick deploy or Use template.',
     // The templates page, not the instance form: the form needs a stack
     // definition, and a new setup has only a template at this step.
     route: '/templates',

@@ -220,7 +220,7 @@ const OrphanedNamespaces = () => {
       {loading && <LoadingState label="Loading namespaces..." />}
 
       {!loading && !error && namespaces.length === 0 && (
-        <EmptyState title="No orphaned namespaces found" description="All stack namespaces have matching instances." />
+        <EmptyState title="No orphaned namespaces found" description="All stack namespaces have matching stacks." />
       )}
 
       {!loading && managedNamespaces.length > 0 && renderSection(managedNamespaces, SECTIONS.managed)}

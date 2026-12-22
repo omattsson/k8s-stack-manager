@@ -34,7 +34,7 @@ A template has a **working copy** and a **version history**.
   - A version string is unique for each template. A version that exists gives 409 `Version x already exists`. Set a new version to publish changes.
   - When the working copy equals the latest snapshot (same content and same version), publish creates no snapshot and returns 200 with `snapshot_created: false`. Publish is idempotent.
   - Bulk publish and create with `is_published: true` follow the same rules.
-- **What users get.** Use Template, Quick Deploy, the definition upgrade (check-upgrade and upgrade), and the locked values of the template at deploy time read the **latest snapshot**. They never read the working copy.
+- **What users get.** Use template, Quick deploy, the definition upgrade (check-upgrade and upgrade), and the locked values of the template at deploy time read the **latest snapshot**. They never read the working copy.
 - **Unpublish.** `POST /templates/:id/unpublish` hides the template. Use Template and Quick Deploy then return 409 `Template has no published version`, and upgrades are not offered. The history stays. A template that was never published also gives 409, for the owner too.
 - **Template detail.** `GET /templates/:id` returns the template fields and these fields: `published_version`, `published_version_id`, `published_charts` (the snapshot charts; null without a snapshot), and `has_unpublished_changes`.
   - Only the owner and `admin` users get the working copy in `charts`.
@@ -301,7 +301,7 @@ Both list endpoints are paged (`page` and `pageSize`; default 25, maximum 100). 
 
 **Expiry.** When the TTL reaper stops an expired instance, the owner and the followers get one "Stack expired" notification (`stack.expired`; notification channels can subscribe to it). The stop then gives the usual "Stack stopped" (or "Stop failed") notification.
 
-**TTL.** An instance can have a time to live (`ttl_minutes`). The maximum is `MAX_INSTANCE_TTL_DAYS` days (default 30, 43200 minutes; Helm `backend.maxInstanceTtlDays`). A new instance without a TTL gets `DEFAULT_INSTANCE_TTL_MINUTES` when you set it (code default `0`, which means no TTL; the Helm chart sets `480`, 8 hours). The forms Create Instance and Quick Deploy start the TTL field with this value (`GET /api/v1/ui-config`). "No expiry" stays a choice that the user makes. A deploy sets the expiry (`expires_at`) to now + `ttl_minutes` (see Redeploy below for a running instance).
+**TTL.** An instance can have a time to live (`ttl_minutes`). The maximum is `MAX_INSTANCE_TTL_DAYS` days (default 30, 43200 minutes; Helm `backend.maxInstanceTtlDays`). A new instance without a TTL gets `DEFAULT_INSTANCE_TTL_MINUTES` when you set it (code default `0`, which means no TTL; the Helm chart sets `480`, 8 hours). The forms New stack and Quick Deploy start the TTL field with this value (`GET /api/v1/ui-config`). "No expiry" stays a choice that the user makes. A deploy sets the expiry (`expires_at`) to now + `ttl_minutes` (see Redeploy below for a running instance).
 
 **Stop time.** Instead of a TTL, an instance can have a fixed stop time: "Custom stop time" in the TTL field shows a date and time picker in your local time zone. The API field is `expires_at` (RFC 3339 with a time zone) on create, update, clone and quick deploy; `ttl_minutes` is then 0.
 
@@ -649,7 +649,7 @@ A team groups users and stacks. A team gives no rights. It scopes the lists (the
 **Team of a stack, definition or template.** In an update, a missing or `null` `team_id` keeps the stored value. An unchanged `team_id` is accepted without a check. `""` sets no team. Another ID must be a team, else 400 "Unknown team_id". A new entity gets this team when the request sends no `team_id` (definition import accepts none):
 
 - New stack: the team of its definition (quick deploy: of the template), else the creator's team.
-  The **Create Stack Instance** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
+  The **New stack** form and the **Quick Deploy** dialog show this team in the **Team** field. The user can change it or pick **No team**. Both send the shown value as `team_id`. They hide the field when a team list does not load or no team exists.
 - Clone of a stack: the team of the source. The **Clone Stack** dialog shows this team in the **Team** field. The user can change it or pick **No team**. The dialog sends the shown value as `team_id`. It hides the field when the team list does not load or no team exists.
 - New definition and definition import: the creator's team.
   The **Create Stack Definition** form shows this team in the **Team** field. The user can change it or pick **No team**. The **Edit Stack Definition** form shows the stored team and sends `team_id` only after a change. The form hides the field when a team list does not load or no team exists.

@@ -459,8 +459,8 @@ test.describe('Deployment UI', () => {
     await page.goto('/stack-instances/new');
     await page.getByLabel('Stack Definition').click();
     await page.getByRole('option', { name: new RegExp(defName) }).click();
-    await page.getByLabel('Instance Name').fill(instName);
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByLabel('Stack name').fill(instName);
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
 
@@ -481,8 +481,8 @@ test.describe('Deployment UI', () => {
     await page.goto('/stack-instances/new');
     await page.getByLabel('Stack Definition').click();
     await page.getByRole('option', { name: new RegExp(defName) }).click();
-    await page.getByLabel('Instance Name').fill(instName);
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByLabel('Stack name').fill(instName);
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
 
@@ -510,8 +510,8 @@ test.describe('Deployment UI', () => {
     await page.goto('/stack-instances/new');
     await page.getByLabel('Stack Definition').click();
     await page.getByRole('option', { name: new RegExp(defName) }).click();
-    await page.getByLabel('Instance Name').fill(instName);
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByLabel('Stack name').fill(instName);
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
 
@@ -575,8 +575,8 @@ test.describe('Deployment UI', () => {
     await page.goto('/stack-instances/new');
     await page.getByLabel('Stack Definition').click();
     await page.getByRole('option', { name: new RegExp(defName) }).click();
-    await page.getByLabel('Instance Name').fill(instName);
-    await page.getByRole('button', { name: 'Create Instance' }).click();
+    await page.getByLabel('Stack name').fill(instName);
+    await page.getByRole('button', { name: 'Create stack' }).click();
     await page.waitForURL(/\/stack-instances\/(?!new(?:$|\?))[^/]+$/, { timeout: 10_000 });
     await page.waitForLoadState('domcontentloaded');
 

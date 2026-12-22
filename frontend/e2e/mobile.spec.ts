@@ -175,7 +175,7 @@ test.describe('Mobile layout', () => {
 
   test('text inputs use at least 16px, so iOS does not zoom on focus', async ({ page }) => {
     await page.goto('/stack-instances/new');
-    const name = page.getByLabel('Instance Name');
+    const name = page.getByLabel('Stack name');
     await expect(name).toBeVisible({ timeout: 10_000 });
     // Only fields that can get focus: the hidden native input of a MUI Select
     // (aria-hidden, tabindex -1) never gets focus, so iOS does not zoom on it.

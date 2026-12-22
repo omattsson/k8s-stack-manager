@@ -93,9 +93,9 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
-    expect(screen.getByRole('textbox', { name: /instance name/i })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /stack name/i })).toBeInTheDocument();
   });
 
   it('shows error alert when definitions fetch fails', async () => {
@@ -125,7 +125,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('combobox', { name: /stack definition/i }));
@@ -158,7 +158,7 @@ describe('StackInstances Form', () => {
     const select = await screen.findByRole('combobox', { name: /stack definition/i });
     expect(select).not.toHaveTextContent('Web Stack');
     expect(select).not.toHaveTextContent('API Stack');
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
   });
 
   it('shows helper text about auto-generated namespace', async () => {
@@ -169,7 +169,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     expect(screen.getByText(/namespace is generated from the name and the owner/i)).toBeInTheDocument();
@@ -183,7 +183,7 @@ describe('StackInstances Form', () => {
         <Form />
       </MemoryRouter>
     );
-    const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+    const nameInput = await screen.findByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'web');
     expect(screen.getByText(/Namespace: stack-web-alice/)).toBeInTheDocument();
   });
@@ -195,7 +195,7 @@ describe('StackInstances Form', () => {
         <Form />
       </MemoryRouter>
     );
-    const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+    const nameInput = await screen.findByRole('textbox', { name: /stack name/i });
     fireEvent.change(nameInput, { target: { value: 'a--b' } });
     expect(screen.queryByText(/Namespace: /)).not.toBeInTheDocument();
     expect(screen.getByText(/namespace is generated from the name and the owner/i)).toBeInTheDocument();
@@ -236,9 +236,9 @@ describe('StackInstances Form', () => {
       (instanceService.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'inst-new', name: 'web' });
       renderForm();
       await pickWebStack(user);
-      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'web');
+      await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'web');
 
-      expect(screen.getByRole('button', { name: 'Create Instance' })).toHaveClass('MuiButton-outlined');
+      expect(screen.getByRole('button', { name: 'Create stack' })).toHaveClass('MuiButton-outlined');
       await user.click(screen.getByRole('button', { name: 'Create and deploy' }));
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/stack-instances/inst-new?deploy=1'));
@@ -251,11 +251,11 @@ describe('StackInstances Form', () => {
       (instanceService.create as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
       renderForm();
       await pickWebStack(user);
-      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'web');
+      await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'web');
       await user.click(screen.getByRole('button', { name: 'Create and deploy' }));
 
       expect(screen.getByRole('button', { name: 'Creating...' })).toHaveClass('MuiButton-contained');
-      expect(screen.getByRole('button', { name: 'Create Instance' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Create stack' })).toBeDisabled();
     });
 
     it('warns on reload only after the user has changed the form', async () => {
@@ -267,7 +267,7 @@ describe('StackInstances Form', () => {
         window.dispatchEvent(event);
         return event.defaultPrevented;
       };
-      const nameInput = await screen.findByRole('textbox', { name: /instance name/i });
+      const nameInput = await screen.findByRole('textbox', { name: /stack name/i });
       expect(unload()).toBe(false);
 
       await user.type(nameInput, 'web');
@@ -289,7 +289,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Select a definition
@@ -298,11 +298,11 @@ describe('StackInstances Form', () => {
     await user.click(screen.getByText(/Web Stack/));
 
     // Type instance name
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
     // Click create
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     await waitFor(() => {
       expect(instanceService.create).toHaveBeenCalled();
@@ -319,7 +319,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /cancel/i }));
@@ -337,27 +337,27 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Select a definition and type name
     const defSelect = screen.getByRole('combobox', { name: /stack definition/i });
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to create instance')).toBeInTheDocument();
+      expect(screen.getByText('Failed to create stack')).toBeInTheDocument();
     });
   });
 
   it.each([
-    [400, 'Branch is required', 'Failed to create instance (HTTP 400: Branch is required)'],
-    [403, 'Access denied', 'Failed to create instance (HTTP 403: Access denied)'],
-    [500, 'dial tcp 10.0.0.1:3306: refused', 'Failed to create instance (HTTP 500: Internal server error)'],
+    [400, 'Branch is required', 'Failed to create stack (HTTP 400: Branch is required)'],
+    [403, 'Access denied', 'Failed to create stack (HTTP 403: Access denied)'],
+    [500, 'dial tcp 10.0.0.1:3306: refused', 'Failed to create stack (HTTP 500: Internal server error)'],
   ])('shows the API message of a %i, and no raw error for a 500', async (status, message, shown) => {
     const user = userEvent.setup();
     (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
@@ -368,11 +368,11 @@ describe('StackInstances Form', () => {
         <Form />
       </MemoryRouter>
     );
-    await screen.findByText('Create Stack Instance');
+    await screen.findByText('New stack');
     await user.click(screen.getByRole('combobox', { name: /stack definition/i }));
     await user.click(screen.getByText(/Web Stack/));
-    await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'my-app');
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'my-app');
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     expect(await screen.findByText(shown)).toBeInTheDocument();
     expect(screen.queryByText(/dial tcp/)).not.toBeInTheDocument();
@@ -405,16 +405,16 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     const defSelect = screen.getByRole('combobox', { name: /stack definition/i });
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Name already taken')).toBeInTheDocument();
@@ -449,16 +449,16 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     const defSelect = screen.getByRole('combobox', { name: /stack definition/i });
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     await waitFor(() => {
       expect(screen.getByText('my-app-2')).toBeInTheDocument();
@@ -471,7 +471,7 @@ describe('StackInstances Form', () => {
       expect(screen.queryByText('Name already taken')).not.toBeInTheDocument();
     });
     // Name field should have the suggestion
-    expect(screen.getByRole('textbox', { name: /instance name/i })).toHaveValue('my-app-2');
+    expect(screen.getByRole('textbox', { name: /stack name/i })).toHaveValue('my-app-2');
   });
 
   it('shows 409 error without suggestions when no suggestions returned', async () => {
@@ -487,7 +487,7 @@ describe('StackInstances Form', () => {
       status: 409,
       data: {
         error: 'Conflict',
-        message: 'You have reached the instance limit for this cluster',
+        message: 'You have reached the stack limit for this cluster',
         suggestions: [],
       },
     };
@@ -500,19 +500,19 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     const defSelect = screen.getByRole('combobox', { name: /stack definition/i });
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
-    await user.click(screen.getByRole('button', { name: /create instance/i }));
+    await user.click(screen.getByRole('button', { name: /create stack/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('You have reached the instance limit for this cluster')).toBeInTheDocument();
+      expect(screen.getByText('You have reached the stack limit for this cluster')).toBeInTheDocument();
     });
     expect(screen.queryByText('Try:')).not.toBeInTheDocument();
   });
@@ -527,7 +527,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Select API Stack which has default_branch: 'develop'
@@ -569,14 +569,14 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Cluster selector should be visible
     expect(screen.getByRole('combobox', { name: /cluster/i })).toBeInTheDocument();
   });
 
-  it('shows instance limit info when cluster with limit is selected', async () => {
+  it('shows stack limit info when cluster with limit is selected', async () => {
     (definitionService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue(mockDefinitions);
     (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([
       {
@@ -595,12 +595,12 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // The default cluster has max_instances_per_user: 5, so info should show
     await waitFor(() => {
-      expect(screen.getByText(/maximum of 5 instances per user/)).toBeInTheDocument();
+      expect(screen.getByText(/maximum of 5 stacks per user/)).toBeInTheDocument();
     });
   });
 
@@ -611,7 +611,7 @@ describe('StackInstances Form', () => {
       (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([summary, { ...summary, id: 'c2', name: 'staging', is_default: false }]);
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockReturnValue(mine);
       render(<MemoryRouter><Form /></MemoryRouter>);
-      await screen.findByText(/maximum of 5 instances per user/);
+      await screen.findByText(/maximum of 5 stacks per user/);
     };
 
     it('counts the own stacks on the cluster, with the unassigned ones on the default cluster', async () => {
@@ -644,7 +644,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Select a definition but don't type a name
@@ -652,7 +652,7 @@ describe('StackInstances Form', () => {
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
 
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
   });
 
   it('disables Create button when no definition is selected', async () => {
@@ -664,14 +664,14 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
 
     // Type name but don't select a definition
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'my-app');
 
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
   });
 
   it('shows the name rule and blocks an invalid name', async () => {
@@ -683,7 +683,7 @@ describe('StackInstances Form', () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.getByText('Create Stack Instance')).toBeInTheDocument();
+      expect(screen.getByText('New stack')).toBeInTheDocument();
     });
     expect(screen.getByText(/Use lowercase letters \(a-z\), digits \(0-9\) and hyphens/)).toBeInTheDocument();
 
@@ -691,18 +691,18 @@ describe('StackInstances Form', () => {
     await user.click(defSelect);
     await user.click(screen.getByText(/Web Stack/));
 
-    const nameInput = screen.getByRole('textbox', { name: /instance name/i });
+    const nameInput = screen.getByRole('textbox', { name: /stack name/i });
     await user.type(nameInput, 'My App');
     expect(screen.getByText('Use lowercase letters only')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
 
     await user.clear(nameInput);
     await user.type(nameInput, 'my-app-');
     expect(screen.getByText('Start and end with a letter or a digit')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
 
     await user.type(nameInput, '1');
-    expect(screen.getByRole('button', { name: /create instance/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /create stack/i })).toBeEnabled();
   });
 
   describe('TTL default from the UI config', () => {
@@ -716,14 +716,14 @@ describe('StackInstances Form', () => {
           </StaticBrandingProvider>
         </MemoryRouter>
       );
-      await waitFor(() => expect(screen.getByText('Create Stack Instance')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText('New stack')).toBeInTheDocument());
     };
 
     const create = async (user: ReturnType<typeof userEvent.setup>) => {
       await user.click(screen.getByRole('combobox', { name: /stack definition/i }));
       await user.click(screen.getByText(/Web Stack/));
-      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'my-app');
-      await user.click(screen.getByRole('button', { name: /create instance/i }));
+      await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'my-app');
+      await user.click(screen.getByRole('button', { name: /create stack/i }));
       await waitFor(() => expect(instanceService.create).toHaveBeenCalledTimes(1));
       return (instanceService.create as ReturnType<typeof vi.fn>).mock.calls[0][0];
     };
@@ -768,14 +768,14 @@ describe('StackInstances Form', () => {
       await renderWithDefault(480);
       await user.click(screen.getByRole('combobox', { name: /stack definition/i }));
       await user.click(screen.getByText(/Web Stack/));
-      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'my-app');
+      await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'my-app');
       await user.click(screen.getByRole('combobox', { name: /ttl/i }));
       await user.click(screen.getByRole('option', { name: 'Custom stop time' }));
       fireEvent.change(screen.getByLabelText('Stop at'), {
         target: { value: toLocalInputValue(new Date(Date.now() + 40 * 86_400_000)) },
       });
       expect(screen.getByText(/^Choose a time before /)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /create instance/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /create stack/i })).toBeDisabled();
     });
   });
 
@@ -836,7 +836,7 @@ describe('StackInstances Form', () => {
           <Form />
         </MemoryRouter>
       );
-      await waitFor(() => expect(screen.getByText('Create Stack Instance')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText('New stack')).toBeInTheDocument());
     };
 
     const pickDefinition = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
@@ -845,8 +845,8 @@ describe('StackInstances Form', () => {
     };
 
     const submit = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.type(screen.getByRole('textbox', { name: /instance name/i }), 'my-app');
-      await user.click(screen.getByRole('button', { name: /create instance/i }));
+      await user.type(screen.getByRole('textbox', { name: /stack name/i }), 'my-app');
+      await user.click(screen.getByRole('button', { name: /create stack/i }));
       await waitFor(() => expect(instanceService.create).toHaveBeenCalledTimes(1));
       return (instanceService.create as ReturnType<typeof vi.fn>).mock.calls[0][0];
     };
@@ -914,7 +914,7 @@ describe('StackInstances Form', () => {
       await waitFor(() => expect(definitionService.listAll).toHaveBeenCalled());
       await act(async () => {});
       expect(screen.getByRole('progressbar')).toBeInTheDocument();
-      expect(screen.queryByText('Create Stack Instance')).not.toBeInTheDocument();
+      expect(screen.queryByText('New stack')).not.toBeInTheDocument();
     });
 
     it('shows the load error without waiting for a slow team list', async () => {

@@ -2032,7 +2032,7 @@ describe('Dashboard', () => {
   });
 
   describe('Navigation Buttons', () => {
-    it('renders Create Instance button', async () => {
+    it('renders Create stack button', async () => {
       (instanceService.listAll as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       render(
         <MemoryRouter>
@@ -2044,7 +2044,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { level: 1, name: 'Stacks' })).toBeInTheDocument();
       });
-      expect(screen.getByRole('button', { name: /create instance/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /create stack/i })).toBeInTheDocument();
     });
 
     it('renders Compare button', async () => {
@@ -2127,7 +2127,7 @@ describe('Dashboard', () => {
         expect(screen.getByText('Welcome to K8s Stack Manager')).toBeInTheDocument();
       });
       expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Deploy an Instance' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Deploy a stack' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { level: 1, name: 'Stacks' })).not.toBeInTheDocument();
     });
 

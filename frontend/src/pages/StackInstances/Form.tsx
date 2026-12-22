@@ -161,10 +161,10 @@ const Form = () => {
           setError(data.message || data.error || 'Name already taken');
           setSuggestions(data.suggestions);
         } else {
-          setError(data.message || data.error || 'You have reached the instance limit for this cluster');
+          setError(data.message || data.error || 'You have reached the stack limit for this cluster');
         }
       } else {
-        setError(await describeApiError(err, 'Failed to create instance'));
+        setError(await describeApiError(err, 'Failed to create stack'));
       }
     } finally {
       setSaving(false);
@@ -186,7 +186,7 @@ const Form = () => {
   return (
     <Box>
       <Typography variant="h4" component="h1" gutterBottom>
-        Create Stack Instance
+        New stack
       </Typography>
 
       {error && (
@@ -235,7 +235,7 @@ const Form = () => {
           {showTeam && teams && <TeamSelect teams={teams} value={teamValue} onChange={setTeamChoice} />}
 
           <TextField
-            label="Instance Name"
+            label="Stack name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -294,7 +294,7 @@ const Form = () => {
               const used = myInstances?.filter((i) => i.cluster_id === selected.id || (selected.is_default && !i.cluster_id)).length;
               return (
                 <Alert severity="info">
-                  This cluster allows a maximum of {selected.max_instances_per_user} instances per user.
+                  This cluster allows a maximum of {selected.max_instances_per_user} stacks per user.
                   {used !== undefined && ` You use ${used} of ${selected.max_instances_per_user}.`}
                 </Alert>
               );
@@ -308,7 +308,7 @@ const Form = () => {
             Cancel
           </Button>
           <Button variant="outlined" onClick={() => handleCreate(false)} disabled={createDisabled}>
-            {saving === 'create' ? 'Creating...' : 'Create Instance'}
+            {saving === 'create' ? 'Creating...' : 'Create stack'}
           </Button>
           <Button variant="contained" onClick={() => handleCreate(true)} disabled={createDisabled}>
             {saving === 'deploy' ? 'Creating...' : 'Create and deploy'}

@@ -43,8 +43,8 @@ const ChannelFiltersEditor = ({ value, onChange, options, ownerHelperText, disab
       <Box>
         <Typography variant="subtitle1" component="h3">Filters</Typography>
         <Typography variant="body2" color="text.secondary">
-          Leave all filters empty to get the events of all instances. Each set filter must match; one value of a filter is enough.
-          Events without an instance (for example quota warnings) go only to channels without filters.
+          Leave all filters empty to get the events of all stacks. Each set filter must match; one value of a filter is enough.
+          Events without a stack (for example quota warnings) go only to channels without filters.
         </Typography>
       </Box>
       <Autocomplete
@@ -60,7 +60,7 @@ const ChannelFiltersEditor = ({ value, onChange, options, ownerHelperText, disab
         renderInput={(params) => (
           <TextField
             {...params}
-            label="Instance name patterns"
+            label="Stack name patterns"
             size="small"
             placeholder="rdbtest-*"
             helperText="Press Enter after each pattern. Use * for any text, ? for one character."

@@ -135,7 +135,7 @@ const QuickDeployDialog = ({ open, onClose, template }: QuickDeployDialogProps) 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
           {error && <Alert severity="error">{error}</Alert>}
           <TextField
-            label="Instance Name"
+            label="Stack name"
             value={instanceName}
             onChange={(e) => {
               const value = e.target.value;
