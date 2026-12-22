@@ -2,3 +2,13 @@
 CVE-2026-78661 exp:2027-02-05
 # Go stdlib 1.26.9 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.10 / 1.27.3, but no released helm is built with it.
 CVE-2026-111943 exp:2027-02-05
+# Go stdlib 1.26.9 and golang.org/x/net v0.60.0 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0. helm 3.22.2, the newest, has go1.26.11 and x/net v0.60.0.
+CVE-2026-97044 exp:2027-02-05
+# Go stdlib 1.26.9 and golang.org/x/net v0.60.0 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0. helm 3.22.2, the newest, has go1.26.11 and x/net v0.60.0.
+CVE-2026-97047 exp:2027-02-05
+# Go stdlib 1.26.9 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.12 / 1.27.5. helm 3.22.2, the newest, is built with go1.26.11.
+CVE-2026-97048 exp:2027-02-05
+# Go stdlib 1.26.9 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.12 / 1.27.5. helm 3.22.2, the newest, is built with go1.26.11.
+CVE-2026-97049 exp:2027-02-05
+# Go stdlib 1.26.9 inside the helm 3.22.1 binary (/usr/local/bin/helm): fixed in Go 1.26.12 / 1.27.5. helm 3.22.2, the newest, is built with go1.26.11.
+CVE-2026-97053 exp:2027-02-05
