@@ -151,6 +151,31 @@ test.describe('Orphaned Namespaces', () => {
     await expect(page.getByRole('button', { name: 'Delete stack-e2e-managed' })).toBeVisible();
   });
 
+  test('delete needs the typed name and moves focus to Refresh', async ({ page }) => {
+    await page.route(/\/api\/v1\/admin\/orphaned-namespaces(\?.*)?$/, (route) => route.fulfill({
+      json: [
+        { name: 'stack-e2e-del', created_at: '2026-10-19T09:00:00Z', phase: 'Active', helm_releases: ['web'], managed: true, resource_counts: null },
+        { name: 'stack-e2e-keep', created_at: '2026-10-19T09:00:00Z', phase: 'Active', helm_releases: [], managed: true, resource_counts: null },
+      ],
+    }));
+    await page.route(/\/api\/v1\/admin\/orphaned-namespaces\/stack-e2e-del(\?.*)?$/, (route) => route.fulfill({
+      json: { message: 'deleted' },
+    }));
+    await page.reload();
+
+    await page.getByRole('button', { name: 'Delete stack-e2e-del' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete namespace' });
+    const confirm = dialog.getByRole('button', { name: 'Delete', exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel('Type "stack-e2e-del" to confirm').fill('stack-e2e-del');
+    await confirm.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Delete stack-e2e-del' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete stack-e2e-keep' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeFocused();
+  });
+
   test('non-admin users cannot access orphaned namespaces page', async ({ page, request }) => {
     // Create a regular user via API
     const token = await apiLogin(request);

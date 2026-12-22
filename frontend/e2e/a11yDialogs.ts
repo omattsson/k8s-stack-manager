@@ -736,7 +736,7 @@ export const DIALOGS: DialogState[] = [
       })),
     }),
     open: (page) => page.getByRole('button', { name: 'Delete stack-a11y' }).click(),
-    checked: (d) => d.getByText('stack-a11y'),
+    checked: (d) => d.getByText('stack-a11y', { exact: true }),
     hover: (d) => d.getByRole('button', { name: 'Cancel' }),
   },
   // Profile

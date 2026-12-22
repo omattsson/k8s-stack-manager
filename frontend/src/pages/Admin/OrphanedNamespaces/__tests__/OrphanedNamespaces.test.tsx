@@ -51,6 +51,13 @@ const mockOrphaned = [
   },
 ];
 
+/** Types the name in the open delete dialog and confirms. */
+const confirmDelete = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
+  await user.type(within(dialog).getByLabelText(`Type "${name}" to confirm`), name);
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+};
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -197,8 +204,9 @@ describe('OrphanedNamespaces Page', () => {
     expect(within(noCounts).getAllByText('-')).toHaveLength(3);
 
     await user.click(screen.getByRole('button', { name: 'Delete stack-retest2-se-stackctl-tester' }));
-    expect(screen.queryByText(/Helm release\(s\) will be uninstalled/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Delete Namespace' })).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
+    expect(within(dialog).queryByText(/Helm releases/)).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeTruthy();
   });
 
   it('removes the row after a successful delete without a refetch', async () => {
@@ -208,7 +216,7 @@ describe('OrphanedNamespaces Page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
+    await confirmDelete(user, 'stack-orphan-bob');
 
     await waitFor(() => {
       expect(screen.queryByText('stack-orphan-bob')).toBeNull();
@@ -216,6 +224,7 @@ describe('OrphanedNamespaces Page', () => {
     expect(adminService.deleteOrphanedNamespace).toHaveBeenCalledWith('stack-orphan-bob', undefined);
     expect(adminService.listOrphanedNamespaces).toHaveBeenCalledTimes(1);
     expect(screen.getByText('stack-old-alice')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus());
   });
 
   it('keeps the row and shows an error when the delete fails', async () => {
@@ -225,10 +234,11 @@ describe('OrphanedNamespaces Page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
+    await confirmDelete(user, 'stack-orphan-bob');
 
     expect(await screen.findByText('Failed to delete namespace "stack-orphan-bob"')).toBeTruthy();
-    expect(screen.getByText('stack-orphan-bob')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(screen.getByRole('region', { name: 'Managed by Stack Manager, no stack' })).getByText('stack-orphan-bob')).toBeTruthy();
   });
 
   it('lists unmanaged namespaces apart and requires the full name to delete one', async () => {
@@ -245,10 +255,10 @@ describe('OrphanedNamespaces Page', () => {
     expect(within(screen.getByRole('region', { name: 'Managed by Stack Manager, no stack' })).queryByText('stack-foreign-team')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Delete stack-foreign-team' }));
-    const confirmButton = screen.getByRole('button', { name: 'Delete Namespace' });
+    const confirmButton = screen.getByRole('button', { name: 'Delete' });
     expect(confirmButton).toBeDisabled();
 
-    const input = screen.getByLabelText('Type the namespace name to confirm');
+    const input = screen.getByLabelText('Type "stack-foreign-team" to confirm');
     await user.type(input, 'stack-foreign');
     expect(confirmButton).toBeDisabled();
     await user.type(input, '-team');
@@ -284,12 +294,13 @@ describe('OrphanedNamespaces Page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
+    await confirmDelete(user, 'stack-orphan-bob');
 
     expect(await screen.findByText(
       'Failed to delete namespace "stack-orphan-bob": Namespace is not orphaned — a matching stack instance exists',
     )).toBeTruthy();
-    expect(screen.getByText('stack-orphan-bob')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(screen.getByRole('region', { name: 'Managed by Stack Manager, no stack' })).getByText('stack-orphan-bob')).toBeTruthy();
   });
 
   it('shows the API error text for a 404 and removes the row', async () => {
@@ -301,12 +312,13 @@ describe('OrphanedNamespaces Page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Namespace' }));
+    await confirmDelete(user, 'stack-orphan-bob');
 
     expect(await screen.findByText('Failed to delete namespace "stack-orphan-bob": Namespace not found')).toBeTruthy();
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Delete stack-orphan-bob' })).toBeNull();
     });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus());
   });
 
   describe('design A (#839)', () => {
@@ -387,6 +399,64 @@ describe('OrphanedNamespaces Page', () => {
       const region = await screen.findByRole('region', { name: 'Managed by Stack Manager, no stack' });
       const headers = within(region).getAllByRole('columnheader').map((h) => h.textContent);
       expect(headers).toEqual(['Namespace', 'Age', 'Phase', 'Pods', 'Deployments', 'Services', 'Helm releases', 'Actions']);
+    });
+  });
+
+  describe('design A delete (#839)', () => {
+    it('needs the typed name for a managed namespace too', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
+      const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
+      const confirm = within(dialog).getByRole('button', { name: 'Delete' });
+      expect(confirm).toBeDisabled();
+      await user.type(within(dialog).getByLabelText('Type "stack-orphan-bob" to confirm'), 'stack-orphan-bob');
+      expect(confirm).toBeEnabled();
+    });
+
+    it('names the Helm releases and says it cannot be undone', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
+      const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
+      expect(dialog).toHaveTextContent('Delete stack-orphan-bob? Its Helm releases nginx, redis are uninstalled first. You cannot undo this.');
+    });
+
+    it('says when Stack Manager did not create the namespace', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...mockOrphaned[1], name: 'stack-foreign-team', managed: false },
+      ]);
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Delete stack-foreign-team' }));
+      expect(screen.getByRole('dialog', { name: 'Delete namespace' })).toHaveTextContent(
+        'Delete stack-foreign-team? Stack Manager did not create this namespace. You cannot undo this.',
+      );
+    });
+
+    it('keeps the dialog open and confirm disabled while the delete runs', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      let finish: () => void = () => {};
+      (adminService.deleteOrphanedNamespace as ReturnType<typeof vi.fn>).mockReturnValue(
+        new Promise<void>((resolve) => { finish = resolve; }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
+      await confirmDelete(user, 'stack-orphan-bob');
+      const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
+      expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('dialog', { name: 'Delete namespace' })).toBeTruthy();
+
+      finish();
+      await waitFor(() => expect(screen.queryByText('stack-orphan-bob', { selector: 'p' })).toBeNull());
     });
   });
 });

@@ -1,9 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Box,
   Typography,
   Button,
-  CircularProgress,
   Alert,
   Table,
   TableBody,
@@ -12,11 +11,6 @@ import {
   TableRow,
   Paper,
   Chip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { adminService, clusterService } from '../../../api/client';
@@ -28,6 +22,7 @@ import PageHeader from '../../../components/PageHeader';
 import TableScrollBox from '../../../components/TableScrollBox';
 import RowAction from '../../../components/RowAction';
 import EmptyState from '../../../components/EmptyState';
+import ConfirmDialog from '../../../components/ConfirmDialog';
 import { toneChipProps } from '../../../components/StatusChip';
 import { FONT_FAMILY_MONO } from '../../../theme/typography';
 import { visuallyHidden } from '../../../utils/visuallyHidden';
@@ -56,8 +51,10 @@ const OrphanedNamespaces = () => {
   const [error, setError] = useState<string | null>(null);
   const [clusterName, setClusterName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<OrphanedNamespace | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [confirmName, setConfirmName] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [focusRefresh, setFocusRefresh] = useState(false);
+  const refreshRef = useRef<HTMLButtonElement>(null);
   const { showSuccess, showError } = useNotification();
 
   const fetchNamespaces = useCallback(async () => {
@@ -82,27 +79,30 @@ const OrphanedNamespaces = () => {
     }
   }, [fetchNamespaces, user]);
 
-  const openDelete = (ns: OrphanedNamespace) => {
-    setConfirmName('');
-    setDeleteTarget(ns);
-  };
+  // The row is gone after a delete, so focus moves to Refresh once the list renders.
+  useEffect(() => {
+    if (!focusRefresh) return;
+    refreshRef.current?.focus();
+    setFocusRefresh(false);
+  }, [namespaces, focusRefresh]);
 
-  const closeDelete = () => {
-    setDeleteTarget(null);
-    setConfirmName('');
+  const openDelete = (ns: OrphanedNamespace) => {
+    setDeleteTarget(ns);
+    setDeleteOpen(true);
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
-    setDeleteLoading(true);
+    setDeleting(true);
     try {
-      // An unmanaged namespace needs the typed full name as confirmation.
-      await adminService.deleteOrphanedNamespace(target.name, target.managed ? undefined : confirmName);
+      // The API wants confirm only for an unmanaged namespace (#839).
+      await adminService.deleteOrphanedNamespace(target.name, target.managed ? undefined : target.name);
       showSuccess(`Namespace "${target.name}" deleted successfully`);
       // The namespace stays in phase Terminating for some time. Remove the row
       // now, so that the list shows the result of the delete.
       setNamespaces((prev) => prev.filter((ns) => ns.name !== target.name));
+      setFocusRefresh(true);
     } catch (err) {
       // 409 (not orphaned, or unmanaged without confirmation) and 404 (already
       // gone) carry a message that tells the admin what to do.
@@ -114,17 +114,16 @@ const OrphanedNamespaces = () => {
       }
       if (status === 404) {
         setNamespaces((prev) => prev.filter((ns) => ns.name !== target.name));
+        setFocusRefresh(true);
       }
     } finally {
-      setDeleteLoading(false);
-      closeDelete();
+      setDeleting(false);
+      setDeleteOpen(false);
     }
   };
 
   const managedNamespaces = namespaces.filter((ns) => ns.managed);
   const unmanagedNamespaces = namespaces.filter((ns) => !ns.managed);
-  const confirmRequired = Boolean(deleteTarget && !deleteTarget.managed);
-  const confirmMatches = !confirmRequired || confirmName === deleteTarget?.name;
 
   const renderSection = (rows: OrphanedNamespace[], { title, why }: { title: string; why: string }) => (
     <Paper component="section" sx={{ p: 3, mb: 3 }}>
@@ -204,7 +203,7 @@ const OrphanedNamespaces = () => {
             {clusterName && (
               <Typography color="text.secondary" sx={{ alignSelf: 'center' }}>Cluster: {clusterName}</Typography>
             )}
-            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={fetchNamespaces} disabled={loading}>
+            <Button ref={refreshRef} variant="outlined" startIcon={<RefreshIcon />} onClick={fetchNamespaces} disabled={loading}>
               Refresh
             </Button>
           </>
@@ -222,52 +221,23 @@ const OrphanedNamespaces = () => {
       {!loading && managedNamespaces.length > 0 && renderSection(managedNamespaces, SECTIONS.managed)}
       {!loading && unmanagedNamespaces.length > 0 && renderSection(unmanagedNamespaces, SECTIONS.unmanaged)}
 
-      {/* Delete confirmation dialog */}
-      <Dialog open={Boolean(deleteTarget)} onClose={() => !deleteLoading && closeDelete()}>
-        <DialogTitle>Delete Orphaned Namespace</DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete namespace <strong>{deleteTarget?.name}</strong>?
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            This will uninstall all Helm releases and delete the Kubernetes namespace.
-            This action cannot be undone.
-          </Typography>
-          {deleteTarget && releasesOf(deleteTarget).length > 0 && (
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              {releasesOf(deleteTarget).length} Helm release(s) will be uninstalled:
-              {' '}{releasesOf(deleteTarget).join(', ')}
-            </Alert>
-          )}
-          {confirmRequired && (
-            <>
-              <Alert severity="error" sx={{ mt: 2 }}>
-                k8s-stack-manager did not create this namespace (no managed-by label).
-              </Alert>
-              <TextField
-                label="Type the namespace name to confirm"
-                value={confirmName}
-                onChange={(e) => setConfirmName(e.target.value)}
-                fullWidth
-                size="small"
-                autoComplete="off"
-                sx={{ mt: 2 }}
-              />
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={closeDelete} disabled={deleteLoading}>Cancel</Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={handleDelete}
-            disabled={deleteLoading || !confirmMatches}
-          >
-            {deleteLoading ? <CircularProgress size={20} /> : 'Delete Namespace'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete namespace"
+        message={deleteTarget && (
+          <>
+            Delete <strong>{deleteTarget.name}</strong>?
+            {!deleteTarget.managed && ' Stack Manager did not create this namespace.'}
+            {releasesOf(deleteTarget).length > 0 && ` Its Helm releases ${releasesOf(deleteTarget).join(', ')} are uninstalled first.`}
+            {' You cannot undo this.'}
+          </>
+        )}
+        confirmText="Delete"
+        requireText={deleteTarget?.name ?? ''}
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => !deleting && setDeleteOpen(false)}
+      />
     </Box>
   );
 };
