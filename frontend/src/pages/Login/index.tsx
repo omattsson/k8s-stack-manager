@@ -9,6 +9,7 @@ import {
   Alert,
   Divider,
   CircularProgress,
+  FormLabel,
 } from '@mui/material';
 import SecurityOutlinedIcon from '@mui/icons-material/SecurityOutlined';
 import { useAuth } from '../../context/AuthContext';
@@ -88,82 +89,76 @@ const Login = () => {
         px: 2,
       }}
     >
-      <Paper sx={{ p: 4, maxWidth: 400, width: '100%' }}>
-        <Box
-          data-testid="login-branding"
-          sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, mb: 2 }}
-        >
-          <BrandLogo size={48} />
-          <Typography variant="h6" component="p" sx={{ fontWeight: 700, textAlign: 'center' }}>
+      <Paper sx={{ p: 3.5, maxWidth: 380, width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Box data-testid="login-branding" sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+          <BrandLogo size={32} />
+          <Typography variant="h6" component="p" sx={{ fontWeight: 700 }}>
             {appTitle}
           </Typography>
         </Box>
-        <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
-          Sign In
+        <Typography variant="h5" component="h1">
+          Sign in
         </Typography>
 
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
+        {error && <Alert severity="error">{error}</Alert>}
+
+        {showSso && !showLocalAuth && (
+          <Typography variant="body2" color="text.secondary">
+            Sign in with your organization account
+          </Typography>
         )}
 
         {showSso && (
-          <Box>
-            {!showLocalAuth && (
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ textAlign: 'center', mb: 2 }}
-              >
-                Sign in with your organization account
-              </Typography>
+          <Button
+            variant="contained"
+            fullWidth
+            size="large"
+            startIcon={ssoLoading ? undefined : <SecurityOutlinedIcon />}
+            onClick={handleSsoLogin}
+            disabled={ssoLoading}
+          >
+            {ssoLoading ? (
+              <CircularProgress size={24} color="inherit" />
+            ) : (
+              `Sign in with ${oidcConfig?.provider_name || 'SSO'}`
             )}
-            <Button
-              variant="contained"
-              fullWidth
-              size="large"
-              startIcon={ssoLoading ? undefined : <SecurityOutlinedIcon />}
-              onClick={handleSsoLogin}
-              disabled={ssoLoading}
-            >
-              {ssoLoading ? (
-                <CircularProgress size={24} color="inherit" />
-              ) : (
-                `Sign in with ${oidcConfig?.provider_name || 'SSO'}`
-              )}
-            </Button>
-          </Box>
+          </Button>
         )}
 
         {showSso && showLocalAuth && (
-          <Divider sx={{ my: 3 }}>
+          <Divider>
             <Typography variant="body2" color="text.secondary">
-              or sign in with credentials
+              or with a local account
             </Typography>
           </Divider>
         )}
 
         {showLocalAuth && (
-          <Box component="form" onSubmit={handleSubmit}>
-            <TextField
-              label="Username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              fullWidth
-              required
-              sx={{ mb: 2 }}
-              autoFocus={!showSso}
-            />
-            <TextField
-              label="Password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              fullWidth
-              required
-              sx={{ mb: 3 }}
-            />
+          <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+              <FormLabel htmlFor="login-username">Username</FormLabel>
+              <TextField
+                id="login-username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                fullWidth
+                required
+                autoComplete="username"
+                autoFocus={!showSso}
+              />
+            </Box>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+              <FormLabel htmlFor="login-password">Password</FormLabel>
+              <TextField
+                id="login-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                fullWidth
+                required
+                autoComplete="current-password"
+              />
+            </Box>
             <Button
               type="submit"
               variant={showSso ? 'outlined' : 'contained'}
@@ -171,7 +166,7 @@ const Login = () => {
               disabled={loading}
               size="large"
             >
-              {loading ? 'Signing in...' : 'Sign In'}
+              {loading ? 'Signing in...' : 'Sign in'}
             </Button>
           </Box>
         )}

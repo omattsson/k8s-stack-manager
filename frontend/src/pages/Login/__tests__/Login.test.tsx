@@ -136,7 +136,7 @@ describe('Login Page — OIDC modes', () => {
 
       expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign in with/i })).not.toBeInTheDocument();
     });
 
@@ -146,7 +146,7 @@ describe('Login Page — OIDC modes', () => {
 
       expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign in with/i })).not.toBeInTheDocument();
     });
 
@@ -154,7 +154,7 @@ describe('Login Page — OIDC modes', () => {
       mockOidcConfig = { enabled: false, provider_name: '', local_auth_enabled: true };
       renderLogin();
 
-      expect(screen.queryByText(/or sign in with credentials/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/or with a local account/i)).not.toBeInTheDocument();
     });
   });
 
@@ -167,10 +167,10 @@ describe('Login Page — OIDC modes', () => {
       renderLogin();
 
       expect(screen.getByRole('button', { name: /sign in with microsoft/i })).toBeInTheDocument();
-      expect(screen.getByText(/or sign in with credentials/i)).toBeInTheDocument();
+      expect(screen.getByText(/or with a local account/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     });
 
     it('uses provider name fallback "SSO" when provider_name is empty', () => {
@@ -192,13 +192,13 @@ describe('Login Page — OIDC modes', () => {
       expect(screen.getByRole('button', { name: /sign in with microsoft/i })).toBeInTheDocument();
       expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
     });
 
     it('does not show the divider when local auth is disabled', () => {
       renderLogin();
 
-      expect(screen.queryByText(/or sign in with credentials/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/or with a local account/i)).not.toBeInTheDocument();
     });
 
     it('shows organization account hint text', () => {
@@ -216,7 +216,7 @@ describe('Login Page — OIDC modes', () => {
       expect(screen.getByRole('progressbar')).toBeInTheDocument();
       expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
     });
   });
 
@@ -261,7 +261,7 @@ describe('Login Page — OIDC modes', () => {
 
       await user.type(screen.getByLabelText(/username/i), 'testuser');
       await user.type(screen.getByLabelText(/password/i), 'testpass');
-      await user.click(screen.getByRole('button', { name: 'Sign In' }));
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
       await waitFor(() => {
         expect(mockLogin).toHaveBeenCalledWith('testuser', 'testpass');
@@ -277,7 +277,7 @@ describe('Login Page — OIDC modes', () => {
 
       await user.type(screen.getByLabelText(/username/i), 'bad');
       await user.type(screen.getByLabelText(/password/i), 'wrong');
-      await user.click(screen.getByRole('button', { name: 'Sign In' }));
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
       await waitFor(() => {
         expect(screen.getByRole('alert')).toBeInTheDocument();
@@ -303,7 +303,7 @@ describe('Login Page — sign-in error messages', () => {
     renderLogin();
     await user.type(screen.getByLabelText(/username/i), 'admin');
     await user.type(screen.getByLabelText(/password/i), 'secret');
-    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     return waitFor(() => screen.getByRole('alert'));
   }
 
@@ -364,5 +364,56 @@ describe('Login Page — sign-in error messages', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Cannot reach the server. Check your connection and try again.');
     });
+  });
+});
+
+describe('Login Page — design A (#840)', () => {
+  beforeEach(() => {
+    mockOidcLoading = false;
+    mockOidcConfig = null;
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('has the h1 "Sign in"', () => {
+    renderLogin();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('puts visible labels above the fields, with autocomplete', () => {
+    renderLogin();
+    expect(screen.getByText('Username').closest('label')).not.toBeNull();
+    expect(screen.getByText('Password').closest('label')).not.toBeNull();
+    expect(screen.getByLabelText(/username/i)).toHaveAttribute('autocomplete', 'username');
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.getByLabelText(/username/i)).toBeRequired();
+    expect(screen.getByLabelText(/password/i)).toBeRequired();
+  });
+
+  it('puts the SSO button before the local form, with an outlined submit', () => {
+    mockOidcConfig = { enabled: true, provider_name: 'Microsoft', local_auth_enabled: true };
+    renderLogin();
+    const sso = screen.getByRole('button', { name: /sign in with microsoft/i });
+    const username = screen.getByLabelText(/username/i);
+    expect(sso.compareDocumentPosition(username) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveClass('MuiButton-outlined');
+  });
+
+  it('uses a contained submit without SSO', () => {
+    renderLogin();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveClass('MuiButton-contained');
+  });
+
+  it('shows no lockout text after a failed sign-in', async () => {
+    mockLogin.mockRejectedValue({ response: { status: 401, data: {} } });
+    const user = userEvent.setup();
+    renderLogin();
+    await user.type(screen.getByLabelText(/username/i), 'admin');
+    await user.type(screen.getByLabelText(/password/i), 'nope');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong username or password.');
+    expect(screen.queryByText(/lock/i)).toBeNull();
   });
 });

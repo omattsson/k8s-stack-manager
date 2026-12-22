@@ -256,7 +256,7 @@ async function expectTabLandsOnLogin(page: Page, timeout: number): Promise<void>
     }
     await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 2_000 });
   }).toPass({ timeout, intervals: [500] });
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible({ timeout: 10_000 });
 }
 
 /** Wait until the token in localStorage is valid for at least `minMs` (the app refreshes it on its own). */
@@ -563,7 +563,7 @@ test.describe('Session lifecycle', () => {
     }
     const endedAt = Date.now();
     await expect(page).toHaveURL(/\/login(\?|$)/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible({ timeout: 10_000 });
 
     await settled(traffic);
     const ok = traffic.refreshes.filter((r) => r.status === 200);
