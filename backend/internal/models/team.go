@@ -61,8 +61,10 @@ type TeamRepository interface {
 	Create(ctx context.Context, team *Team) error
 	FindByID(ctx context.Context, id string) (*Team, error)
 	Update(ctx context.Context, team *Team) error
-	// Delete removes the team and its members, and clears team_id on the
-	// stacks, definitions and templates that use it, in one transaction.
+	// Delete removes the team and its members, clears team_id on the stacks,
+	// definitions and templates that use it, and removes it from channel
+	// filters, in one transaction. A channel left with no filter values is
+	// disabled.
 	Delete(ctx context.Context, id string) error
 	// List returns all teams sorted by name.
 	List(ctx context.Context) ([]Team, error)

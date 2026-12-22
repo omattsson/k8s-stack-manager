@@ -581,7 +581,7 @@ func TestSetInstanceNames_ClusterLookupUsesContext(t *testing.T) {
 // cancelled check gives no warning instead of a false one.
 func TestChannelFilterWarnings_ClusterLookupUsesContext(t *testing.T) {
 	t.Parallel()
-	h := (&NotificationChannelHandler{}).WithFilterLookups(nil, nil, NewMockClusterRepository())
+	h := (&NotificationChannelHandler{}).WithFilterLookups(nil, nil, NewMockClusterRepository(), nil)
 	filters := models.NotificationChannelFilters{ClusterIDs: []string{"cl-missing"}}
 
 	assert.Len(t, h.filterWarnings(context.Background(), filters), 1)

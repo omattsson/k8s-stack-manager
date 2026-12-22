@@ -48,6 +48,7 @@ func setupTestDBWithAllTables(t *testing.T) *gorm.DB {
 		&models.Cluster{},
 		&models.Notification{},
 		&models.NotificationPreference{},
+		&models.NotificationChannel{},
 		&models.ResourceQuotaConfig{},
 		&models.TemplateVersion{},
 		&models.InstanceQuotaOverride{},

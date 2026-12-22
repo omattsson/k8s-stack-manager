@@ -67,6 +67,7 @@ type NotificationChannelHandler struct {
 	userRepo       models.UserRepository
 	definitionRepo models.StackDefinitionRepository
 	clusterRepo    models.ClusterRepository
+	teamRepo       models.TeamRepository
 }
 
 // NewNotificationChannelHandler creates a new NotificationChannelHandler.
@@ -78,10 +79,11 @@ func NewNotificationChannelHandler(repo models.NotificationChannelRepository) *N
 // check the IDs of the channel filters. An unknown ID gives a warning in the
 // response, not an error. A nil repository skips its check. Returns h for
 // chaining.
-func (h *NotificationChannelHandler) WithFilterLookups(users models.UserRepository, definitions models.StackDefinitionRepository, clusters models.ClusterRepository) *NotificationChannelHandler {
+func (h *NotificationChannelHandler) WithFilterLookups(users models.UserRepository, definitions models.StackDefinitionRepository, clusters models.ClusterRepository, teams models.TeamRepository) *NotificationChannelHandler {
 	h.userRepo = users
 	h.definitionRepo = definitions
 	h.clusterRepo = clusters
+	h.teamRepo = teams
 	return h
 }
 
@@ -115,13 +117,13 @@ type updateChannelRequest struct {
 type notificationChannelResponse struct {
 	models.NotificationChannel
 	// Warnings lists filter IDs that point to no existing user, stack
-	// definition or cluster. The channel is saved with them.
+	// definition, cluster or team. The channel is saved with them.
 	Warnings []string `json:"warnings,omitempty"`
 }
 
 // filterWarnings returns a warning for each filter ID that points to no
-// existing user, definition or cluster. Each kind takes one batch lookup. A
-// lookup error is logged and skips that check.
+// existing user, definition, cluster or team. Each kind takes one batch
+// lookup. A lookup error is logged and skips that check.
 func (h *NotificationChannelHandler) filterWarnings(ctx context.Context, f models.NotificationChannelFilters) []string {
 	var warnings []string
 	if h.userRepo != nil && len(f.OwnerIDs) > 0 {
@@ -159,6 +161,19 @@ func (h *NotificationChannelHandler) filterWarnings(ctx context.Context, f model
 			for _, id := range f.ClusterIDs {
 				if _, ok := names[id]; !ok {
 					warnings = append(warnings, fmt.Sprintf("cluster_ids: cluster %s does not exist", id))
+				}
+			}
+		}
+	}
+	if h.teamRepo != nil && len(f.TeamIDs) > 0 {
+		if names, err := h.teamRepo.NamesByIDs(ctx, f.TeamIDs); errors.Is(err, context.Canceled) {
+			slog.DebugContext(ctx, "Channel filter team check cancelled", "error", err)
+		} else if err != nil {
+			slog.Error("Failed to check channel filter teams", "error", err)
+		} else {
+			for _, id := range f.TeamIDs {
+				if _, ok := names[id]; !ok {
+					warnings = append(warnings, fmt.Sprintf("team_ids: team %s does not exist", id))
 				}
 			}
 		}

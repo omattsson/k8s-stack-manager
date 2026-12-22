@@ -218,6 +218,49 @@ func TestGORMTeamRepository_Delete(t *testing.T) {
 	assert.ErrorIs(t, r.Delete(ctx, "missing"), dberrors.ErrNotFound)
 }
 
+// A team delete removes the team from channel filters (#849). A channel left
+// with no filter values is disabled and marked emptied.
+func TestGORMTeamRepository_DeleteCleansChannelFilters(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := setupTestDBWithAllTables(t)
+	r := NewGORMTeamRepository(db)
+	channels := NewGORMNotificationChannelRepository(db, "")
+	doomed := newTeam(t, r, "doomed", "")
+	other := newTeam(t, r, "other", "")
+
+	seed := map[string]models.NotificationChannelFilters{
+		"both":     {TeamIDs: []string{doomed.ID, other.ID}},
+		"only":     {TeamIDs: []string{doomed.ID}},
+		"mixed":    {TeamIDs: []string{doomed.ID}, ClusterIDs: []string{"c1"}},
+		"unteamed": {OwnerIDs: []string{doomed.ID}},
+	}
+	for id, f := range seed {
+		require.NoError(t, channels.CreateChannel(ctx, &models.NotificationChannel{
+			ID: id, Name: id, WebhookURL: "https://hooks.example.com/" + id, Enabled: true, Filters: f,
+		}))
+	}
+
+	require.NoError(t, r.Delete(ctx, doomed.ID))
+
+	tests := []struct {
+		id          string
+		wantFilters models.NotificationChannelFilters
+		wantEnabled bool
+	}{
+		{"both", models.NotificationChannelFilters{TeamIDs: []string{other.ID}}, true},
+		{"only", models.NotificationChannelFilters{Emptied: true}, false},
+		{"mixed", models.NotificationChannelFilters{ClusterIDs: []string{"c1"}}, true},
+		{"unteamed", models.NotificationChannelFilters{OwnerIDs: []string{doomed.ID}}, true},
+	}
+	for _, tt := range tests {
+		ch, err := channels.GetChannel(ctx, tt.id)
+		require.NoError(t, err, tt.id)
+		assert.Equal(t, tt.wantFilters, ch.Filters, tt.id)
+		assert.Equal(t, tt.wantEnabled, ch.Enabled, tt.id)
+	}
+}
+
 func TestGORMTeamRepository_SyncOIDCMemberships(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -248,7 +248,8 @@ Developers use this application to configure, store and deploy multi-service Hel
 
 **Notifications and UI**
 - **Notification channels:** DevOps and admin users register outbound webhook channels (`/admin/notification-channels`, `RequireDevOps`). Each channel has event subscriptions, a test send and delivery logs.
-  - Optional `filters`: `instance_name_patterns` (globs through `path.Match`), `owner_ids`, `definition_ids`, `cluster_ids`. Filters combine with AND, values inside a filter with OR. An empty filter means all.
+  - Optional `filters`: `instance_name_patterns` (globs through `path.Match`), `owner_ids`, `definition_ids`, `cluster_ids`, `team_ids` (#849; the team of the stack at event time, a stack without a team never matches). Filters combine with AND, values inside a filter with OR. An empty filter means all.
+  - A team delete removes the team from `team_ids` in the same transaction. A channel left with no filter value gets `enabled=false` and `filters.emptied=true`, and matches no event until a filter value is saved. A save without values keeps the flag; filters without `emptied` (API only) match all stacks again. The UI shows "No filters left".
   - `channel.Dispatcher` matches the filters against `EventPayload.Instances`. An event without an instance goes only to channels without filters. `cleanup.policy.executed` goes to a channel when one affected instance matches.
   - A bad glob gives 400. An unknown ID adds a `warnings` entry.
   - Delivery (#649): each channel has its own worker and queue (100 events). A slow or down channel does not delay the other channels. Events to one channel stay in order. The notifier intake queue holds 1000 events. Its worker finds and filters the channels, encodes the body once per format and queues one job per channel.

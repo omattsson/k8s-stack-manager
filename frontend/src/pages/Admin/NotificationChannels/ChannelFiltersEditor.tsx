@@ -1,8 +1,8 @@
-import { Autocomplete, Box, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, TextField, Typography } from '@mui/material';
 import type { NotificationChannelFilters } from '../../../types';
-import type { FilterOption, FilterOptions } from './channelFilters';
+import { filtersEmpty, type FilterOption, type FilterOptions } from './channelFilters';
 
-type IdFilterKey = 'owner_ids' | 'definition_ids' | 'cluster_ids';
+type IdFilterKey = 'owner_ids' | 'definition_ids' | 'cluster_ids' | 'team_ids';
 
 interface ChannelFiltersEditorProps {
   value: NotificationChannelFilters;
@@ -15,7 +15,7 @@ interface ChannelFiltersEditorProps {
 
 /**
  * Filters section of the channel dialog. Name patterns are free text chips;
- * owners, definitions and clusters are pickers. An ID without a matching
+ * owners, definitions, clusters and teams are pickers. An ID without a matching
  * option (for example a deleted cluster) is shown as the ID.
  */
 const ChannelFiltersEditor = ({ value, onChange, options, ownerHelperText, disabled }: ChannelFiltersEditorProps) => {
@@ -47,6 +47,11 @@ const ChannelFiltersEditor = ({ value, onChange, options, ownerHelperText, disab
           Events without a stack (for example quota warnings) go only to channels without filters.
         </Typography>
       </Box>
+      {value.emptied && filtersEmpty(value) && (
+        <Alert severity="warning">
+          A deleted team was the last filter value. This channel gets no events until you add a filter value.
+        </Alert>
+      )}
       <Autocomplete
         multiple
         freeSolo
@@ -70,6 +75,7 @@ const ChannelFiltersEditor = ({ value, onChange, options, ownerHelperText, disab
       {idPicker('owner_ids', 'Owners', options.users, ownerHelperText)}
       {idPicker('definition_ids', 'Stack definitions', options.definitions)}
       {idPicker('cluster_ids', 'Clusters', options.clusters)}
+      {idPicker('team_ids', 'Stack teams', options.teams)}
     </Box>
   );
 };

@@ -492,10 +492,12 @@ The application records every mutating API call (POST, PUT, DELETE) with the use
 | `owner_ids` | User IDs of instance owners | The team members |
 | `definition_ids` | Stack definition IDs | One product stack |
 | `cluster_ids` | Cluster IDs | The development cluster |
+| `team_ids` | Team IDs. A stack without a team does not match. | The team of the stacks |
 
 - Each filter that you set must match (AND). Inside one filter, one value is enough (OR). A channel without filters gets the events of all instances.
 - An event without an instance (quota warning, secret expiry) goes only to channels without filters.
 - A cleanup policy run (`cleanup.policy.executed`) goes to a filtered channel when at least one affected instance matches.
+- Deleting a team removes it from the `team_ids` of all channels. A channel with no filter value left is disabled and gets `filters.emptied: true`. It gets no events, also when you enable it again, until you add a filter value. To match all stacks again, send `filters: {}` through the API. The channel list shows "No filters left".
 - A channel that the filters skip gets no delivery log entry (the backend logs it at debug level).
 - **Format** (`format`) sets the body of the webhook request. `generic` (the default) sends the event JSON. `teams` sends a Microsoft Teams Adaptive Card envelope (see below). Use `teams` for a Teams workflow made from the template "Post to a channel when a webhook request is received". The workflow then needs no change. An unknown format gives 400. The signature (`X-StackManager-Signature`) covers the body that is sent. The test send uses the format of the channel.
 - **`generic` payload.** Instance events have these fields in addition to `event_type`, `timestamp`, `title`, `message`, `entity_type`, `entity_id` and `metadata`. Each field is omitted when it is empty.

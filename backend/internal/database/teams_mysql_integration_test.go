@@ -207,3 +207,38 @@ func TestDatabaseMySQL_TeamUpdateDuringDelete(t *testing.T) {
 		t.Fatal("Update did not return")
 	}
 }
+
+// A team delete locks the channel rows it changes (#849): a channel write
+// that commits while the delete waits is not overwritten.
+func TestDatabaseMySQL_TeamDeleteDuringChannelUpdate(t *testing.T) {
+	db := setupMySQLTestDB(t)
+	r := NewGORMTeamRepository(db)
+	team := newTeam(t, r, "Doomed", "")
+	channels := NewGORMNotificationChannelRepository(db, "")
+	require.NoError(t, channels.CreateChannel(context.Background(), &models.NotificationChannel{
+		ID: "ch-race", Name: "race", WebhookURL: "https://hooks.example.com/race", Enabled: true,
+		Filters: models.NotificationChannelFilters{TeamIDs: []string{team.ID, "t-old"}},
+	}))
+
+	upd := db.Begin()
+	require.NoError(t, upd.Model(&models.NotificationChannel{}).Where("id = ?", "ch-race").
+		UpdateColumn("filters", models.NotificationChannelFilters{TeamIDs: []string{team.ID, "t-new"}}).Error)
+	done := make(chan error, 1)
+	go func() { done <- r.Delete(context.Background(), team.ID) }()
+	require.Eventually(t, func() bool { // commit only once Delete waits on the channel row
+		var waiting int64
+		db.Raw("SELECT COUNT(*) FROM performance_schema.data_lock_waits").Scan(&waiting)
+		return waiting > 0
+	}, 10*time.Second, 20*time.Millisecond)
+	require.NoError(t, upd.Commit().Error)
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Delete did not return")
+	}
+	ch, err := channels.GetChannel(context.Background(), "ch-race")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"t-new"}, ch.Filters.TeamIDs)
+}

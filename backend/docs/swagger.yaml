@@ -1587,7 +1587,7 @@ definitions:
       warnings:
         description: |-
           Warnings lists filter IDs that point to no existing user, stack
-          definition or cluster. The channel is saved with them.
+          definition, cluster or team. The channel is saved with them.
         items:
           type: string
         type: array
@@ -2740,6 +2740,12 @@ definitions:
         items:
           type: string
         type: array
+      emptied:
+        description: |-
+          Emptied is set when a team delete removed the last filter value (#849).
+          The channel then matches no event until a filter value is saved. Send
+          filters without emptied to match all stacks again.
+        type: boolean
       instance_name_patterns:
         description: |-
           InstanceNamePatterns are glob patterns (path.Match syntax: *, ?,
@@ -2750,6 +2756,11 @@ definitions:
         type: array
       owner_ids:
         description: OwnerIDs are user IDs of instance owners.
+        items:
+          type: string
+        type: array
+      team_ids:
+        description: TeamIDs are team IDs. A stack without a team does not match.
         items:
           type: string
         type: array
@@ -9425,8 +9436,9 @@ paths:
       - teams
   /api/v1/teams/{id}:
     delete:
-      description: Deletes a team (admin), removes its members, and clears the team
-        of the stacks, definitions and templates that use it.
+      description: Deletes a team (admin), removes its members, clears the team of
+        the stacks, definitions and templates that use it, and removes it from notification
+        channel filters. A channel left with no filter values is disabled.
       parameters:
       - description: Team ID
         in: path

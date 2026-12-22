@@ -1151,6 +1151,10 @@ export interface NotificationChannelFilters {
   definition_ids?: string[];
   /** Cluster IDs. */
   cluster_ids?: string[];
+  /** Team IDs. A stack without a team does not match. */
+  team_ids?: string[];
+  /** Set when a team delete removed the last filter value: the channel matches no stack until the filters are saved. */
+  emptied?: boolean;
 }
 
 /**

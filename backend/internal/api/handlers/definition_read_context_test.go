@@ -501,7 +501,7 @@ func TestNotificationChannelFilterWarnings_DefinitionLookupContext(t *testing.T)
 
 	defs := NewMockStackDefinitionRepository()
 	require.NoError(t, defs.Create(context.Background(), &models.StackDefinition{ID: "d1", Name: "full-stack"}))
-	h := NewNotificationChannelHandler(NewMockNotificationChannelRepository()).WithFilterLookups(nil, defs, nil)
+	h := NewNotificationChannelHandler(NewMockNotificationChannelRepository()).WithFilterLookups(nil, defs, nil, nil)
 	filters := models.NotificationChannelFilters{DefinitionIDs: []string{"d1", "gone-def"}}
 
 	tests := []struct {

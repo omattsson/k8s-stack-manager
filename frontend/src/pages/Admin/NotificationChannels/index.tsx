@@ -31,6 +31,7 @@ import {
   definitionService,
   instanceService,
   notificationChannelService,
+  teamService,
   userService,
 } from '../../../api/client';
 import { timeAgo } from '../../../utils/timeAgo';
@@ -139,7 +140,7 @@ const emptyForm: ChannelFormState = {
   filters: {},
 };
 
-const emptyFilterOptions: FilterOptions = { users: [], definitions: [], clusters: [] };
+const emptyFilterOptions: FilterOptions = { users: [], definitions: [], clusters: [], teams: [] };
 
 /** Text under the owner picker for each source of the user list. */
 const OWNER_HELPER_ADMIN = 'All users.';
@@ -161,7 +162,7 @@ function byLabel(a: FilterOption, b: FilterOption): number {
  * from the instance list. A failed source gives an empty list.
  */
 async function loadFilterOptions(isAdmin: boolean): Promise<FilterOptions> {
-  const [users, definitions, clusters] = await Promise.all([
+  const [users, definitions, clusters, teams] = await Promise.all([
     (isAdmin
       ? userService.list().then((list) => list.map((u) => ({ id: u.id, label: u.display_name ? `${u.display_name} (${u.username})` : u.username })))
       : instanceService.listAll().then((list) => {
@@ -180,8 +181,16 @@ async function loadFilterOptions(isAdmin: boolean): Promise<FilterOptions> {
     clusterService.list()
       .then((list) => list.map((c) => ({ id: c.id, label: c.name })))
       .catch(() => [] as FilterOption[]),
+    teamService.list()
+      .then((list) => list.map((t) => ({ id: t.id, label: t.name })))
+      .catch(() => [] as FilterOption[]),
   ]);
-  return { users: users.sort(byLabel), definitions: definitions.sort(byLabel), clusters: clusters.sort(byLabel) };
+  return {
+    users: users.sort(byLabel),
+    definitions: definitions.sort(byLabel),
+    clusters: clusters.sort(byLabel),
+    teams: teams.sort(byLabel),
+  };
 }
 
 const NotificationChannels = () => {
@@ -314,8 +323,11 @@ const NotificationChannels = () => {
     setSaving(true);
     setFormError(null);
     try {
-      // Always send the filters: an empty object removes them.
-      const filters: NotificationChannelFilters = filtersEmpty(form.filters) ? {} : form.filters;
+      // Always send the filters: an empty object removes them. An emptied
+      // channel stays emptied (no events) until a filter value is set.
+      const filters: NotificationChannelFilters = filtersEmpty(form.filters)
+        ? (form.filters.emptied ? { emptied: true } : {})
+        : form.filters;
       let warnings: string[] | undefined;
       if (editingId) {
         const payload: Partial<NotificationChannel> & { secret?: string } = {
@@ -563,6 +575,11 @@ const NotificationChannels = () => {
                           {channel.webhook_url_unreadable === true && (
                             <Tooltip title="The stored webhook URL cannot be decrypted. Enter the URL again to repair the channel.">
                               <Chip label="URL unreadable" size="small" {...toneChipProps('warning')} sx={{ ml: 1 }} />
+                            </Tooltip>
+                          )}
+                          {channel.filters?.emptied === true && filtersEmpty(channel.filters) && (
+                            <Tooltip title="A deleted team was the last filter value. The channel gets no events until you add a filter value.">
+                              <Chip label="No filters left" size="small" {...toneChipProps('warning')} sx={{ ml: 1 }} />
                             </Tooltip>
                           )}
                         </Typography>
