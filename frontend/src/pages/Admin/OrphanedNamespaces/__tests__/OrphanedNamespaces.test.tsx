@@ -382,6 +382,28 @@ describe('OrphanedNamespaces Page', () => {
       expect(screen.queryByText(/No orphaned namespaces found/)).toBeNull();
     });
 
+    it('loads the cluster list once, not on each Refresh', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(adminService.listOrphanedNamespaces).toHaveBeenCalledTimes(2));
+      expect(clusterService.list).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the rows when a Refresh fails', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(mockOrphaned)
+        .mockRejectedValueOnce(new Error('boom'));
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+      expect(await screen.findByText('Failed to load orphaned namespaces')).toBeTruthy();
+      expect(screen.queryByText('stack-orphan-bob')).toBeNull();
+    });
+
     it('shows the age as relative time in a time element', async () => {
       (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([mockOrphaned[0]]);
       renderPage();
@@ -392,7 +414,7 @@ describe('OrphanedNamespaces Page', () => {
       expect(time).toHaveTextContent(timeAgo(mockOrphaned[0].created_at));
     });
 
-    it('names the columns and hides the Actions header text', async () => {
+    it('names the columns, with Actions as the last header', async () => {
       (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
       renderPage();
 
@@ -426,6 +448,19 @@ describe('OrphanedNamespaces Page', () => {
       expect(dialog).toHaveTextContent('Delete stack-orphan-bob? Its Helm releases nginx, redis are uninstalled first. You cannot undo this.');
     });
 
+    it('uses the singular for one Helm release', async () => {
+      (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...mockOrphaned[0], helm_releases: ['web'] },
+      ]);
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Delete stack-orphan-bob' }));
+      expect(screen.getByRole('dialog', { name: 'Delete namespace' })).toHaveTextContent(
+        'Delete stack-orphan-bob? Its Helm release web is uninstalled first. You cannot undo this.',
+      );
+    });
+
     it('says when Stack Manager did not create the namespace', async () => {
       (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue([
         { ...mockOrphaned[1], name: 'stack-foreign-team', managed: false },
@@ -439,7 +474,7 @@ describe('OrphanedNamespaces Page', () => {
       );
     });
 
-    it('keeps the dialog open and confirm disabled while the delete runs', async () => {
+    it('disables confirm while the delete runs and lets Cancel close the dialog', async () => {
       (adminService.listOrphanedNamespaces as ReturnType<typeof vi.fn>).mockResolvedValue(mockOrphaned);
       let finish: () => void = () => {};
       (adminService.deleteOrphanedNamespace as ReturnType<typeof vi.fn>).mockReturnValue(
@@ -452,11 +487,12 @@ describe('OrphanedNamespaces Page', () => {
       await confirmDelete(user, 'stack-orphan-bob');
       const dialog = screen.getByRole('dialog', { name: 'Delete namespace' });
       expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeDisabled();
-      await user.keyboard('{Escape}');
-      expect(screen.getByRole('dialog', { name: 'Delete namespace' })).toBeTruthy();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
       finish();
-      await waitFor(() => expect(screen.queryByText('stack-orphan-bob', { selector: 'p' })).toBeNull());
+      expect(await screen.findByText('Namespace "stack-orphan-bob" deleted successfully')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete stack-orphan-bob' })).toBeNull());
     });
   });
 });

@@ -60,13 +60,11 @@ const OrphanedNamespaces = () => {
   const fetchNamespaces = useCallback(async () => {
     setLoading(true);
     setError(null);
-    clusterService.list()
-      .then((clusters) => setClusterName(clusters.find((c) => c.is_default)?.name ?? ''))
-      .catch(() => setClusterName(''));
     try {
       const data = await adminService.listOrphanedNamespaces();
       setNamespaces(data || []);
     } catch {
+      setNamespaces([]);
       setError('Failed to load orphaned namespaces');
     } finally {
       setLoading(false);
@@ -78,6 +76,13 @@ const OrphanedNamespaces = () => {
       fetchNamespaces();
     }
   }, [fetchNamespaces, user]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    clusterService.list()
+      .then((clusters) => setClusterName(clusters.find((c) => c.is_default)?.name ?? ''))
+      .catch(() => setClusterName(''));
+  }, [user?.role]);
 
   // The row is gone after a delete, so focus moves to Refresh once the list renders.
   useEffect(() => {
@@ -228,7 +233,8 @@ const OrphanedNamespaces = () => {
           <>
             Delete <strong>{deleteTarget.name}</strong>?
             {!deleteTarget.managed && ' Stack Manager did not create this namespace.'}
-            {releasesOf(deleteTarget).length > 0 && ` Its Helm releases ${releasesOf(deleteTarget).join(', ')} are uninstalled first.`}
+            {releasesOf(deleteTarget).length === 1 && ` Its Helm release ${releasesOf(deleteTarget)[0]} is uninstalled first.`}
+            {releasesOf(deleteTarget).length > 1 && ` Its Helm releases ${releasesOf(deleteTarget).join(', ')} are uninstalled first.`}
             {' You cannot undo this.'}
           </>
         )}
@@ -236,7 +242,7 @@ const OrphanedNamespaces = () => {
         requireText={deleteTarget?.name ?? ''}
         busy={deleting}
         onConfirm={handleDelete}
-        onCancel={() => !deleting && setDeleteOpen(false)}
+        onCancel={() => setDeleteOpen(false)}
       />
     </Box>
   );
