@@ -184,6 +184,19 @@ describe('CleanupPolicies Page', () => {
     });
   });
 
+  it('says that the TTL condition matches stacks', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <NotificationProvider>
+          <CleanupPolicies />
+        </NotificationProvider>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: /edit ttl enforcer/i }));
+    expect(within(screen.getByRole('dialog')).getByText('Matches stacks whose TTL has expired.')).toBeInTheDocument();
+  });
+
   it('opens edit dialog with pre-populated data', async () => {
     const user = userEvent.setup();
 

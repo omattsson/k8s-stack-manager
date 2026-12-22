@@ -274,12 +274,12 @@ test.describe('Template Management', () => {
     await expect(page.getByText(`Quick Deploy: ${tplName}`)).toBeVisible({ timeout: 5_000 });
 
     // Verify required fields are present
-    await expect(page.getByLabel('Instance Name')).toBeVisible();
+    await expect(page.getByLabel('Stack name')).toBeVisible();
     await expect(page.getByLabel('Branch')).toBeVisible();
 
     // Try to deploy without filling instance name -- should show validation error
     await page.getByRole('button', { name: 'Deploy' }).click();
-    await expect(page.getByText('Instance name is required')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText('Stack name is required')).toBeVisible({ timeout: 5_000 });
 
     // Cancel closes the dialog
     await page.getByRole('button', { name: 'Cancel' }).click();
@@ -305,7 +305,7 @@ test.describe('Template Management', () => {
 
     // Fill the instance name and deploy
     const instanceName = uniqueName('qi');
-    await page.getByLabel('Instance Name').fill(instanceName);
+    await page.getByLabel('Stack name').fill(instanceName);
 
     await page.getByRole('button', { name: 'Deploy' }).click();
 

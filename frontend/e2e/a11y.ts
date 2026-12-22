@@ -1010,7 +1010,7 @@ export const pageList = (seed: Seed): { name: string; spec: PageSetup }[] => [
   },
   {
     name: 'new stack instance',
-    spec: { path: `/stack-instances/new?definition=${seed.definitionId}`, heading: 'Create Stack Instance' },
+    spec: { path: `/stack-instances/new?definition=${seed.definitionId}`, heading: 'New stack' },
   },
   { name: 'stack instance', spec: { path: `/stack-instances/${seed.instanceId}`, heading: seed.instanceName } },
   {

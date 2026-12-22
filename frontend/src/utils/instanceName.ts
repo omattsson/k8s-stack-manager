@@ -16,7 +16,7 @@ const RFC1123_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
  * @returns An error message, or null when the name is valid.
  */
 export function validateInstanceName(name: string): string | null {
-  if (name === '') return 'Instance name is required';
+  if (name === '') return 'Stack name is required';
   if (name.length > INSTANCE_NAME_MAX_LENGTH) {
     return `Use ${INSTANCE_NAME_MAX_LENGTH} characters or fewer`;
   }

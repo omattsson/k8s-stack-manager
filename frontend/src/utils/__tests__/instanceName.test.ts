@@ -13,7 +13,7 @@ describe('validateInstanceName', () => {
   );
 
   it.each([
-    ['', 'Instance name is required'],
+    ['', 'Stack name is required'],
     ['My-App', 'Use lowercase letters only'],
     ['my app', 'Use only lowercase letters (a-z), digits (0-9) and hyphens (-)'],
     ['my_app', 'Use only lowercase letters (a-z), digits (0-9) and hyphens (-)'],

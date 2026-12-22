@@ -693,7 +693,7 @@ test.describe('Setup wizard', () => {
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: WIZARD_HEADING })).toBeVisible({ timeout: 10_000 });
-    for (const label of ['Register a Cluster', 'Create a Template', 'Deploy an Instance']) {
+    for (const label of ['Register a Cluster', 'Create a Template', 'Deploy a stack']) {
       await expect(page.locator('.MuiStepLabel-label', { hasText: label })).toBeVisible();
     }
     await expect(page.locator('.MuiStepLabel-label.Mui-completed')).toHaveCount(0);
@@ -746,7 +746,7 @@ test.describe('Setup wizard', () => {
     await expect(page.getByText('Step 3 of 3')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Stacks', exact: true })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Deploy an Instance' }).click();
+    await page.getByRole('button', { name: 'Deploy a stack' }).click();
     await page.waitForURL(/\/templates$/, { timeout: 10_000 });
   });
 

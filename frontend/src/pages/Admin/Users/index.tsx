@@ -693,7 +693,7 @@ const AdminUsers = () => {
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             The user is signed out and cannot sign in. API keys of the user stop working.
-            Enable the user to give access again. The user keeps all instances and data.
+            Enable the user to give access again. The user keeps all stacks and data.
           </Typography>
         </DialogContent>
         <DialogActions>

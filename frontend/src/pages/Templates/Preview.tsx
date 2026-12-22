@@ -415,7 +415,7 @@ const Preview = () => {
       <ConfirmDialog
         open={confirmUnpublishOpen}
         title="Unpublish template?"
-        message="Users cannot use this template (Use Template and Quick Deploy) until you publish it again. Existing definitions and instances do not change."
+        message="Users cannot use this template (Use template and Quick deploy) until you publish it again. Existing definitions and stacks do not change."
         confirmText="Unpublish"
         onConfirm={handleUnpublish}
         onCancel={() => setConfirmUnpublishOpen(false)}

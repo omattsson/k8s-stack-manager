@@ -1119,7 +1119,7 @@ const Dashboard = () => {
             Compare
           </Button>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/stack-instances/new')}>
-            Create Instance
+            Create stack
           </Button>
         </Box>
       </Box>

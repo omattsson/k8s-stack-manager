@@ -1643,7 +1643,7 @@ describe('StackInstances Detail', () => {
     expect(within(dialog).getByRole('button', { name: 'Create Clone' })).toBeDisabled();
 
     await user.clear(nameInput);
-    expect(within(dialog).getByText('Instance name is required')).toBeInTheDocument();
+    expect(within(dialog).getByText('Stack name is required')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Create Clone' })).toBeDisabled();
   });
 

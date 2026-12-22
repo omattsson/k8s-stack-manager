@@ -57,7 +57,7 @@ test.describe('Accessibility: all dialogs, menus and popovers', () => {
     test(`menu of a select field (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/stack-instances/new',
-        heading: 'Create Stack Instance',
+        heading: 'New stack',
         ready: async (p, runAxe) => {
           await p.getByRole('combobox').first().click();
           const listbox = p.getByRole('listbox');
