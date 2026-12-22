@@ -1,46 +1,49 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import NotFound from '../index';
 
-describe('NotFound', () => {
-  it('renders the 404 text', () => {
-    render(
-      <MemoryRouter>
-        <NotFound />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText('404')).toBeInTheDocument();
+const auth = { isAuthenticated: true };
+vi.mock('../../../context/AuthContext', () => ({
+  useAuth: () => auth,
+}));
+
+const renderPage = () => render(<MemoryRouter><NotFound /></MemoryRouter>);
+
+describe('NotFound (#842)', () => {
+  beforeEach(() => {
+    auth.isAuthenticated = true;
   });
 
-  it('renders the "Page not found" heading', () => {
-    render(
-      <MemoryRouter>
-        <NotFound />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText('Page not found')).toBeInTheDocument();
+  it('has one h1 "Page not found"', () => {
+    renderPage();
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveTextContent('Page not found');
   });
 
-  it('renders a descriptive message', () => {
-    render(
-      <MemoryRouter>
-        <NotFound />
-      </MemoryRouter>,
-    );
-    expect(
-      screen.getByText('The page you are looking for does not exist or has been moved.'),
-    ).toBeInTheDocument();
+  it('says why and what to do', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { level: 2, name: 'This page does not exist' })).toBeInTheDocument();
+    expect(screen.getByText('The link may be old, or the stack or template was deleted. Check the address, or start again from your stacks.')).toBeInTheDocument();
   });
 
-  it('has a link back to the dashboard', () => {
-    render(
-      <MemoryRouter>
-        <NotFound />
-      </MemoryRouter>,
-    );
-    const link = screen.getByRole('link', { name: 'Back to Dashboard' });
-    expect(link).toBeInTheDocument();
-    expect(link).toHaveAttribute('href', '/');
+  it('links to the stacks and to a search of all stacks', () => {
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Go to your stacks' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Search all stacks' })).toHaveAttribute('href', '/?scope=all&focus=search');
+  });
+
+  it('shows only "Go to your stacks" to a signed-out visitor', () => {
+    auth.isAuthenticated = false;
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Go to your stacks' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: 'Search all stacks' })).not.toBeInTheDocument();
+  });
+
+  it('has no 404 number and no Back to Dashboard', () => {
+    renderPage();
+    expect(screen.queryByText('404')).not.toBeInTheDocument();
+    expect(screen.queryByText('Back to Dashboard')).not.toBeInTheDocument();
   });
 });

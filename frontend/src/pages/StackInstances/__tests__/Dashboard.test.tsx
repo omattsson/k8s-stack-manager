@@ -2293,6 +2293,21 @@ describe('Dashboard', () => {
         await waitFor(() => expect(location().has('status')).toBe(false));
       });
 
+      it('focuses the search field for focus=search and removes it from the URL (#842)', async () => {
+        const user = userEvent.setup();
+        serve({ all: [myStack, otherStack, stoppedOther] });
+        renderAt('/?scope=all&focus=search&q=other');
+        await screen.findByText('Other Stack');
+        const field = screen.getByPlaceholderText('Search stacks...');
+        await waitFor(() => expect(field).toHaveFocus());
+        await waitFor(() => expect(location().has('focus')).toBe(false));
+        expect(location().get('q')).toBe('other');
+        expect(location().get('scope')).toBe('all');
+        await user.type(field, 'x');
+        await waitFor(() => expect(location().get('q')).toBe('otherx'));
+        expect(field).toHaveFocus();
+      });
+
       it('shows all statuses for an unknown status in the URL', async () => {
         serve({ all: [myStack, stoppedOther] });
         renderAt('/?scope=all&status=bogus');

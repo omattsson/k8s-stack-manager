@@ -863,6 +863,14 @@ const Dashboard = () => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selectedIds.size, search, setFilterParams]);
 
+  // Page not found links here (#842). The field mounts after the first load.
+  const focusParam = searchParams.get('focus');
+  useEffect(() => {
+    if (loading || focusParam !== 'search') return;
+    searchRef.current?.focus();
+    setFilterParams({ focus: '' });
+  }, [loading, focusParam, setFilterParams]);
+
   const clusterNameMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of clusters) {
