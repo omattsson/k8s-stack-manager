@@ -210,7 +210,7 @@ test.describe('Notifications as admin', () => {
       await openPolicyNotification(page, from);
 
       await expect(page).toHaveURL(/\/admin\/cleanup-policies$/);
-      await expect(page.getByRole('heading', { level: 1, name: 'Cleanup Policies' })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Cleanup policies' })).toBeVisible({ timeout: 10_000 });
     });
   }
 });

@@ -80,39 +80,44 @@ test.describe('Mobile layout', () => {
     });
     expect(tpl.ok(), await tpl.text()).toBe(true);
     ids.template = (await tpl.json()).id;
-    // A policy, so the cleanup policies page has a table switch to measure.
-    const policy = await request.post(`${API_BASE}/api/v1/admin/cleanup-policies`, {
+    // A disabled channel, so the notification channels page has a table switch to measure.
+    ids.channelName = uniqueName('mob-chan');
+    const channel = await request.post(`${API_BASE}/api/v1/admin/notification-channels`, {
       headers,
-      data: { name: uniqueName('mob-pol'), cluster_id: 'all', action: 'stop', condition: 'idle_days:7', schedule: '0 3 * * *', enabled: false, dry_run: true },
+      data: { name: ids.channelName, webhook_url: 'https://example.com/mobile', enabled: false, format: 'generic' },
     });
-    expect(policy.ok(), await policy.text()).toBe(true);
-    ids.policy = (await policy.json()).id;
+    expect(channel.ok(), await channel.text()).toBe(true);
+    ids.channel = (await channel.json()).id;
   });
 
   test.afterAll(async ({ request }) => {
     const token = await apiLogin(request);
-    await request.delete(`${API_BASE}/api/v1/admin/cleanup-policies/${ids.policy}`, {
+    await request.delete(`${API_BASE}/api/v1/admin/notification-channels/${ids.channel}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
   });
 
   test('a table switch is 44 px and its thumb stays centred on the track', async ({ page }) => {
-    await page.goto('/admin/cleanup-policies');
-    const policyRow = page.getByRole('row').filter({ has: page.locator(`[aria-label^="Dry run mob-pol"]`) }).first();
-    await expect(policyRow).toBeVisible({ timeout: 10_000 });
-    // Dry run is on (thumb right), Toggle is off (thumb left).
-    for (const label of ['Dry run', 'Toggle']) {
-      const root = policyRow.locator('.MuiSwitch-root').filter({ has: page.locator(`[aria-label^="${label} mob-pol"]`) });
+    await page.goto('/admin/notification-channels');
+    const input = page.getByRole('switch', { name: `Channel ${ids.channelName} enabled` });
+    const root = page.locator('.MuiSwitch-root').filter({ has: input });
+    await expect(root).toBeVisible({ timeout: 10_000 });
+    // Measure the thumb off (left), then on (right).
+    for (const state of ['off', 'on']) {
+      if (state === 'on') {
+        await input.click();
+        await expect(input).toBeChecked({ timeout: 10_000 });
+      }
       const [r, track, thumb] = await Promise.all([
         root.boundingBox(),
         root.locator('.MuiSwitch-track').boundingBox(),
         root.locator('.MuiSwitch-thumb').boundingBox(),
       ]);
-      expect(r!.width, `${label}: width`).toBeGreaterThanOrEqual(44);
-      expect(r!.height, `${label}: height`).toBeGreaterThanOrEqual(44);
-      expect(Math.abs(thumb!.y + thumb!.height / 2 - (track!.y + track!.height / 2)), `${label}: thumb centre`).toBeLessThanOrEqual(1);
-      expect(thumb!.x, `${label}: thumb left`).toBeGreaterThanOrEqual(track!.x - 4);
-      expect(thumb!.x + thumb!.width, `${label}: thumb right`).toBeLessThanOrEqual(track!.x + track!.width + 4);
+      expect(r!.width, `${state}: width`).toBeGreaterThanOrEqual(44);
+      expect(r!.height, `${state}: height`).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(thumb!.y + thumb!.height / 2 - (track!.y + track!.height / 2)), `${state}: thumb centre`).toBeLessThanOrEqual(1);
+      expect(thumb!.x, `${state}: thumb left`).toBeGreaterThanOrEqual(track!.x - 4);
+      expect(thumb!.x + thumb!.width, `${state}: thumb right`).toBeLessThanOrEqual(track!.x + track!.width + 4);
     }
   });
 
