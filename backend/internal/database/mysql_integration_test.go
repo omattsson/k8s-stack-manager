@@ -41,6 +41,7 @@ func setupMySQLTestDB(t *testing.T) *gorm.DB {
 		&models.Cluster{},
 		&models.Notification{},
 		&models.NotificationPreference{},
+		&models.NotificationChannel{},
 		&models.ResourceQuotaConfig{},
 		&models.TemplateVersion{},
 		&models.InstanceQuotaOverride{},
@@ -69,7 +70,7 @@ func setupMySQLTestDB(t *testing.T) *gorm.DB {
 		"template_chart_configs", "chart_configs", "deployment_logs",
 		"stack_instances", "stack_templates", "stack_definitions",
 		"shared_values", "cleanup_policies", "api_keys", "audit_logs",
-		"notification_preferences", "notifications", "instance_quota_overrides",
+		"notification_preferences", "notifications", "notification_channels", "instance_quota_overrides",
 		"resource_quota_configs", "template_versions", "clusters",
 		"items", "users",
 	}

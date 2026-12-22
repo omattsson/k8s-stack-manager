@@ -190,12 +190,18 @@ type NotificationChannelFilters struct {
 	DefinitionIDs []string `json:"definition_ids,omitempty"`
 	// ClusterIDs are cluster IDs.
 	ClusterIDs []string `json:"cluster_ids,omitempty"`
+	// TeamIDs are team IDs. A stack without a team does not match.
+	TeamIDs []string `json:"team_ids,omitempty"`
+	// Emptied is set when a team delete removed the last filter value (#849).
+	// The channel then matches no event until a filter value is saved. Send
+	// filters without emptied to match all stacks again.
+	Emptied bool `json:"emptied,omitempty"`
 }
 
 // IsEmpty reports whether no filter is set.
 func (f NotificationChannelFilters) IsEmpty() bool {
 	return len(f.InstanceNamePatterns) == 0 && len(f.OwnerIDs) == 0 &&
-		len(f.DefinitionIDs) == 0 && len(f.ClusterIDs) == 0
+		len(f.DefinitionIDs) == 0 && len(f.ClusterIDs) == 0 && len(f.TeamIDs) == 0
 }
 
 // Matches reports whether the instance of target matches all set filters.
@@ -213,6 +219,9 @@ func (f NotificationChannelFilters) Matches(target NotificationTarget) bool {
 	if len(f.ClusterIDs) > 0 && !containsString(f.ClusterIDs, target.ClusterID) {
 		return false
 	}
+	if len(f.TeamIDs) > 0 && !containsString(f.TeamIDs, target.TeamID) {
+		return false
+	}
 	return true
 }
 
@@ -221,6 +230,9 @@ func (f NotificationChannelFilters) Matches(target NotificationTarget) bool {
 // event without an instance does not match, and an event with instances
 // matches when at least one instance matches.
 func (f NotificationChannelFilters) MatchesAny(targets []NotificationTarget) bool {
+	if f.Emptied && f.IsEmpty() {
+		return false
+	}
 	if f.IsEmpty() {
 		return true
 	}
@@ -258,8 +270,8 @@ func containsString(values []string, v string) bool {
 	return false
 }
 
-// Normalize trims the values, removes empty values and duplicates, and
-// writes the name patterns in lowercase. It returns an error when a pattern
+// Normalize trims the values, removes empty values and duplicates, writes the
+// name patterns in lowercase, and clears Emptied when a filter value is left. It returns an error when a pattern
 // is not valid (path.Match syntax), when a value is too long, or when a
 // filter has more than MaxChannelFilterValues values.
 func (f *NotificationChannelFilters) Normalize() error {
@@ -281,6 +293,10 @@ func (f *NotificationChannelFilters) Normalize() error {
 	if f.ClusterIDs, err = normalizeFilterValues("cluster_ids", f.ClusterIDs, maxChannelFilterIDLength, false); err != nil {
 		return err
 	}
+	if f.TeamIDs, err = normalizeFilterValues("team_ids", f.TeamIDs, maxChannelFilterIDLength, false); err != nil {
+		return err
+	}
+	f.Emptied = f.Emptied && f.IsEmpty()
 	return nil
 }
 
@@ -313,9 +329,10 @@ func normalizeFilterValues(field string, values []string, maxLen int, lower bool
 	return out, nil
 }
 
-// Value stores the filters as JSON text. Empty filters are stored as NULL.
+// Value stores the filters as JSON text. Empty filters are stored as NULL,
+// unless a team delete emptied them.
 func (f NotificationChannelFilters) Value() (driver.Value, error) {
-	if f.IsEmpty() {
+	if f.IsEmpty() && !f.Emptied {
 		return nil, nil
 	}
 	b, err := json.Marshal(f)

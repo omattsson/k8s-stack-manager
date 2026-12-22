@@ -132,9 +132,11 @@ func (r *GORMTeamRepository) Update(ctx context.Context, team *models.Team) erro
 }
 
 // Delete removes the team row first, then clears team_id on the stacks,
-// definitions and templates and deletes the members, in one transaction. The
-// row goes first so that AddMember and the OIDC sync, which lock it FOR
-// SHARE, leave no member row without a team. UpdateColumn keeps updated_at.
+// definitions and templates, deletes the members and removes the team from
+// channel filters, in one transaction. A channel left with no filter values
+// is disabled and marked emptied (#849). The row goes first so that
+// AddMember and the OIDC sync, which lock it FOR SHARE, leave no member row
+// without a team. UpdateColumn keeps updated_at.
 func (r *GORMTeamRepository) Delete(ctx context.Context, id string) error {
 	err := retryOnDeadlock(ctx, "delete_team", func() error {
 		return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -153,10 +155,46 @@ func (r *GORMTeamRepository) Delete(ctx context.Context, id string) error {
 			if err := tx.Where("team_id = ?", id).Delete(&models.TeamMember{}).Error; err != nil {
 				return dberrors.NewDatabaseError("delete_team_members", err)
 			}
-			return nil
+			return removeTeamFromChannels(tx, id)
 		})
 	})
 	return withContextErr(ctx, "delete_team", err)
+}
+
+// removeTeamFromChannels removes id from the team filter of each channel. The
+// LIKE only preselects rows; the decoded filters decide. FOR UPDATE keeps a
+// concurrent channel write from being overwritten.
+func removeTeamFromChannels(tx *gorm.DB, id string) error {
+	var chs []models.NotificationChannel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "filters").Where("filters LIKE ?", "%\""+id+"\"%").Find(&chs).Error; err != nil {
+		return dberrors.NewDatabaseError("delete_team_channels", err)
+	}
+	for _, ch := range chs {
+		f := ch.Filters
+		kept := make([]string, 0, len(f.TeamIDs))
+		for _, t := range f.TeamIDs {
+			if t != id {
+				kept = append(kept, t)
+			}
+		}
+		if len(kept) == len(f.TeamIDs) {
+			continue
+		}
+		f.TeamIDs = nil
+		if len(kept) > 0 {
+			f.TeamIDs = kept
+		}
+		cols := map[string]interface{}{}
+		if f.IsEmpty() {
+			f.Emptied = true
+			cols["enabled"] = false
+		}
+		cols["filters"] = f
+		if err := tx.Model(&models.NotificationChannel{}).Where("id = ?", ch.ID).UpdateColumns(cols).Error; err != nil {
+			return dberrors.NewDatabaseError("delete_team_channels", err)
+		}
+	}
+	return nil
 }
 
 // List returns all teams sorted by name.

@@ -108,6 +108,8 @@ type NotificationTarget struct {
 	OwnerID      string
 	DefinitionID string
 	ClusterID    string
+	// TeamID is empty for a stack without a team.
+	TeamID string
 	// Namespace and Branch are display data for the channel payload (the
 	// namespace and the default branch of the instance).
 	Namespace string
@@ -124,7 +126,7 @@ func NewNotificationTarget(inst *StackInstance) NotificationTarget {
 	if inst == nil {
 		return NotificationTarget{}
 	}
-	return NotificationTarget{
+	t := NotificationTarget{
 		InstanceID:   inst.ID,
 		InstanceName: inst.Name,
 		OwnerID:      inst.OwnerID,
@@ -133,4 +135,8 @@ func NewNotificationTarget(inst *StackInstance) NotificationTarget {
 		Namespace:    inst.Namespace,
 		Branch:       inst.Branch,
 	}
+	if inst.TeamID != nil {
+		t.TeamID = *inst.TeamID
+	}
+	return t
 }

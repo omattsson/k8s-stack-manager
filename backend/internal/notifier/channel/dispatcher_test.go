@@ -343,7 +343,7 @@ func TestDispatchTo_SingleChannel(t *testing.T) {
 func TestDispatch_ChannelFilters(t *testing.T) {
 	t.Parallel()
 
-	teamA := models.NotificationTarget{InstanceID: "i-a", InstanceName: "team-a-1", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1"}
+	teamA := models.NotificationTarget{InstanceID: "i-a", InstanceName: "team-a-1", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1", TeamID: "t-a"}
 	teamB := models.NotificationTarget{InstanceID: "i-b", InstanceName: "team-b-1", OwnerID: "u2", DefinitionID: "d2", ClusterID: "c2"}
 
 	tests := []struct {
@@ -366,6 +366,16 @@ func TestDispatch_ChannelFilters(t *testing.T) {
 			wantSent: false},
 		{name: "policy run with one matching instance", filters: models.NotificationChannelFilters{OwnerIDs: []string{"u1"}},
 			instances: []models.NotificationTarget{teamB, teamA}, wantSent: true},
+		{name: "team filter match", filters: models.NotificationChannelFilters{TeamIDs: []string{"t-a"}},
+			instances: []models.NotificationTarget{teamA}, wantSent: true},
+		{name: "team filter skips a stack without a team", filters: models.NotificationChannelFilters{TeamIDs: []string{"t-a"}},
+			instances: []models.NotificationTarget{teamB}, wantSent: false},
+		{name: "team and cluster filter (AND), cluster fails", filters: models.NotificationChannelFilters{TeamIDs: []string{"t-a"}, ClusterIDs: []string{"c2"}},
+			instances: []models.NotificationTarget{teamA}, wantSent: false},
+		{name: "policy run with one stack in the team", filters: models.NotificationChannelFilters{TeamIDs: []string{"t-a"}},
+			instances: []models.NotificationTarget{teamB, teamA}, wantSent: true},
+		{name: "filters emptied by a team delete get no event", filters: models.NotificationChannelFilters{Emptied: true},
+			instances: []models.NotificationTarget{teamA}, wantSent: false},
 	}
 	for _, tt := range tests {
 		tt := tt

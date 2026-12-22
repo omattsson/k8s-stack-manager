@@ -22,6 +22,7 @@ vi.mock('../../../../api/client', () => ({
   instanceService: { listAll: vi.fn() },
   definitionService: { listAll: vi.fn() },
   clusterService: { list: vi.fn() },
+  teamService: { list: vi.fn() },
 }));
 
 const mockAuth = vi.hoisted(() => ({ role: 'devops' }));
@@ -35,6 +36,7 @@ import {
   instanceService,
   definitionService,
   clusterService,
+  teamService,
 } from '../../../../api/client';
 
 const mockChannels = [
@@ -84,6 +86,9 @@ describe('NotificationChannels Page', () => {
     ]);
     vi.mocked(clusterService.list).mockResolvedValue([
       { id: 'c1', name: 'dev-cluster' } as never,
+    ]);
+    vi.mocked(teamService.list).mockResolvedValue([
+      { id: 't1', name: 'ops' } as never,
     ]);
   });
 
@@ -184,7 +189,7 @@ describe('NotificationChannels Page', () => {
     const user = userEvent.setup();
     vi.mocked(notificationChannelService.list).mockResolvedValue([
       mockChannels[0],
-      { ...mockChannels[1], filters: { instance_name_patterns: ['rdbtest-*'], cluster_ids: ['c1'] } },
+      { ...mockChannels[1], filters: { instance_name_patterns: ['rdbtest-*'], cluster_ids: ['c1'], team_ids: ['t1'] } },
     ]);
     vi.mocked(notificationChannelService.getSubscriptions).mockResolvedValue([]);
     vi.mocked(notificationChannelService.deliveryLogs).mockResolvedValue({ logs: [], total: 0 });
@@ -193,7 +198,7 @@ describe('NotificationChannels Page', () => {
     await user.click(await screen.findByRole('button', { name: 'Show details slack-prod' }));
     expect(await screen.findByTestId('channel-filters-ch1')).toHaveTextContent('All stacks');
     await user.click(screen.getByRole('button', { name: 'Show details teams-dev' }));
-    expect(await screen.findByTestId('channel-filters-ch2')).toHaveTextContent('Names: rdbtest-*; Clusters: 1');
+    expect(await screen.findByTestId('channel-filters-ch2')).toHaveTextContent('Names: rdbtest-*; Clusters: 1; Teams: 1');
     expect(screen.queryByTestId('channel-filters-ch1')).not.toBeInTheDocument();
   });
 
@@ -388,6 +393,8 @@ describe('NotificationChannels Page', () => {
     await user.click(await screen.findByRole('option', { name: 'bob' }));
     await user.click(within(dialog).getByLabelText(/clusters/i));
     await user.click(await screen.findByRole('option', { name: 'dev-cluster' }));
+    await user.click(within(dialog).getByLabelText(/stack teams/i));
+    await user.click(await screen.findByRole('option', { name: 'ops' }));
 
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
@@ -397,11 +404,27 @@ describe('NotificationChannels Page', () => {
         webhook_url: 'https://hooks.example.com/a',
         enabled: true,
         format: 'generic',
-        filters: { instance_name_patterns: ['rdbtest-*'], owner_ids: ['u2'], cluster_ids: ['c1'] },
+        filters: { instance_name_patterns: ['rdbtest-*'], owner_ids: ['u2'], cluster_ids: ['c1'], team_ids: ['t1'] },
       });
     });
     expect(userService.list).not.toHaveBeenCalled();
     expect(instanceService.listAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a channel whose last team filter was removed by a team delete', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([
+      { ...mockChannels[1], filters: { emptied: true } },
+    ]);
+    vi.mocked(notificationChannelService.getSubscriptions).mockResolvedValue([]);
+    vi.mocked(notificationChannelService.deliveryLogs).mockResolvedValue({ logs: [], total: 0 });
+    renderPage();
+
+    expect(await screen.findByText('No filters left')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show details teams-dev' }));
+    expect(await screen.findByTestId('channel-filters-ch2')).toHaveTextContent(
+      'No stacks: a deleted team was the last filter value. Add a filter value to get events again.',
+    );
   });
 
   it('admins pick owners from all users', async () => {
@@ -456,6 +479,24 @@ describe('NotificationChannels Page', () => {
 
     await waitFor(() => {
       expect(notificationChannelService.update).toHaveBeenCalledWith('ch1', expect.objectContaining({ filters: {} }));
+    });
+  });
+
+  it('keeps an emptied channel emptied when it is saved without filter values', async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationChannelService.list).mockResolvedValue([
+      { ...mockChannels[0], enabled: false, filters: { emptied: true } },
+    ]);
+    vi.mocked(notificationChannelService.update).mockResolvedValue({ ...mockChannels[0] });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /edit slack-prod/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/A deleted team was the last filter value/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+
+    await waitFor(() => {
+      expect(notificationChannelService.update).toHaveBeenCalledWith('ch1', expect.objectContaining({ filters: { emptied: true } }));
     });
   });
 

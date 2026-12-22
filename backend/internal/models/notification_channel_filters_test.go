@@ -13,7 +13,7 @@ func TestNotificationChannelFilters_Matches(t *testing.T) {
 	t.Parallel()
 
 	target := NotificationTarget{
-		InstanceID: "i1", InstanceName: "rdbtest-se", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1",
+		InstanceID: "i1", InstanceName: "rdbtest-se", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1", TeamID: "t1",
 	}
 	tests := []struct {
 		name    string
@@ -41,6 +41,12 @@ func TestNotificationChannelFilters_Matches(t *testing.T) {
 		{name: "empty cluster of an older instance does not match a cluster filter",
 			filters: NotificationChannelFilters{ClusterIDs: []string{"c1"}},
 			target:  &NotificationTarget{InstanceName: "old"}, want: false},
+		{name: "team match", filters: NotificationChannelFilters{TeamIDs: []string{"t2", "t1"}}, want: true},
+		{name: "team no match", filters: NotificationChannelFilters{TeamIDs: []string{"t2"}}, want: false},
+		{name: "stack without a team does not match a team filter",
+			filters: NotificationChannelFilters{TeamIDs: []string{"t1"}},
+			target:  &NotificationTarget{InstanceName: "no-team", OwnerID: "u1"}, want: false},
+		{name: "team matches, cluster fails (AND)", filters: NotificationChannelFilters{TeamIDs: []string{"t1"}, ClusterIDs: []string{"c2"}}, want: false},
 		{name: "all filters match (AND)", filters: NotificationChannelFilters{
 			InstanceNamePatterns: []string{"rdbtest-*"}, OwnerIDs: []string{"u1"}, DefinitionIDs: []string{"d1"}, ClusterIDs: []string{"c1"},
 		}, want: true},
@@ -87,6 +93,11 @@ func TestNotificationChannelFilters_MatchesAny(t *testing.T) {
 		{name: "filters, single instance does not match", filters: nameFilter, targets: []NotificationTarget{b}, want: false},
 		{name: "policy run, one of the affected instances matches", filters: nameFilter, targets: []NotificationTarget{b, a}, want: true},
 		{name: "policy run, no affected instance matches", filters: nameFilter, targets: []NotificationTarget{b, b}, want: false},
+		{name: "policy run, one affected stack is in a listed team",
+			filters: NotificationChannelFilters{TeamIDs: []string{"t1"}},
+			targets: []NotificationTarget{b, {InstanceName: "x", TeamID: "t1"}}, want: true},
+		{name: "filters emptied by a team delete match no event", filters: NotificationChannelFilters{Emptied: true}, targets: []NotificationTarget{a}, want: false},
+		{name: "emptied filters, event without instance", filters: NotificationChannelFilters{Emptied: true}, want: false},
 		{name: "policy run without affected instances", filters: NotificationChannelFilters{OwnerIDs: []string{"u1"}}, targets: []NotificationTarget{}, want: false},
 	}
 	for _, tt := range tests {
@@ -116,6 +127,10 @@ func TestNotificationChannelFilters_Normalize(t *testing.T) {
 			in:   NotificationChannelFilters{InstanceNamePatterns: []string{" Team-* ", "team-*", ""}, OwnerIDs: []string{"u1", " u1", ""}},
 			want: NotificationChannelFilters{InstanceNamePatterns: []string{"team-*"}, OwnerIDs: []string{"u1"}}},
 		{name: "only empty values give nil", in: NotificationChannelFilters{ClusterIDs: []string{" ", ""}}},
+		{name: "team IDs are trimmed and deduped", in: NotificationChannelFilters{TeamIDs: []string{" t1", "t1", ""}}, want: NotificationChannelFilters{TeamIDs: []string{"t1"}}},
+		{name: "a saved filter value clears the emptied flag", in: NotificationChannelFilters{Emptied: true, OwnerIDs: []string{" u1 "}}, want: NotificationChannelFilters{OwnerIDs: []string{"u1"}}},
+		{name: "a save without values keeps the emptied flag", in: NotificationChannelFilters{Emptied: true, TeamIDs: []string{" "}}, want: NotificationChannelFilters{Emptied: true}},
+		{name: "team ID too long", in: NotificationChannelFilters{TeamIDs: []string{strings.Repeat("t", 37)}}, wantErr: "team_ids"},
 		{name: "bad pattern", in: NotificationChannelFilters{InstanceNamePatterns: []string{"team-["}}, wantErr: "not a valid pattern"},
 		{name: "bad pattern after a match part", in: NotificationChannelFilters{InstanceNamePatterns: []string{"a[\\"}}, wantErr: "not a valid pattern"},
 		{name: "pattern too long", in: NotificationChannelFilters{InstanceNamePatterns: []string{strings.Repeat("a", MaxChannelFilterPatternLength+1)}}, wantErr: "longer than"},
@@ -149,8 +164,9 @@ func TestNotificationChannelFilters_ValueScan(t *testing.T) {
 	}{
 		{name: "empty filters are stored as NULL", wantNil: true},
 		{name: "filters round trip", filters: NotificationChannelFilters{
-			InstanceNamePatterns: []string{"a-*"}, OwnerIDs: []string{"u1"}, DefinitionIDs: []string{"d1"}, ClusterIDs: []string{"c1"},
+			InstanceNamePatterns: []string{"a-*"}, OwnerIDs: []string{"u1"}, DefinitionIDs: []string{"d1"}, ClusterIDs: []string{"c1"}, TeamIDs: []string{"t1"},
 		}},
+		{name: "emptied filters are stored, not NULL", filters: NotificationChannelFilters{Emptied: true}},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -185,6 +201,8 @@ func TestNewNotificationTarget(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, NotificationTarget{}, NewNotificationTarget(nil))
 	got := NewNotificationTarget(&StackInstance{ID: "i1", Name: "n", OwnerID: "u1", StackDefinitionID: "d1", ClusterID: "c1"})
-	assert.Equal(t, NotificationTarget{InstanceID: "i1", InstanceName: "n", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1"}, got)
+	assert.Equal(t, NotificationTarget{InstanceID: "i1", InstanceName: "n", OwnerID: "u1", DefinitionID: "d1", ClusterID: "c1"}, got, "no team gives an empty TeamID")
+	team := "t1"
+	assert.Equal(t, "t1", NewNotificationTarget(&StackInstance{ID: "i1", TeamID: &team}).TeamID)
 	assert.Nil(t, got.FollowerIDs, "nil FollowerIDs: the notifier reads the followers")
 }

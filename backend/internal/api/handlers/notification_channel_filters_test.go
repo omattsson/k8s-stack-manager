@@ -29,7 +29,9 @@ const channelFiltersResponseSchema = `{
     "instance_name_patterns": {"type": "array", "items": {"type": "string"}},
     "owner_ids": {"type": "array", "items": {"type": "string"}},
     "definition_ids": {"type": "array", "items": {"type": "string"}},
-    "cluster_ids": {"type": "array", "items": {"type": "string"}}
+    "cluster_ids": {"type": "array", "items": {"type": "string"}},
+    "team_ids": {"type": "array", "items": {"type": "string"}},
+    "emptied": {"type": "boolean"}
   }
 },
 "warnings": {"type": "array", "items": {"type": "string"}}
@@ -37,7 +39,7 @@ const channelFiltersResponseSchema = `{
 }`
 
 // setupChannelFilterRouter returns a channel router with filter lookups:
-// user u1, definition d1 and cluster c1 exist.
+// user u1, definition d1, cluster c1 and team t1 exist.
 func setupChannelFilterRouter(t *testing.T) (*gin.Engine, *MockNotificationChannelRepository) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -48,7 +50,9 @@ func setupChannelFilterRouter(t *testing.T) (*gin.Engine, *MockNotificationChann
 	require.NoError(t, defs.Create(context.Background(), &models.StackDefinition{ID: "d1", Name: "full-stack"}))
 	clusters := NewMockClusterRepository()
 	require.NoError(t, clusters.Create(context.Background(), &models.Cluster{ID: "c1", Name: "dev"}))
-	h := NewNotificationChannelHandler(repo).WithFilterLookups(users, defs, clusters)
+	teams := NewMockTeamRepository()
+	teams.teams["t1"] = models.Team{ID: "t1", Name: "ops"}
+	h := NewNotificationChannelHandler(repo).WithFilterLookups(users, defs, clusters, teams)
 
 	r := gin.New()
 	g := r.Group("/api/v1/admin/notification-channels")
@@ -76,11 +80,12 @@ func TestNotificationChannelHandler_Filters(t *testing.T) {
 			name: "create with all filters, normalized", method: http.MethodPost, path: "",
 			body: `{"name":"team-a","webhook_url":"https://hooks.example.com/a","filters":{
 				"instance_name_patterns":[" RdbTest-* ","rdbtest-*","*-se"],
-				"owner_ids":["u1"],"definition_ids":["d1"],"cluster_ids":["c1"]}}`,
+				"owner_ids":["u1"],"definition_ids":["d1"],"cluster_ids":["c1"],"team_ids":[" t1 ","t1"]}}`,
 			wantCode: http.StatusCreated,
 			wantFilters: models.NotificationChannelFilters{
 				InstanceNamePatterns: []string{"rdbtest-*", "*-se"},
 				OwnerIDs:             []string{"u1"}, DefinitionIDs: []string{"d1"}, ClusterIDs: []string{"c1"},
+				TeamIDs: []string{"t1"},
 			},
 		},
 		{
@@ -91,15 +96,17 @@ func TestNotificationChannelHandler_Filters(t *testing.T) {
 		{
 			name: "unknown IDs give warnings, not errors", method: http.MethodPost, path: "",
 			body: `{"name":"team-b","webhook_url":"https://hooks.example.com/c","filters":{
-				"owner_ids":["u1","gone-user"],"definition_ids":["gone-def"],"cluster_ids":["gone-cluster"]}}`,
+				"owner_ids":["u1","gone-user"],"definition_ids":["gone-def"],"cluster_ids":["gone-cluster"],"team_ids":["gone-team"]}}`,
 			wantCode: http.StatusCreated,
 			wantFilters: models.NotificationChannelFilters{
 				OwnerIDs: []string{"u1", "gone-user"}, DefinitionIDs: []string{"gone-def"}, ClusterIDs: []string{"gone-cluster"},
+				TeamIDs: []string{"gone-team"},
 			},
 			wantWarnings: []string{
 				"owner_ids: user gone-user does not exist",
 				"definition_ids: stack definition gone-def does not exist",
 				"cluster_ids: cluster gone-cluster does not exist",
+				"team_ids: team gone-team does not exist",
 			},
 		},
 		{

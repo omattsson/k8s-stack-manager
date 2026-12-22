@@ -743,7 +743,7 @@ func buildHandlers(
 	var notificationChannelHandler *handlers.NotificationChannelHandler
 	if repos.NotificationChannel != nil {
 		notificationChannelHandler = handlers.NewNotificationChannelHandler(repos.NotificationChannel).
-			WithFilterLookups(repos.User, repos.StackDefinition, repos.Cluster)
+			WithFilterLookups(repos.User, repos.StackDefinition, repos.Cluster, repos.Team)
 	}
 
 	// Auto-create admin user on startup.

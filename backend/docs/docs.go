@@ -8885,7 +8885,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deletes a team (admin), removes its members, and clears the team of the stacks, definitions and templates that use it.",
+                "description": "Deletes a team (admin), removes its members, clears the team of the stacks, definitions and templates that use it, and removes it from notification channel filters. A channel left with no filter values is disabled.",
                 "tags": [
                     "teams"
                 ],
@@ -13656,7 +13656,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "warnings": {
-                    "description": "Warnings lists filter IDs that point to no existing user, stack\ndefinition or cluster. The channel is saved with them.",
+                    "description": "Warnings lists filter IDs that point to no existing user, stack\ndefinition, cluster or team. The channel is saved with them.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -15216,6 +15216,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "emptied": {
+                    "description": "Emptied is set when a team delete removed the last filter value (#849).\nThe channel then matches no event until a filter value is saved. Send\nfilters without emptied to match all stacks again.",
+                    "type": "boolean"
+                },
                 "instance_name_patterns": {
                     "description": "InstanceNamePatterns are glob patterns (path.Match syntax: *, ?,\n[a-z]) for the instance name, for example \"rdbtest-*\". The match\nignores case.",
                     "type": "array",
@@ -15225,6 +15229,13 @@ const docTemplate = `{
                 },
                 "owner_ids": {
                     "description": "OwnerIDs are user IDs of instance owners.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "team_ids": {
+                    "description": "TeamIDs are team IDs. A stack without a team does not match.",
                     "type": "array",
                     "items": {
                         "type": "string"

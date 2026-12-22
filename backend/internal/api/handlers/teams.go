@@ -248,7 +248,7 @@ func (h *TeamHandler) UpdateTeam(c *gin.Context) {
 
 // DeleteTeam godoc
 // @Summary     Delete a team
-// @Description Deletes a team (admin), removes its members, and clears the team of the stacks, definitions and templates that use it.
+// @Description Deletes a team (admin), removes its members, clears the team of the stacks, definitions and templates that use it, and removes it from notification channel filters. A channel left with no filter values is disabled.
 // @Tags        teams
 // @Param       id  path string true "Team ID"
 // @Success     204
