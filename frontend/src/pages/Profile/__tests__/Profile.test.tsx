@@ -842,6 +842,26 @@ describe('Profile Page', () => {
       await waitFor(() => expect(notificationService.getPreferences).toHaveBeenCalledTimes(2));
     });
 
+    it('says so when the preferences do not load, and shows no switches', async () => {
+      (notificationService.getPreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('down'));
+      renderPage();
+      expect(await screen.findByText('Failed to load notification preferences')).toBeInTheDocument();
+      expect(screen.queryAllByRole('switch')).toHaveLength(0);
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('loads the preferences again when the user undoes a failed save by hand', async () => {
+      (notificationService.updatePreferences as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('switch', { name: 'Notify me: Deployment succeeded' });
+      await user.click(sw('Deployment succeeded'));
+      await user.click(within(bar()!).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(useNotification().showError).toHaveBeenCalled());
+      await user.click(sw('Deployment succeeded'));
+      await waitFor(() => expect(notificationService.getPreferences).toHaveBeenCalledTimes(2));
+    });
+
     it('warns before the tab closes while a change is unsaved', async () => {
       const user = userEvent.setup();
       renderPage();

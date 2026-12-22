@@ -127,7 +127,8 @@ const Profile = () => {
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsSaving, setNotifPrefsSaving] = useState(false);
   const [savedPrefs, setSavedPrefs] = useState<NotificationPreference[]>([]);
-  // A failed PUT can be partly written: Discard then reloads from the server.
+  const [notifPrefsError, setNotifPrefsError] = useState(false);
+  // A failed PUT can be partly written: the page reloads from the server when the bar closes.
   const saveFailed = useRef(false);
   const notifHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -157,15 +158,16 @@ const Profile = () => {
 
   const fetchNotifPrefs = useCallback(async () => {
     setNotifPrefsLoading(true);
+    setNotifPrefsError(false);
     try {
       const prefs = mergePreferences((await notificationService.getPreferences()) ?? [], currentUser?.role);
       setNotifPrefs(prefs);
       setSavedPrefs(prefs);
     } catch {
-      // Initialize with defaults (all on) on error
-      const prefs = mergePreferences([], currentUser?.role);
-      setNotifPrefs(prefs);
-      setSavedPrefs(prefs);
+      // Defaults would look saved, and Save sends only changed rows: show no switches.
+      setNotifPrefs([]);
+      setSavedPrefs([]);
+      setNotifPrefsError(true);
     } finally {
       setNotifPrefsLoading(false);
     }
@@ -209,13 +211,16 @@ const Profile = () => {
     }
   };
 
-  const handleDiscardPrefs = () => {
-    if (saveFailed.current) {
+  // The bar closed (Discard, or changes undone by hand) after a failed save: the server may hold part of it.
+  useEffect(() => {
+    if (!isDirty && saveFailed.current) {
       saveFailed.current = false;
       fetchNotifPrefs();
-    } else {
-      setNotifPrefs(savedPrefs);
     }
+  }, [isDirty, fetchNotifPrefs]);
+
+  const handleDiscardPrefs = () => {
+    setNotifPrefs(savedPrefs);
     notifHeadingRef.current?.focus();
   };
 
@@ -392,6 +397,8 @@ const Profile = () => {
 
         {notifPrefsLoading ? (
           <LoadingState label="Loading preferences..." />
+        ) : notifPrefsError ? (
+          <Alert severity="error">Failed to load notification preferences</Alert>
         ) : (
           <TableScrollBox label="Notifications">
             <Table size="small">
