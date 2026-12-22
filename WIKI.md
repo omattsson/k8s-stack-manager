@@ -573,9 +573,9 @@ A cluster can store **container registry credentials** (`registry_url`, `registr
 
 `/admin/orphaned-namespaces` (`admin`) lists `stack-*` namespaces without an instance. It shows pod, deployment, and service counts and Helm releases with `?details=true`.
 
-- The deployer labels each namespace that it creates `managed-by=k8s-stack-manager` (and `k8s-stack-manager.io/instance-name`, see "Namespace labels"). The page lists labeled namespaces as orphans. It lists unlabeled `stack-*` namespaces in a separate "Unmanaged namespaces" table.
-- `DELETE /admin/orphaned-namespaces/:namespace` deletes a labeled namespace. An unlabeled namespace can belong to another team or tool. The delete returns 409 unless `?confirm=<full namespace name>` is set. The page asks the `admin` to type the full name. A missing namespace gives 404.
-- After a delete, the page removes the row. The namespace can stay in the phase `Terminating` for some time. A refresh then shows it with the delete button disabled.
+- The deployer labels each namespace that it creates `managed-by=k8s-stack-manager` (and `k8s-stack-manager.io/instance-name`, see "Namespace labels"). The page lists labeled namespaces in the section "Managed by Stack Manager, no stack". It lists unlabeled `stack-*` namespaces in the section "Unmanaged". The page shows the name of the default cluster: the API covers only that cluster.
+- `DELETE /admin/orphaned-namespaces/:namespace` deletes a labeled namespace. An unlabeled namespace can belong to another team or tool. The delete returns 409 unless `?confirm=<full namespace name>` is set. The page asks the `admin` to type the full name for each delete, also for a labeled namespace. A missing namespace gives 404.
+- After a delete, the page removes the row. The namespace can stay in the phase `Terminating` for some time. A refresh then shows it as "Deleting", without a Delete action.
 
 ### Analytics
 
