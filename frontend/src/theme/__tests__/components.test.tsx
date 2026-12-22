@@ -135,6 +135,10 @@ describe('44 px targets below md (#823)', () => {
     },
   );
 
+  it('a clickable MuiChip is at least 44 px high (Stacks scope and summary chips)', () => {
+    expect(style('MuiChip', 'clickable')?.[phone]).toEqual(expect.objectContaining({ minHeight: 44 }));
+  });
+
   it('MuiMenuItem is at least 44 px high from sm to md (MUI gives 48 px below sm)', () => {
     expect(style('MuiMenuItem')?.[theme.breakpoints.between('sm', 'md')]).toEqual({ minHeight: 44 });
   });

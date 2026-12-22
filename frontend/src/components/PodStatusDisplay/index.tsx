@@ -8,7 +8,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Collapse,
@@ -17,6 +16,7 @@ import {
 } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
+import TableScrollBox from '../TableScrollBox';
 import type { NamespaceStatus, ContainerStateInfo, PodInfo } from '../../types';
 
 interface PodStatusDisplayProps {
@@ -203,7 +203,7 @@ const PodStatusDisplay = ({ status, loading }: PodStatusDisplayProps) => {
           )}
 
           {(chart.pods || []).length > 0 && (
-            <TableContainer>
+            <TableScrollBox label={`Pods: ${chart.release_name}`}>
               <Table size="small">
                 <TableHead>
                   <TableRow>
@@ -220,7 +220,7 @@ const PodStatusDisplay = ({ status, loading }: PodStatusDisplayProps) => {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </TableScrollBox>
           )}
         </Paper>
       ))}

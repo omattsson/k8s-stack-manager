@@ -122,6 +122,7 @@ export function getComponentOverrides(mode: 'light' | 'dark'): ThemeOptions['com
         root: {
           borderRadius: 6,
         },
+        clickable: ({ theme }) => phoneTarget(theme),
       },
     },
     // Dark mode lightens a Paper by its elevation, up to #434343 on a dialog and
