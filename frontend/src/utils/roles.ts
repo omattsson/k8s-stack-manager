@@ -24,3 +24,5 @@ export function canModifyInstance(
   if (INSTANCE_MANAGER_ROLES.has(user.role)) return true;
   return user.id !== '' && instance.owner_id === user.id;
 }
+
+export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', devops: 'Devops', user: 'User' };

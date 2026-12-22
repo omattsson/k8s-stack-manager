@@ -224,12 +224,15 @@ test.describe('Accessibility: colour contrast and lists', () => {
   /** The Profile page answers a saved preference with a toast: success, or error on a refusal. */
   const preferencesSaveAnswers = (status: number): PageSetup => ({
     path: '/profile',
-    heading: 'My Profile',
+    heading: 'Profile',
     before: (p) => p.route(/\/api\/v1\/notifications\/preferences$/, (route) => (
       route.request().method() === 'PUT' ? route.fulfill({ status, json: {} }) : route.continue()
     )),
   });
-  const savePreferences = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+  const savePreferences = async (page: Page) => {
+    await page.getByRole('switch', { name: 'Notify me: Stack created' }).click();
+    await page.getByRole('region', { name: 'Page actions' }).getByRole('button', { name: 'Save', exact: true }).click();
+  };
 
   const TOASTS: ToastState[] = [
     { severity: 'Success', text: 'Notification preferences saved', setup: () => preferencesSaveAnswers(200), trigger: savePreferences },
@@ -265,7 +268,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     {
       severity: 'Info',
       text: 'Forced info toast',
-      setup: () => ({ path: '/profile', heading: 'My Profile' }),
+      setup: () => ({ path: '/profile', heading: 'Profile' }),
       // NotificationCenter shows a pushed notification as an info toast.
       trigger: async (_page, socket) => {
         await expect.poll(socket, { message: 'the app did not open its socket' }).toBeTruthy();
@@ -480,7 +483,7 @@ test.describe('Accessibility: colour contrast and lists', () => {
     test(`STATE API-key expiry chips on the profile (${mode})`, async ({ page }) => {
       await checkPage(page, mode, {
         path: '/profile',
-        heading: 'My Profile',
+        heading: 'Profile',
         before: (p) => p.route(/\/api\/v1\/users\/[^/]+\/api-keys$/, (route) => (
           route.request().method() !== 'GET' ? route.continue() : route.fulfill({
             json: [

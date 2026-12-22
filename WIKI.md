@@ -465,9 +465,9 @@ The application records every mutating API call (POST, PUT, DELETE) with the use
 **In-app notifications.** The lifecycle events of an instance (deploy, stop, clean, rollback, delete, expiry warning, cleanup policy action) give an in-app notification to the owner of the instance and to each follower.
 
 - A receiver gets the notification only when the event type is on in the own notification preferences (Profile page). A receiver without a preference for the event type gets it.
-- The Profile page lists every event type that the user can get as owner or follower. For `admin` and `devops` users it also lists the system events `cleanup.policy.executed`, `quota.warning`, and `secret.expiring`. The system notifications to `admin` and `devops` users also follow these preferences.
+- The Profile page lists every event type that the user can get as owner or follower. For `admin` and `devops` users it also lists the system events `cleanup.policy.executed`, `quota.warning`, and `secret.expiring`. The system notifications to `admin` and `devops` users also follow these preferences. The page groups them under Deploys, Lifecycle, Expiry and System. A change shows a bar with Discard and Save; Save sends only the changed types in one request.
 - `PUT /notifications/preferences` accepts only these event types. An unknown event type gives 400, and the request changes no preference. Notification channels accept the same event types.
-- Upgrade note: Before this version, the backend did not store a switched-off preference (it stored "on"), and it did not check the preferences. Users who switched events off before must open the Profile page, switch them off again, and save.
+- Upgrade note: Before this version, the backend did not store a switched-off preference (it stored "on"), and it did not check the preferences. Users who switched events off before must open the Profile page, switch them off again, and select Save in the bar.
 - An owner who also follows the instance gets one notification, not two.
 - The user who started the operation is not excluded. For example, a follower who deploys the instance also gets the deploy notification. The owner always got the notifications of the own operations. Followers get the same rule.
 - The WebSocket message `notification.new` goes only to the sockets of each receiver.

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import fixture from './notification-event-types.json';
 import {
+  EVENT_GROUPS,
+  EVENT_TYPE_LABELS,
   INSTANCE_EVENT_LABELS,
   SYSTEM_EVENT_LABELS,
   eventTypeLabel,
@@ -25,6 +27,12 @@ describe('notification event types', () => {
     ['admin', [...fixture.instance, ...fixture.system]],
   ])('gives role %s its event types', (role, want) => {
     expect(eventTypesForRole(role)).toEqual(want);
+  });
+
+  it('puts each event type in exactly one group', () => {
+    const grouped = EVENT_GROUPS.flatMap(([, types]) => types);
+    expect(new Set(grouped).size).toBe(grouped.length);
+    expect([...grouped].sort()).toEqual(Object.keys(EVENT_TYPE_LABELS).sort());
   });
 });
 

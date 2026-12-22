@@ -40,10 +40,9 @@ import PageHeader from '../../../components/PageHeader';
 import TableScrollBox from '../../../components/TableScrollBox';
 import PagerActions from '../../../components/PagerActions';
 import { toneChipProps } from '../../../components/StatusChip';
+import { ROLE_LABEL } from '../../../utils/roles';
 
 const defaultKeyForm = (): CreateAPIKeyRequest => ({ name: '', expires_in_days: 90 });
-
-const ROLE_LABEL: Record<string, string> = { admin: 'Admin', devops: 'Devops', user: 'User' };
 
 type StatusFilter = 'all' | 'active' | 'disabled';
 
