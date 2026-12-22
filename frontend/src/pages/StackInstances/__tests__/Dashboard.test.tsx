@@ -2308,6 +2308,18 @@ describe('Dashboard', () => {
         expect(field).toHaveFocus();
       });
 
+      it('keeps focus=search while the setup wizard shows, and focuses the field after Skip setup (#842)', async () => {
+        (isSetupWizardDismissed as ReturnType<typeof vi.fn>).mockReturnValue(false);
+        (clusterService.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+        const user = userEvent.setup();
+        serve({ all: [] });
+        renderAt('/?scope=all&focus=search');
+        await user.click(await screen.findByRole('button', { name: 'Skip setup' }));
+        const field = await screen.findByPlaceholderText('Search stacks...');
+        await waitFor(() => expect(field).toHaveFocus());
+        await waitFor(() => expect(location().has('focus')).toBe(false));
+      });
+
       it('shows all statuses for an unknown status in the URL', async () => {
         serve({ all: [myStack, stoppedOther] });
         renderAt('/?scope=all&status=bogus');

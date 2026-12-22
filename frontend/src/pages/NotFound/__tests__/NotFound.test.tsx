@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import NotFound from '../index';
 
-const auth = { isAuthenticated: true };
+const auth = { isAuthenticated: true, isLoading: false };
 vi.mock('../../../context/AuthContext', () => ({
   useAuth: () => auth,
 }));
@@ -13,6 +13,7 @@ const renderPage = () => render(<MemoryRouter><NotFound /></MemoryRouter>);
 describe('NotFound (#842)', () => {
   beforeEach(() => {
     auth.isAuthenticated = true;
+    auth.isLoading = false;
   });
 
   it('has one h1 "Page not found"', () => {
@@ -39,6 +40,14 @@ describe('NotFound (#842)', () => {
     renderPage();
     expect(screen.getByRole('link', { name: 'Go to your stacks' })).toHaveAttribute('href', '/');
     expect(screen.queryByRole('link', { name: 'Search all stacks' })).not.toBeInTheDocument();
+  });
+
+  it('shows no links while the sign-in check runs, so the row does not change later', () => {
+    auth.isAuthenticated = false;
+    auth.isLoading = true;
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
   it('has no 404 number and no Back to Dashboard', () => {
