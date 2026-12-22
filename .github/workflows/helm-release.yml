@@ -43,5 +43,7 @@ jobs:
           # The app release (vX.Y.Z) is the latest release, not the chart
           # release. A chart release candidate must never become "Latest".
           mark_as_latest: false
+          # A docs-only chart change keeps the version: do not fail on its existing release.
+          skip_existing: true
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
